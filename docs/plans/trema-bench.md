@@ -135,6 +135,47 @@ second pass's headline: the chapter is still 0/40 and 0/200 on every kit and lin
 it, Paragon is still the wall, and Trema alone is still winnable only with the sourced kit** —
 Wait split's forgiveness narrows the human-speed gap under Active but does not close it.
 
+
+## 2026-09-25, fourth pass: the four options, built OFF, first measurements
+
+Branch `chapter-trema-0925` at 6a8cea20. The options of `docs/plans/trema-options-2026-09-25.md` are
+built as switches that ship OFF (`src/data/chapter-ffx2-trema.ts` header; `docs/CONTRACT-CHANGES.md`).
+With every switch off, every row of the second and third passes above reproduces exactly (the full
+suite reruns `trema-bench.test.ts`), and Chapters 4, 5, 6, XI and FFX 1 and 3 replay byte-identically.
+**These rows are a scratch probe** (`D:/Tools/pyrefly-scratch/trema-options2/switches/probe2.mts`, the
+same drive and lines, 100 seeds at bench speed, 40 at human speed under Wait split 0.5 s top / 1.0 s
+held), not the bench file. The existing lines were written for normal Paragon and the story Trema: no
+line yet plays Split's Oversoul opening (Star Curtain, all three attacking at once), so option 1's rows
+are a floor for that line, not its measure. "AT" is action time (option 3) on every unit.
+
+| Option | Kit | Link | AT off | AT 1.5 s | AT 3 s |
+|---|---|---|---:|---:|---:|
+| 1 Oversoul Paragon | sourced-kit | Paragon | 10/100 | 8/100 | 12/100 |
+| 1 Oversoul Paragon | sourced-kit | Chapter (reached Trema) | 2/100 (10) | 4/100 (8) | 7/100 (12) |
+| 1 Oversoul Paragon | sourced-kit-ribbon | Chapter (reached Trema) | 6/100 (18) | 9/100 (11) | 6/100 (19) |
+| 1 Oversoul Paragon | tr11-a | Chapter | 0/100 | 0/100 | 0/100 |
+| 1 Oversoul Paragon | sourced-kit | Chapter, human | 1/40 | 1/40 | 1/40 |
+| 2 Trema alone (Fiend Arena) | sourced-kit | Trema | 0/100 | 0/100 | 0/100 |
+| 2 Trema alone (Fiend Arena) | sourced-kit-ribbon | Trema | 0/100 | 0/100 | 0/100 |
+| 2 Trema alone (Fiend Arena) | sourced-kit | Trema, human | 0/40 | 0/40 | 0/40 |
+| 3 Normal Paragon, story Trema | sourced-kit | Trema (fresh) | 19/100 | 65/100 | 88/100 |
+| 3 Normal Paragon, story Trema | sourced-kit | Trema (fresh), human | 1/40 | 25/40 | 34/40 |
+| 3 Normal Paragon, story Trema | sourced-kit | Chapter | 0/100 | 0/100 | 1/100 |
+| 4 NightMare185 (normal Paragon) | nightmare-kit | Paragon / Trema / Chapter | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+- **Option 1 depends on one estimate above all: when it answers.** With `answerTiming: 'next-turn'`
+  (SinirothX's literal "before it performs an attack") instead of the default `'immediate'`, Oversoul
+  Paragon falls 40/100 (AT off) and 31/100 (AT 1.5 s), and the chapter wins 8/100 and 18/100 (human
+  0/40 and 7/40). With `lowHpActsEveryTurn: true` it is 0/100 everywhere.
+- **Option 2:** the arena block's Luck 128 makes Darkness land only on a chained Trema; fights run 4 to
+  66 game minutes and are lost. Not winnable by these lines.
+- **Option 3 across FFX-2** (`ACTION_TIME_ALL_FFX2`, 30 seeds, wins at AT 1.5 s / 3 s against off):
+  Chapter 4 unchanged everywhere; Chapter 5 Active D = 700 17 → 25 / 24, D = 1500 3 → 6 / 4;
+  Chapter 6 D = 0 30 → 26 / 27, D = 1500 3 → 6 / 14, Wait intended 30 → 26 / 27; Chapter XI all-out
+  3 → 14 / 20. It moves every FFX-2 chapter, both ways.
+- **Option 4:** the party dies in 10 to 60 seconds of normal Paragon (Genesis and the Defense-ignoring
+  Attack against Dark Knights acting about once for every four Paragon turns).
+
 ## First cut (126b719f, before the method check)
 
 Kept as history. Of its engine bugs, #2 (a spherechange drops accessories) is fixed in the second
