@@ -60,11 +60,12 @@ describe('refuses, before it writes anything', () => {
     expect((await planMirror({ from: sourceMirror(w2.art), rigsRoot: dirname(w2.rig), to: target(), makeTiers: true })).ok).toBe(true); // the tool may write the tier itself
   });
   it('another volume (a hard link cannot cross one)', async () => {
-    if (!existsSync('M:/')) return; // the owner\'s machine has an M: drive, a CI box may not
+    if (!existsSync('M:/')) return; // the owner's machine has an M: drive, a CI box may not
     const src = sourceMirror(world.art);
     await writeTiers(world.rig);
-    const plan = await planMirror({ from: src, rigsRoot, to: 'M:/pyrefly-rig-tmp/mirror-vol-test' });
-    const sameVolume = statSync(src).dev === statSync('M:/pyrefly-rig-tmp').dev;
+    const parent = existsSync('M:/pyrefly-rig-tmp') ? 'M:/pyrefly-rig-tmp' : 'M:/';
+    const plan = await planMirror({ from: src, rigsRoot, to: `${parent}/mirror-vol-test` });
+    const sameVolume = statSync(src).dev === statSync(parent).dev;
     expect(plan.problems.some((p) => /another volume/.test(p))).toBe(!sameVolume);
   });
 });

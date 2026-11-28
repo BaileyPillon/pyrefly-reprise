@@ -7,6 +7,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Decision } from '../../../src/battle/common/types.ts';
 import { FFXContentRegistry, createFFXEngine } from '../../../src/battle/ffx/index.ts';
@@ -80,7 +81,7 @@ describe('FFX-2 and FF7 read nothing of it', () => {
   }
 
   it('no file under src/battle/ffx2, src/data/ffx2 or the FF7 layers names the chapter, its script, its ids or its rules', () => {
-    const roots = ['src/battle/ffx2', 'src/data/ffx2', 'src/battle/ff7', 'src/data/ff7'].map((p) => new URL(`../../../${p}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')).filter((p) => { try { return statSync(p).isDirectory(); } catch { return false; } });
+    const roots = ['src/battle/ffx2', 'src/data/ffx2', 'src/battle/ff7', 'src/data/ff7'].map((p) => fileURLToPath(new URL(`../../../${p}`, import.meta.url))).filter((p) => { try { return statSync(p).isDirectory(); } catch { return false; } });
     expect(roots.length).toBeGreaterThanOrEqual(2);
     let scanned = 0;
     for (const root of roots) {
