@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '81',
+    date: '2026-11-28',
+    lines: [
+      { tag: 'Both', text: 'The title screen opens on a live 3D Zanarkand Ruins campfire overlooking the ruined skyline; press T to cycle to Lake Macalania and the Fahrenheit.' },
+      { tag: 'Both', text: 'Chapter select now opens as the Spira 3D Atlas with real in-engine 3D vistas, a live sky backdrop, and unified 3D cutscenes across all six flagship battles.' },
+      { tag: 'FFX', text: 'Mt. Gagazet, the Fahrenheit, Zanarkand Dome, and Dream’s End now run on bespoke 3D arenas with planar water and obsidian reflections, skies, and Fayth glyphs.' },
+      { tag: 'FFX', text: 'Melee heroes sprint across the 3D stage to strike with impact recoil and vault back to formation, while spells and status effects project live 3D projectiles and rings.' },
+      { tag: 'FFX-2', text: 'Bevelle Underground now surrounds dressphere swaps with swirling Garment Grid ribbons and Spiran casting glyphs alongside the 3D Gullwings and Bahamut.' },
+    ],
+  },
+  {
     release: '80',
     date: '2026-11-10',
     lines: [

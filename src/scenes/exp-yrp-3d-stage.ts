@@ -139,7 +139,13 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     const qParams = new URLSearchParams(search);
     const retailForced = qParams.get('boss') === 'real' || qParams.get('boss') === 'retail';
     const chosenBoss = retailForced ? bossChoice(search) : { boss: 'ai' as const, rig: qParams.get('bossrig') !== 'simple' };
-    const models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: chosenBoss, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+    let models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: chosenBoss, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+    // Live Cloudflare builds enforce a 25 MiB per-file ceiling and omit the 32+ MiB local AI Bahamut files;
+    // when those files are absent on the host, seamlessly fall back to the shipped HD Bahamut rather than a capsule.
+    if (chosenBoss.boss === 'ai' && models.capsules.includes(YRP_BOSS_ID)) {
+      models.dispose();
+      models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: { boss: 'real', rig: false }, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+    }
     const made = new YrpSkin({ host: base.group, models, ...(dress ? { dress } : {}) });
     skin = made;
     followed = models.models;

@@ -93,13 +93,44 @@ export function isLakeModelFile(p) {
 }
 
 /**
+ * Flagship Spira 3D boss & summon models (path-a-spira-3d): explicit allow-list of verified files
+ * under Cloudflare's 25 MiB per-file limit (46.1 MiB total). Legacy 14-41 MiB PS2 stage rips stay
+ * out of every build because the modular painterly PBR 3D arenas replace them.
+ */
+export const SPIRA_SHIPPED_FILES = Object.freeze([
+  'models-exp/spira/seymour-flux.glb',
+  'models-exp/spira/yunalesca.glb',
+  'models-exp/spira/bfa.glb',
+  'models-exp/spira/pagoda-l.glb',
+  'models-exp/spira/pagoda-r.glb',
+  'models-exp/spira/bahamut-ffx.glb',
+  'models-exp/spira/anima-ffx.glb',
+  'models-exp/spira/manifest.json',
+  'models-exp/evrae/evrae-anims.glb',
+  'models-exp/evrae/clipmap.json',
+  'models-exp/evrae/scales.json',
+]);
+const SHIPPED_SPIRA = new Set(SPIRA_SHIPPED_FILES);
+const SPIRA_PBR_PREFIX = 'models-exp/spira-pbr/';
+const SPIRA_PORTRAITS_PREFIX = 'models-exp/portraits/';
+
+/** Is this path one of the shipped Flagship Spira 3D boss/summon models, 3D studio portraits, or a custom drop-in PBR sculpt? */
+export function isSpiraModelFile(p) {
+  return (
+    SHIPPED_SPIRA.has(p) ||
+    (p.startsWith(SPIRA_PORTRAITS_PREFIX) && p.endsWith('.webp')) ||
+    (p.startsWith(SPIRA_PBR_PREFIX) && p.endsWith('.glb'))
+  );
+}
+
+/**
  * Does this file of the hidden 3D Bahamut's models ship? (`p` is a path under the build root with forward slashes, starting `models-exp/`.) The base figures, clips, weapons and clip map; the game's Bahamut in HD and the HD clip
- * map; the shipped dresspheres' `anims.glb` and `clipmap.json` and the manifest (which `trimDressIndex` rewrites); and everything in the hidden Wind Waker chapter's own folder (`models-exp/windwaker/`, shipped whole; a sibling folder that merely begins with the name is not it).
- * Nothing else under `models-exp/`: not the AI boss, not the HD girls, not an HD dressphere, not an experiment whose folder is not named here.
+ * map; the shipped dresspheres' `anims.glb` and `clipmap.json` and the manifest (which `trimDressIndex` rewrites); everything in the hidden Wind Waker chapter's own folder (`models-exp/windwaker/`); the Wendigo Lake set; and the Flagship Spira 3D boss/summon allow-list (`isSpiraModelFile`).
+ * Nothing else under `models-exp/`: not the oversized AI boss files (>25 MiB), not the legacy PS2 stage rips, not the HD girls, not an HD dressphere, not an unlisted experiment.
  * @param {string} p
  */
 export function isShippedModelFile(p) {
-  if (isWindwakerModelFile(p) || isLakeModelFile(p)) return true;
+  if (isWindwakerModelFile(p) || isLakeModelFile(p) || isSpiraModelFile(p)) return true;
   if (SHIPPED_BASE.has(p) || SHIPPED_HD.has(p) || p === DRESS_INDEX) return true;
   if (!p.startsWith(DRESS_DIR)) return false;
   const [folder, file, ...more] = p.slice(DRESS_DIR.length).split('/');

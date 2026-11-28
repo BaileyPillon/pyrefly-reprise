@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 import { YRP_MODEL_DIRS, YRP_SHIPPED_BASE_FILES, YRP_SHIPPED_DRESS_FOLDERS, YRP_SHIPPED_HD_FILES } from '../src/data/yrp-ids.ts';
 import { CLOUDFLARE_LIMITS } from './deploy-host.mjs';
-import { carriesLocalPath, isLakeModelFile, isWindwakerModelFile, shippedDressIndex } from './dist-filter.mjs';
+import { carriesLocalPath, isLakeModelFile, isSpiraModelFile, isWindwakerModelFile, shippedDressIndex } from './dist-filter.mjs';
 
 /** Every file the set contains, as a path under the root with forward slashes. */
 export function expectedYrpFiles() {
@@ -107,7 +107,7 @@ export function verifyYrpModels(root, { mode = 'build', limits = CLOUDFLARE_LIMI
     }
   }
   if (mode === 'build') {
-    const extra = listFiles(join(root, 'models-exp')).map((f) => `models-exp/${f}`).filter((f) => !want.includes(f) && !isWindwakerModelFile(f) && !isLakeModelFile(f));
+    const extra = listFiles(join(root, 'models-exp')).map((f) => `models-exp/${f}`).filter((f) => !want.includes(f) && !isWindwakerModelFile(f) && !isLakeModelFile(f) && !isSpiraModelFile(f));
     for (const rel of extra.slice(0, 20)) problems.push(`${rel}: ships but is not in the set`);
     if (extra.length > 20) problems.push(`... and ${extra.length - 20} more file(s) that are not in the set`);
     const index = join(root, ...`${YRP_MODEL_DIRS.base}/dress/index.json`.split('/'));
