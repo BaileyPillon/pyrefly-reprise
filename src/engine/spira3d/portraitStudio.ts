@@ -19,6 +19,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { computePosedBox } from './Spira3dStage.ts';
 
 export interface StudioPortraitConfig {
@@ -49,6 +50,8 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
 
   const scene = new Scene();
   scene.background = new Color(cfg.bg);
+  const studioEnv = new SpiraStudioEnv('studio');
+  studioEnv.build(renderer, scene);
 
   const key = new DirectionalLight(0xfff5e4, 2.9);
   key.position.set(2.5, 4.5, 4.5);
@@ -74,14 +77,23 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
     for (const m of mats) {
       const std = m as MeshStandardMaterial;
       if (std.isMeshStandardMaterial) {
-        std.roughness = Math.min(0.78, Math.max(0.32, std.roughness || 0.62));
-        std.metalness = Math.min(0.24, std.metalness || 0.08);
+        const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
         std.side = DoubleSide;
-        if (std.map) {
-          std.emissive.setRGB(0.24, 0.24, 0.24);
-          std.emissiveMap = std.map;
-          std.emissiveIntensity = 1.0;
+        if (hasAuthoredPbr) {
+          if (std.emissiveMap) {
+            std.emissive.setRGB(1, 1, 1);
+            std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.35);
+          }
+        } else {
+          std.roughness = Math.min(0.78, Math.max(0.32, std.roughness || 0.62));
+          std.metalness = Math.min(0.24, std.metalness || 0.08);
+          if (std.map) {
+            std.emissive.setRGB(0.24, 0.24, 0.24);
+            std.emissiveMap = std.map;
+            std.emissiveIntensity = 1.0;
+          }
         }
+        patchSpiraPbr(std, { biome: 'studio', role: 'boss', skinBoost: /sss|skin|face/i.test(std.name || ''), hasAuthoredPbr });
       }
     }
   });
@@ -104,6 +116,7 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
 
   renderer.render(scene, cam);
   const url = canvas.toDataURL('image/webp', 0.92);
+  studioEnv.dispose();
   renderer.dispose();
   return url;
 }

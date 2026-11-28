@@ -51,6 +51,7 @@ import { shapeStage } from '../ffx3d/models.ts';
 import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
 import type { Spot } from '../../scenes/index.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
+import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
@@ -244,10 +245,11 @@ class SpiraAnimatedModel {
     yaw: number,
     liftY = 0,
     emissiveLift = 0.22,
+    biome: SpiraLookBiome = 'gagazet',
   ) {
     this.root.name = `spira-model:${id}`;
 
-    // Prepare materials first
+    // Prepare materials — preserve full authored PBR (normal/metallicRoughness/emissive) on remastered/Meshy drop-ins!
     scene.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
@@ -257,16 +259,31 @@ class SpiraAnimatedModel {
         const cm = m.clone();
         const std = cm as MeshStandardMaterial;
         if (std.isMeshStandardMaterial) {
-          std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.62));
-          std.metalness = Math.min(0.24, std.metalness || 0.08);
+          const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
           std.side = DoubleSide;
-          if (std.map) {
-            std.map.anisotropy = 8;
-            // Self-lift calibrated per boss so intricate FFX HD textures read crisply under dramatic arena lighting
-            std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
-            std.emissiveMap = std.map;
-            std.emissiveIntensity = 1.0;
+          if (std.map) std.map.anisotropy = 8;
+          if (std.normalMap) std.normalMap.anisotropy = 8;
+          if (hasAuthoredPbr) {
+            // Honor authored metallic/roughness/emissive maps without clamping metalness or washing out shadows
+            if (std.emissiveMap) {
+              std.emissive.setRGB(1, 1, 1);
+              std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.35);
+            } else if (std.map && emissiveLift > 0.02) {
+              std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
+              std.emissiveMap = std.map;
+              std.emissiveIntensity = 1.0;
+            }
+          } else {
+            std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.62));
+            std.metalness = Math.min(0.24, std.metalness || 0.08);
+            if (std.map) {
+              std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
+              std.emissiveMap = std.map;
+              std.emissiveIntensity = 1.0;
+            }
           }
+          const skinBoost = /sss|skin|face|flesh/i.test(std.name || '');
+          patchSpiraPbr(std, { biome, role: 'boss', skinBoost, hasAuthoredPbr });
           patchRim(std);
           this.materials.push({
             mat: std,
@@ -487,6 +504,20 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     // Rotate solar corona clear of both the left HUD & Evrae's silhouette so azure sky & wings read with crisp contrast
     skyDome.mesh.rotation.y = 1.95;
   }
+  const lookBiome: SpiraLookBiome =
+    spec.theme === 'fahrenheit'
+      ? 'fahrenheit'
+      : spec.theme === 'zanarkand'
+        ? 'zanarkand'
+        : spec.theme === 'dreams-end'
+          ? 'dreams-end'
+          : 'gagazet';
+  const studioEnv = new SpiraStudioEnv(lookBiome);
+  const origSkyRender = skyDome.mesh.onBeforeRender;
+  skyDome.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    origSkyRender.call(skyDome.mesh, renderer, scene, camera, geometry, material, batch);
+    if (!studioEnv.ready) studioEnv.build(renderer, scene, camera);
+  };
   group.add(skyDome.mesh);
 
   // 2. Calibrated 3-Point Hero PBR Lighting + Warm Rim + Character Fill
@@ -498,6 +529,25 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   fill.position.set(...spec.fillLight.pos);
   const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity);
   group.add(key, rim, fill, hemi);
+
+  // Dedicated short-range Boss Hero Portrait Fill so boss faces, eyes, crests & filigree sculpt
+  // crisply against backlit skies (Zanarkand twilight, Dream's End ember, Gagazet blizzard)
+  // without ever washing out the heroes' white cloth across the arena!
+  const leadEnemySlot = spec.enemySlots[0];
+  if (leadEnemySlot) {
+    const heroFillColor =
+      spec.theme === 'zanarkand'
+        ? 0xfff0e4
+        : spec.theme === 'dreams-end'
+          ? 0xffdfbe
+          : spec.theme === 'gagazet'
+            ? 0xfff2e0
+            : 0xfff5e4;
+    const heroFillIntensity = spec.theme === 'fahrenheit' ? 3.2 : 6.2;
+    const bossPortraitFill = new PointLight(heroFillColor, heroFillIntensity, 6.2, 1.5);
+    bossPortraitFill.position.set(leadEnemySlot[0] - 0.65, 3.05, leadEnemySlot[2] + 2.15);
+    group.add(bossPortraitFill);
+  }
 
   // 3. Ambient Spira Pyreflies, World-Space 3D VFX & Authentic Spiran Fayth Glyphs
   const pyreflies = new SpiraPyreflies({
@@ -619,7 +669,21 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     group.add(stageRoot);
   }
 
-  // 5. Party & 4 Lake Aeons skin
+  // 5. Party & 4 Lake Aeons skin — enhance all hero PBR materials with biome subsurface warmth & Fresnel rim
+  const patchedHeroMats = new Set<MeshStandardMaterial>();
+  for (const hm of (partyModels as LakeModels).models.values()) {
+    hm.root.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as MeshStandardMaterial;
+        if (!std?.isMeshStandardMaterial || patchedHeroMats.has(std)) continue;
+        patchedHeroMats.add(std);
+        patchSpiraPbr(std, { biome: lookBiome, role: 'hero', hasAuthoredPbr: Boolean(std.normalMap || std.roughnessMap) });
+      }
+    });
+  }
   const partySkin: LakeSkin = new LakeSkin({ host: group, models: partyModels as LakeModels });
 
   // 6. Boss & Extra Aeon (Bahamut / Anima) models
@@ -640,6 +704,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           yaw,
           item.spec.liftY ?? 0,
           item.parsed.emissiveLift,
+          lookBiome,
         ),
       );
     } else if (item.spec.file === null) {
@@ -653,7 +718,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     if (item.parsed) {
       customModels.set(
         item.spec.id,
-        new SpiraAnimatedModel(item.spec.id, item.parsed.scene, item.parsed.animations, item.spec.height, Math.PI / 2 - 0.45, 0),
+        new SpiraAnimatedModel(item.spec.id, item.parsed.scene, item.parsed.animations, item.spec.height, Math.PI / 2 - 0.45, 0, item.parsed.emissiveLift, lookBiome),
       );
     }
   }
@@ -852,6 +917,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       glyphs.dispose();
       vfx.dispose();
       pyreflies.dispose();
+      studioEnv.dispose();
       skyDome.dispose();
       key.dispose();
       rim.dispose();

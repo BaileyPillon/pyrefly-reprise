@@ -35,6 +35,7 @@ import { loadProps, type Props } from '../lake3d/props.ts';
 import { patchRim } from '../yrp3d/rim.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
 import { makeStonePbrMaps } from './arenas/types.ts';
+import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
@@ -164,6 +165,8 @@ export class Spira3dCutsceneStage {
   private readonly pyreflies: SpiraPyreflies;
   private readonly glyphs: SpiraFaythGlyphs;
   private readonly shadows: SpiraContactShadows;
+  private readonly studioEnv: SpiraStudioEnv | null = null;
+  private readonly lookBiome: SpiraLookBiome;
   private readonly lights: Array<{ dispose(): void }> = [];
   private readonly mixers: AnimationMixer[] = [];
   private readonly extraPartyRoots: Object3D[] = [];
@@ -240,6 +243,28 @@ export class Spira3dCutsceneStage {
       if (this.cfg.sky === 'fahrenheit-daylight') this.sky.mesh.rotation.y = 1.95;
       this.modular = buildModularSpiraArena(this.cfg.arena, { quality });
       this.scene.add(this.sky.mesh, this.modular.group);
+    }
+
+    this.lookBiome =
+      this.cfg.arena === 'bevelle-3d'
+        ? 'bevelle'
+        : this.cfg.arena === 'lake-macalania'
+          ? 'macalania'
+          : this.cfg.arena === 'fahrenheit'
+            ? 'fahrenheit'
+            : this.cfg.arena === 'zanarkand-dome'
+              ? 'zanarkand'
+              : this.cfg.arena === 'dreams-end'
+                ? 'dreams-end'
+                : 'gagazet';
+    if (this.sky) {
+      this.studioEnv = new SpiraStudioEnv(this.lookBiome);
+      const origSky = this.sky.mesh.onBeforeRender;
+      const env = this.studioEnv;
+      this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+        origSky.call(this.sky!.mesh, renderer, scene, camera, geometry, material, batch);
+        if (!env.ready) env.build(renderer, scene, camera);
+      };
     }
 
     // Calibrated 3-point hero cutscene lighting (softer exposure on snowy Gagazet to prevent mane/tunic blowout)
@@ -321,13 +346,14 @@ export class Spira3dCutsceneStage {
               for (const mat of mats) {
                 const std = mat as MeshStandardMaterial;
                 if (std?.isMeshStandardMaterial) {
-                  std.roughness = 0.78;
-                  std.metalness = 0.04;
+                  std.roughness = 0.68;
+                  std.metalness = 0.08;
                   if (std.map) {
-                    std.emissive.setRGB(0.2, 0.2, 0.2);
+                    std.emissive.setRGB(0.16, 0.16, 0.16);
                     std.emissiveMap = std.map;
                     std.emissiveIntensity = 1.0;
                   }
+                  patchSpiraPbr(std, { biome: this.lookBiome, role: 'hero', hasAuthoredPbr: Boolean(std.normalMap) });
                 }
               }
             });
@@ -422,11 +448,18 @@ export class Spira3dCutsceneStage {
           for (const mat of mats) {
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
-              if (std.map && c.emissiveLift > 0.1) {
+              const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
+              if (hasAuthoredPbr) {
+                if (std.emissiveMap) {
+                  std.emissive.setRGB(1, 1, 1);
+                  std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.35);
+                }
+              } else if (std.map && c.emissiveLift > 0.1) {
                 std.emissive.setRGB(c.emissiveLift, c.emissiveLift, c.emissiveLift);
                 std.emissiveMap = std.map;
                 std.emissiveIntensity = 1.0;
               }
+              patchSpiraPbr(std, { biome: this.lookBiome, role: 'boss', skinBoost: /sss|skin|face/i.test(std.name || ''), hasAuthoredPbr });
               patchRim(std);
             }
           }
@@ -572,6 +605,7 @@ export class Spira3dCutsceneStage {
     this.bevelleVaultGroup?.removeFromParent();
     for (const g of this.bevelleVaultGeos) g.dispose();
     for (const m of this.bevelleVaultMats) m.dispose();
+    this.studioEnv?.dispose();
     this.sky?.dispose();
     this.shadows.dispose();
     this.pyreflies.dispose();

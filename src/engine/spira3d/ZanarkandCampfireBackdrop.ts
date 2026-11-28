@@ -42,6 +42,7 @@ import {
 import { fetchGlb } from '../lake3d/load.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { makeStonePbrMaps } from './arenas/types.ts';
+import { SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, createVolumetricShafts } from './SpiraSkyDomes.ts';
@@ -468,6 +469,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
 
   // 1. Animated Zanarkand Twilight Sky Dome + Calibrated Hero Rim Lighting
   const sky = createSpiraSkyDome('zanarkand-twilight', 235);
+  const campfireEnv = new SpiraStudioEnv('campfire');
+  const origCampSky = sky.mesh.onBeforeRender;
+  sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    origCampSky.call(sky.mesh, renderer, scene, camera, geometry, material, batch);
+    if (!campfireEnv.ready) campfireEnv.build(renderer, scene, camera);
+  };
   group.add(sky.mesh);
 
   const moonKey = new DirectionalLight(0xb8d4ff, 2.35);
@@ -868,6 +875,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       weaponClones.length = 0;
       pyreflies.dispose();
       shafts.dispose();
+      campfireEnv.dispose();
       sky.dispose();
       stoneMaps.dispose();
       ruinMaps.dispose();
