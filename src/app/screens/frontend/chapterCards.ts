@@ -55,13 +55,13 @@ export function recommendedParty(chapter: Chapter): PartyFaceMember[] {
  * chapter numeral and name bottom-left, and the VICTORY sash once beaten.
  * The whole plate is the begin button (the second click of the two-click rule).
  */
-export function heroHtml(tile: ChapterTile, index: number, bestTimeMs: number | null = null): string {
+export function heroHtml(tile: ChapterTile, index: number, bestTimeMs: number | null = null, use3dVista = false): string {
   const numeral = tile.numeral ? `Chapter ${tile.numeral}` : 'Coming';
   return `
     <div class="fe-hero${tile.cleared ? ' fe-hero--cleared' : ''}" data-action="fe-card-${index}" role="button" tabindex="0"
          data-chapter="${escapeHtml(tile.id)}" data-chapter-number="${tile.number ?? ''}"
          aria-label="${escapeHtml(tile.title)}">
-      <div class="fe-hero__art">${plateArtHtml(tile, 'hero')}</div>
+      <div class="fe-hero__art">${plateArtHtml(tile, 'hero', use3dVista)}</div>
       <div class="fe-hero__fade"></div>
       ${victorySashHtml(tile, bestTimeMs)}
       <div class="fe-hero__num">${escapeHtml(numeral)}</div>
@@ -120,11 +120,11 @@ export function markCardCursor(card: Element, on: boolean): void {
   else card.removeAttribute('aria-current');
 }
 
-export function cardHtml(tile: ChapterTile, index: number, selected: boolean, bestTimeMs: number | null = null): string {
+export function cardHtml(tile: ChapterTile, index: number, selected: boolean, bestTimeMs: number | null = null, use3dVista = false): string {
   const num = `<span class="fe-card__num">${escapeHtml(tile.numeral ?? '')}</span>`;
   // PR-0275 (both games): a long title ("Sin: the Fins and the Core") steps down a size instead of ending in an ellipsis.
   const name = `<span class="fe-card__name${tile.title.length > LONG_TITLE ? ' fe-card__name--long' : ''}${tile.title.length > XLONG_TITLE ? ' fe-card__name--xlong' : ''}">${escapeHtml(tile.title)}</span>`;
-  const art = `<div class="fe-card__art">${plateArtHtml(tile, 'card')}</div><div class="fe-card__fade"></div>`;
+  const art = `<div class="fe-card__art">${plateArtHtml(tile, 'card', use3dVista)}</div><div class="fe-card__fade"></div>`;
   if (!tile.playable) {
     return `
       <div class="fe-card fe-card--coming" data-card="${escapeHtml(tile.id)}" aria-disabled="true"
@@ -157,6 +157,7 @@ export function railHtml(
   tiles: readonly ChapterTile[],
   selected: number,
   bestTimeOf: (id: string) => number | null = () => null,
+  use3dVista = false,
 ): string {
   const indexOf = new Map(tiles.map((t, i) => [t.id, i]));
   return groups
@@ -164,7 +165,7 @@ export function railHtml(
       const cards = group.tiles
         .map((t) => {
           const i = indexOf.get(t.id) ?? -1;
-          return cardHtml(t, i, i === selected, t.cleared ? bestTimeOf(t.id) : null);
+          return cardHtml(t, i, i === selected, t.cleared ? bestTimeOf(t.id) : null, use3dVista);
         })
         .join('');
       if (!cards) return '';

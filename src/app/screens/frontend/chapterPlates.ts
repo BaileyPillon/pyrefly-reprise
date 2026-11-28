@@ -24,7 +24,14 @@
 
 import { artThumbUrl, artUrl } from '../../../engine/PaintedArt.ts';
 import { inArtNamespace } from '../../../data/art/artNamespace.ts';
-import type { ChapterTile } from './chapterGrid.ts';
+import { FLAGSHIP_3D_SET, type ChapterTile } from './chapterGrid.ts';
+
+/** Real in-engine 3D vista renders captured from the live 3D arenas (`public/vistas/<id>.webp`). */
+export function spira3dVistaUrl(chapterId: string): string | null {
+  if (!FLAGSHIP_3D_SET.has(chapterId)) return null;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return `${base}vistas/${chapterId}.webp`;
+}
 
 /**
  * Where a painting sits in its box: its focus point (normally the boss's
@@ -284,8 +291,20 @@ function placed(p: Placement, focus: readonly [number, number]): string {
 export function plateArtHtml(
   tile: Pick<ChapterTile, 'id' | 'sceneKey' | 'silhouetteKeys' | 'title'>,
   where: 'hero' | 'card',
+  use3dVista = false,
 ): string {
   const comp = compositionFor(tile);
+  // 100% Unified 3D-Engine Visuals: Flagship 3D Atlas renders real in-engine 3D arena captures
+  // (`models-exp/vistas/<id>.webp`) lazily decoded via `data-lazy-src` with zero 2D character cutouts!
+  const vista3d = use3dVista ? spira3dVistaUrl(tile.id) : null;
+  if (vista3d) {
+    const pos = where === 'card' ? '50% 38%' : '50% 45%';
+    return (
+      `<div class="cs-art cs-art--${where} cs-art--spira3d" style="--glow:${comp.glow}">` +
+      `<img class="cs-art__scene cs-art__vista3d" data-lazy-src="${vista3d}" alt="" style="object-position:${pos}" draggable="false" onerror="this.remove()">` +
+      `</div>`
+    );
+  }
   // Deferred and put up decoded (`lazyPlates.ts`, r29 PR-0221): a rail card in the idle lane,
   // the hero at urgent, demoted when the cursor moves on.
   const lazy = (path: string): string => {

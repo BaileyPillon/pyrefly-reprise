@@ -30,6 +30,8 @@ const SHARED_AEONS = [
 const GAGAZET_3D_SPEC: SpiraArenaSpec = {
   key: 'gagazet-3d',
   theme: 'gagazet',
+  modularArena: 'gagazet',
+  skyPreset: 'gagazet-squall',
   stageFile: 'models-exp/spira/stage-gagazet.glb',
   stageScale: 0.24,
   stageOffset: [0, 0, -1.5],
@@ -94,6 +96,8 @@ const GAGAZET_3D_SPEC: SpiraArenaSpec = {
 const EVRAE_3D_SPEC: SpiraArenaSpec = {
   key: 'evrae-3d',
   theme: 'fahrenheit',
+  modularArena: 'fahrenheit',
+  skyPreset: 'fahrenheit-daylight',
   stageFile: 'models-exp/evrae/stage.glb',
   stageScale: 0.48,
   stageOffset: [0, 0, -2.0],
@@ -165,6 +169,8 @@ const EVRAE_3D_SPEC: SpiraArenaSpec = {
 const YUNALESCA_3D_SPEC: SpiraArenaSpec = {
   key: 'zanarkand-dome-3d',
   theme: 'zanarkand',
+  modularArena: 'zanarkand-dome',
+  skyPreset: 'zanarkand-twilight',
   stageFile: 'models-exp/spira/stage-dome.glb',
   stageScale: 0.18,
   stageOffset: [0, 0, -2.0],
@@ -223,6 +229,8 @@ const YUNALESCA_3D_SPEC: SpiraArenaSpec = {
 const DREAMS_END_3D_SPEC: SpiraArenaSpec = {
   key: 'dreams-end-3d',
   theme: 'dreams-end',
+  modularArena: 'dreams-end',
+  skyPreset: 'dreams-end-sin',
   stageFile: 'models-exp/spira/stage-dreams-end.glb',
   stageScale: 0.38,
   stageOffset: [0, -0.44, -0.8],

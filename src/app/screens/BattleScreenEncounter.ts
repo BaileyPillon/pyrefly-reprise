@@ -59,6 +59,8 @@ import { battleCameraPreset, battleLayoutProjector } from './battleCameraComfort
 import { bracketAnimations } from '../../engine/BattlePresenterAnimating.ts';
 import { warmShaders } from './BattleScreenWarmup.ts';
 import { presenterGameDeps } from './BattleScreenGameDeps.ts';
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { getChapterMeta } from '../../data/chapter-meta.ts';
 import { setPaceGame } from '../../engine/pace.ts';
 import { setNumberFacts } from '../../ui/common/proNumbers.ts'; // lane pro-look: the glass numbers read a target's max HP for their tiers
@@ -249,7 +251,9 @@ export abstract class BattleScreenEncounter extends BattleScreenCard {
       midScripts: { ...(chapter.scriptsRef?.midScripts ?? {}), ...passScriptsFor(chapter.id) }, // the sound pass's Talk scripts (`story/scripts/seymour-flux-pass.ts`) join them while it is on
       // The chapter's own ability rows: an enemy's physical ability draws its
       // attack painting (iter2 attack-pose, `EnemyActionPose.ts`); FF7 adds its melee run.
-      ...presenterGameDeps(chapter.game, chapter.buildRef, () => this.engine?.state() ?? null),
+      ...presenterGameDeps(chapter.game, chapter.buildRef, () => this.engine?.state() ?? null, {
+        spira3d: FLAGSHIP_3D_SET.has(chapter.id) && !classic2dForced(),
+      }),
       victoryPose: getChapterMeta(chapter.id)?.victoryPose ?? 'pose', // A-4: II, IV, V, XIII hold the battle stance
     });
     if (this.opts.speed) this.presenter.setSpeed(this.opts.speed);

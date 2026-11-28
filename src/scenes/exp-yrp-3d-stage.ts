@@ -37,6 +37,7 @@ import { Vector3, type DirectionalLight, type Light, type Object3D } from 'three
 import type { CameraRig } from '../engine/BattleCamera.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
+import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
 import { tapDirector } from '../engine/yrp3d/beats.ts';
 import { YRP_SHOT_DIRECTOR } from '../engine/yrp3d/director.ts';
@@ -118,6 +119,8 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let figureLights: Light[] = [];
   let pyreflies: SpiraPyreflies | null = null;
   let vfx: Spira3dVfx | null = null;
+  let glyphs: SpiraFaythGlyphs | null = null;
+  const lastDress = new Map<string, string>();
   let clock = 0;
   let directed: SceneStaging['shotDirector'] = YRP_SHOT_DIRECTOR;
   if (!paintedForced(search)) {
@@ -133,7 +136,10 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     const heights = { yuna: PARTY_HEIGHT, rikku: PARTY_HEIGHT, paine: PARTY_HEIGHT, bahamut: BOSS_HEIGHT };
     const dirs = modelDirs(search, YRP_MODEL_DIRS);
     const dress = dressOff(search) ? null : await openDressLibrary({ base: import.meta.env.BASE_URL, modelsDir: YRP_MODEL_DIRS.base, preferHd: dirs.length > 1, heights, reach: reachFor(bevelleBuild.members), warn: (m) => console.warn(m) });
-    const models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: bossChoice(search), heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+    const qParams = new URLSearchParams(search);
+    const retailForced = qParams.get('boss') === 'real' || qParams.get('boss') === 'retail';
+    const chosenBoss = retailForced ? bossChoice(search) : { boss: 'ai' as const, rig: qParams.get('bossrig') !== 'simple' };
+    const models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: chosenBoss, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
     const made = new YrpSkin({ host: base.group, models, ...(dress ? { dress } : {}) });
     skin = made;
     followed = models.models;
@@ -144,7 +150,8 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     look = stage;
     pyreflies = new SpiraPyreflies({ theme: 'bevelle', count: opts.quality === 'low' ? 90 : 185, radius: 14, height: 8.5, center: [0, 0, -1.5] });
     vfx = new Spira3dVfx('ffx2');
-    base.group.add(pyreflies.points, vfx.group);
+    glyphs = new SpiraFaythGlyphs();
+    base.group.add(pyreflies.points, vfx.group, glyphs.group);
     const whereYrp = (id: string): [number, number, number] | null => {
       const actor = base.group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
       if (!actor) return null;
@@ -152,13 +159,19 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       return [p.x, p.y, p.z];
     };
     const vfxListener = {
-      open: (actorId: string, kind: string, lead?: number) => {
+      open: (actorId: string, kind: string, lead?: number, abilityId?: string) => {
         made.listener.open?.(actorId, kind, lead ?? 0);
         const pos = whereYrp(actorId);
         if (pos && vfx) {
           vfx.setActiveAnchor(pos);
-          const vKind = classifyAbilityVfx(undefined, kind);
+          const vKind = classifyAbilityVfx(abilityId, kind, actorId);
+          if (kind === 'cast' || kind === 'overdrive' || vKind === 'heal' || vKind === 'buff') {
+            glyphs?.spawnCastGlyph(pos, classifyFaythSchool(abilityId, kind, 'ffx2'), kind === 'overdrive' ? 1.45 : 1.05);
+          }
           const target = actorId === YRP_BOSS_ID ? whereYrp('yuna') ?? pos : whereYrp(YRP_BOSS_ID) ?? pos;
+          if (vKind === 'fire' || vKind === 'ice' || vKind === 'water' || vKind === 'dark' || vKind === 'holy') {
+            vfx.spawnProjectile(vKind, pos, target, 0.3, 1.0);
+          }
           window.setTimeout(() => vfx?.spawn(vKind, target, actorId === YRP_BOSS_ID ? 1.4 : 1.05), 220);
         }
       },
@@ -188,13 +201,29 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       base.update(dt);
       room?.apply();
       pyreflies?.update(clock);
+      glyphs?.update(dt);
       vfx?.update(dt);
       skin?.update(dt);
+      // Detect live FFX-2 Dressphere swaps on Yuna/Rikku/Paine and swirl iridescent Gullwings Garment Grid ribbons!
+      if (glyphs && base.group.parent) {
+        for (const child of base.group.parent.children) {
+          if (!(child instanceof PaintedActor)) continue;
+          if (child.name !== 'yuna' && child.name !== 'rikku' && child.name !== 'paine') continue;
+          const art = (child as unknown as { artId?: string }).artId ?? '';
+          const prev = lastDress.get(child.name);
+          if (prev !== undefined && prev !== art && art) {
+            const p = child.getWorldPosition(new Vector3());
+            glyphs.spawnSpherechangeRibbon([p.x, p.y, p.z], 1.1);
+          }
+          if (art) lastDress.set(child.name, art);
+        }
+      }
       if (followed) look?.follow(followed);
     },
     dispose(): void {
       const g = globalThis as { __yrp3d?: { skin?: unknown } };
       if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
+      glyphs?.dispose();
       vfx?.dispose();
       pyreflies?.dispose();
       look?.dispose();

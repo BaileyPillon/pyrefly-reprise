@@ -87,6 +87,10 @@ export interface BattleStartBannerOptions {
   experimental?: true;
   /** Lane "pro-staging" (the demo chapters with `?staging=pro`): the card is a full-bleed painting (`proStage/proCard.css`); the same content, a different layout. */
   pro?: true;
+  /** Flagship 3D battle card: render unified 3D studio portraits & 3D vista wash instead of 2D paintings. */
+  spira3d?: boolean;
+  /** Chapter id for resolving `vistas/<chapterId>.webp` when `spira3d` is true. */
+  chapterId?: string;
 }
 
 /** Spec pace: the card is a beat, not a screen. */
@@ -110,10 +114,12 @@ export function splitBossName(name: string): string[] {
  * The painted head for one party tile, or `''` when the fleet has nothing —
  * in which case the tile's initial is what shows.
  */
-function memberFaceHtml(m: BattleStartBannerMember): string {
-  const studio3d = spira3dPortraitUrl(m.id);
-  if (studio3d) {
-    return `<img src="${studio3d}" alt="${escapeHtml(m.name)}" draggable="false" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2" onerror="this.remove()" />`;
+function memberFaceHtml(m: BattleStartBannerMember, spira3d = false): string {
+  if (spira3d) {
+    const studio3d = spira3dPortraitUrl(m.id);
+    if (studio3d) {
+      return `<img src="${studio3d}" alt="${escapeHtml(m.name)}" draggable="false" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:3" onerror="this.remove()" />`;
+    }
   }
   if (!m.artId || m.artId === m.id) return faceImgHtml(m.id, m.name);
   return faceLayersHtml([m.artId, m.id], m.artId, m.name);
@@ -175,7 +181,7 @@ export class BattleStartBanner {
         (m) =>
           `<span class="bstart__member"><span class="bstart__tile"><span class="bstart__initial">${escapeHtml(
             m.name.charAt(0).toUpperCase(),
-          )}</span>${memberFaceHtml(m)}</span><span class="bstart__who">${escapeHtml(
+          )}</span>${memberFaceHtml(m, opts.spira3d === true)}</span><span class="bstart__who">${escapeHtml(
             m.name,
           )}</span></span>`,
       )
@@ -199,22 +205,23 @@ export class BattleStartBanner {
       </div>
     `;
 
-    if (opts.artKey) {
-      const art = el.querySelector('.bstart__art') as HTMLElement | null;
-      // The same painting the diorama stages (`BattlePresenterArt.artUrlFor`),
-      // so the boss on the card is the boss on the field. A boss with no painting in the build (the hidden
-      // Wendigo chapter's is a 3D model, FFX only) is not asked for: the art manifest says so, and an
-      // unconditional `url()` there was a 404 on each card, the loading card's and the battle's (LIVE-78-1).
-      // `null` (no manifest yet, or none) keeps the old behaviour: ask, as every other loader does.
-      if (art) {
-        const bossArt = artUrl(`art/characters/${opts.artKey}/idle.png`);
-        if (manifestKnowsAssetNow(bossArt) !== false) art.style.backgroundImage = `url(${bossArt})`;
-      }
-      if (art && bossCleanCard(opts.artKey)) art.classList.add('bstart__art--clean'); // lane boss-matte: a re-cut boss is a clean cut-out, so the gold glow that read as a pale halo gives way to a tight ink edge and a floor shadow (`?boss=clean` / `?pack=demo`, Chapters I and IV)
-    }
-    if (opts.backdropKey) {
+    if (opts.spira3d && opts.chapterId) {
       const wash = el.querySelector('.bstart__wash') as HTMLElement | null;
-      if (wash) wash.style.backgroundImage = `url(${artUrl(`art/backdrops/${opts.backdropKey}.png`)})`;
+      const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+      if (wash) wash.style.backgroundImage = `url(${base}vistas/${opts.chapterId}.webp)`;
+    } else {
+      if (opts.artKey) {
+        const art = el.querySelector('.bstart__art') as HTMLElement | null;
+        if (art) {
+          const bossArt = artUrl(`art/characters/${opts.artKey}/idle.png`);
+          if (manifestKnowsAssetNow(bossArt) !== false) art.style.backgroundImage = `url(${bossArt})`;
+        }
+        if (art && bossCleanCard(opts.artKey)) art.classList.add('bstart__art--clean');
+      }
+      if (opts.backdropKey) {
+        const wash = el.querySelector('.bstart__wash') as HTMLElement | null;
+        if (wash) wash.style.backgroundImage = `url(${artUrl(`art/backdrops/${opts.backdropKey}.png`)})`;
+      }
     }
 
     // A click anywhere dismisses, so a mouse or touch player is never stuck

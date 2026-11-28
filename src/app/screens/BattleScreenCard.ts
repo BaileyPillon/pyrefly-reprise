@@ -13,6 +13,8 @@ import { BattleStartBanner } from '../../ui/common/BattleStartBanner.ts';
 import { stagingPieceOn } from '../../engine/pro/staging/StagingSwitch.ts';
 import { cardHoldOption, coverOption } from '../../ui/common/transitions/cardHold.ts'; // the card's hold (the hurried one, or the full one less the time the card over the entry has been up); the opening's first frame under it
 import { headlineEnemy } from '../../battle/common/headlineEnemy.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
 import { BattleScreenPause } from './BattleScreenPause.ts';
 
 export abstract class BattleScreenCard extends BattleScreenPause {
@@ -42,6 +44,8 @@ export abstract class BattleScreenCard extends BattleScreenPause {
     const banner = new BattleStartBanner({
       root: this.root,
       chapterNumber: chapter.number,
+      chapterId: chapter.id,
+      spira3d: FLAGSHIP_3D_SET.has(chapter.id) && !classic2dForced(),
       ...(chapter.experimental ? { experimental: true as const } : {}),
       ...(stagingPieceOn('card') ? { pro: true as const } : {}), // pro staging: the card is a full-bleed painting (demo chapters only)
       location: chapter.location,

@@ -5,6 +5,7 @@ import { LightRig } from '../engine/Lighting.ts';
 import { eyeCandy } from '../engine/fx/EyeCandy.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
+import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
 import type { SceneBuild, SceneBuildOptions, SceneFactory } from './types.ts';
 import type { SceneEntry, SceneSlots, Spot } from './index.ts';
@@ -159,7 +160,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   heroFill.position.set(5, 9, 15);
   const pyreflies = new SpiraPyreflies({ theme: 'macalania', count: opts.quality === 'low' ? 90 : 190, radius: 15, height: 9, center: [0.5, 0, -2.5] });
   const vfx = new Spira3dVfx('ffx');
-  group.add(heroFill, pyreflies.points, vfx.group);
+  const glyphs = new SpiraFaythGlyphs();
+  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group);
   const [models, props] = await Promise.all([loadLakeModels({ base: import.meta.env.BASE_URL, heights: LAKE_NATIVE_HEIGHT, warn: (m) => console.warn(m) }), loadProps({ base: import.meta.env.BASE_URL, warn: (m) => console.warn(m) })]);
   mark('models-and-props');
   group.add(props.group);
@@ -201,10 +203,20 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       const pos = where(actorId);
       if (pos) {
         vfx.setActiveAnchor(pos);
-        const vKind = classifyAbilityVfx(abilityId, kind);
+        const vKind = classifyAbilityVfx(abilityId, kind, actorId);
+        if (kind === 'summon') {
+          glyphs.spawnSummonPillar(pos, 1.35);
+        } else if (kind === 'cast' || kind === 'overdrive' || vKind === 'fire' || vKind === 'ice' || vKind === 'thunder' || vKind === 'water' || vKind === 'heal' || vKind === 'buff') {
+          glyphs.spawnCastGlyph(pos, classifyFaythSchool(abilityId, kind, 'ffx'), kind === 'overdrive' ? 1.4 : 1.05);
+        }
         const isEnemy = (FOES as readonly string[]).includes(actorId);
         const targetPos = isEnemy ? where('tidus') ?? pos : where(WENDIGO_ID) ?? pos;
-        window.setTimeout(() => vfx.spawn(vKind, targetPos, kind === 'overdrive' ? 1.4 : 1.05), 220);
+        if (vKind === 'fire' || vKind === 'ice' || vKind === 'water' || vKind === 'dark' || vKind === 'holy' || vKind === 'blitzball') {
+          vfx.spawnProjectile(vKind, pos, targetPos, 0.32, 1.0);
+        }
+        if (vKind !== 'blitzball') {
+          window.setTimeout(() => vfx.spawn(vKind, targetPos, kind === 'overdrive' ? 1.4 : 1.05), 240);
+        }
       }
     },
     windup: (actorId: string, kind: string, lead: number, abilityId?: string) => skin.listener.windup?.(actorId, kind, lead, abilityId) ?? 0,
@@ -251,6 +263,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       lights.update(dt);
       stage.update(clock);
       pyreflies.update(clock);
+      glyphs.update(dt);
       vfx.update(dt);
       director.update(dt);
       const frame = epilogue.update(dt);
@@ -267,6 +280,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
       skin.dispose(); // frees the models
+      glyphs.dispose();
       vfx.dispose();
       pyreflies.dispose();
       heroFill.dispose();

@@ -1,10 +1,14 @@
 /**
- * True world-space 3D Battle VFX for Echoes of Spira.
+ * True World-Space 3D Battle VFX for Echoes of Spira (`src/engine/spira3d/Spira3dVfx.ts`).
  *
- * Replaces flat 2D screen overlays with real 3D meshes, ribbons, lightning arcs,
- * ice shards, fire vortices, pyrefly heal spirals, barrier domes, dynamic
- * PointLights (so spells illuminate 3D characters and floors), and subtle active/target
- * floor rings anchored directly to 3D combatant positions.
+ * Delivers rich Painterly PBR combat feedback synchronized with 3D arenas & actors:
+ *  - World-space 3D elemental bursts (Slash, Fire, Ice, Thunder, Water, Heal, Buff, Holy, Dark, Overdrive)
+ *  - Real 3D traveling projectiles (`spawnProjectile`): Fireballs, Ice Spears, Water Orbs, Dark Bolts,
+ *    and **Wakka's spinning Blitzball** (parabolic lob -> bounce impact -> return arc!)
+ *  - Curved 3D weapon slash ribbons (`spawnWeaponArc`) + dash speed wisps
+ *  - Persistent 3D status auras (`syncStatusAuras`): Haste golden wind rings, Protect/Shell hex domes,
+ *    Regen emerald motes, and Poison/Zombie miasma rings
+ *  - Dynamic `PointLight` illumination so spells and impacts bounce real light off 3D heroes and floors
  */
 
 import {
@@ -37,7 +41,10 @@ export type VfxKind =
   | 'buff'
   | 'holy'
   | 'dark'
-  | 'overdrive';
+  | 'overdrive'
+  | 'blitzball';
+
+export type SpiraStatusAuraKind = 'haste' | 'protect' | 'shell' | 'regen' | 'poison' | 'zombie';
 
 interface ActiveBurst {
   readonly group: Group;
@@ -48,10 +55,29 @@ interface ActiveBurst {
   readonly dispose: () => void;
 }
 
+interface StatusAuraEntry {
+  readonly group: Group;
+  readonly ring: Mesh;
+  readonly ringMat: MeshBasicMaterial;
+  readonly dome: Mesh | null;
+  readonly domeMat: MeshBasicMaterial | null;
+  kind: SpiraStatusAuraKind;
+}
+
 /** Infer a 3D VFX kind from an ability id / action kind so every move gets authentic Spira flair. */
-export function classifyAbilityVfx(abilityId: string | undefined, kind: string): VfxKind {
+export function classifyAbilityVfx(abilityId: string | undefined, kind: string, actorId?: string): VfxKind {
   const id = (abilityId ?? '').toLowerCase();
-  if (kind === 'overdrive' || id.includes('flare') || id.includes('annihilation') || id.includes('jecht') || id.includes('blitz') || id.includes('spiral') || id.includes('energy') || id.includes('overdrive') || id.includes('mega-death')) {
+  if (
+    kind === 'overdrive' ||
+    id.includes('flare') ||
+    id.includes('annihilation') ||
+    id.includes('jecht') ||
+    id.includes('blitz-ace') ||
+    id.includes('spiral') ||
+    id.includes('energy') ||
+    id.includes('overdrive') ||
+    id.includes('mega-death')
+  ) {
     return 'overdrive';
   }
   if (id.includes('fire') || id.includes('fira') || id.includes('firaga') || id.includes('hellfire') || id.includes('flame') || id.includes('meteor')) return 'fire';
@@ -62,14 +88,25 @@ export function classifyAbilityVfx(abilityId: string | undefined, kind: string):
   if (id.includes('haste') || id.includes('protect') || id.includes('shell') || id.includes('reflect') || id.includes('cheer') || id.includes('focus') || id.includes('null') || id.includes('defend') || id.includes('guard') || id.includes('sentinel')) return 'buff';
   if (id.includes('holy') || id.includes('ultima') || id.includes('banish') || id.includes('ray')) return 'holy';
   if (id.includes('bio') || id.includes('drain') || id.includes('osmose') || id.includes('zombie') || id.includes('atrophy') || id.includes('hellbiter') || id.includes('dark') || id.includes('gravity') || id.includes('demi') || id.includes('death') || id.includes('poison')) return 'dark';
+  if (actorId === 'wakka' && (kind === 'attack' || id.includes('buster') || id.includes('attack-reels') || id.includes('element-reels'))) return 'blitzball';
   if (kind === 'cast') return 'holy';
   if (kind === 'item') return 'heal';
   return 'slash';
 }
 
+const STATUS_AURA_COLORS: Readonly<Record<SpiraStatusAuraKind, number>> = {
+  haste: 0xffdf78,
+  protect: 0xffb85c,
+  shell: 0x70f0c8,
+  regen: 0x6dff9c,
+  poison: 0xb45eff,
+  zombie: 0x8ad64e,
+};
+
 export class Spira3dVfx {
   readonly group = new Group();
   private readonly bursts: ActiveBurst[] = [];
+  private readonly statusAuras = new Map<string, StatusAuraEntry>();
   private readonly activeRing: Mesh;
   private readonly activeRingMat: MeshBasicMaterial;
   private readonly activeOuter: Mesh;
@@ -79,9 +116,11 @@ export class Spira3dVfx {
   // Shared geometries reused across bursts to avoid GPU buffer churn
   private readonly shardGeo = new OctahedronGeometry(0.18, 0);
   private readonly orbGeo = new SphereGeometry(0.55, 18, 14);
+  private readonly ballGeo = new SphereGeometry(0.24, 16, 12);
   private readonly domeGeo = new IcosahedronGeometry(1.15, 1);
-  private readonly slashArcGeo = new TorusGeometry(1.05, 0.065, 8, 28, Math.PI * 0.85);
+  private readonly slashArcGeo = new TorusGeometry(1.05, 0.068, 8, 28, Math.PI * 0.92);
   private readonly shockRingGeo = new RingGeometry(0.55, 0.85, 32);
+  private readonly auraRingGeo = new TorusGeometry(0.68, 0.025, 8, 32);
 
   constructor(private readonly game: 'ffx' | 'ffx2' = 'ffx') {
     this.group.name = 'spira3d-vfx';
@@ -131,12 +170,222 @@ export class Spira3dVfx {
     this.activeOuter.position.set(pos[0], pos[1] + 0.038, pos[2]);
   }
 
+  /**
+   * Launch a real 3D elemental projectile or Wakka's spinning Blitzball from `from` to `to`,
+   * triggering an impact burst on arrival!
+   */
+  spawnProjectile(
+    kind: VfxKind,
+    from: readonly [number, number, number],
+    to: readonly [number, number, number],
+    travelSeconds = 0.38,
+    scale = 1.0,
+  ): void {
+    const start = new Vector3(from[0], from[1] + 1.25, from[2]);
+    const end = new Vector3(to[0], to[1] + 1.3, to[2]);
+
+    if (kind === 'blitzball') {
+      this.spawnBlitzballArc(start, end, Math.max(0.32, travelSeconds), scale);
+      return;
+    }
+
+    const colorMap: Partial<Record<VfxKind, { core: number; trail: number }>> = {
+      fire: { core: 0xff8c2b, trail: 0xffd269 },
+      ice: { core: 0x9ef0ff, trail: 0xdffbff },
+      water: { core: 0x3fd2ff, trail: 0x99f6ff },
+      dark: { core: 0xae52ff, trail: 0x56ffa8 },
+      holy: { core: 0xfff1b0, trail: 0x8be9ff },
+      overdrive: { core: 0xffdf78, trail: 0x70e4ff },
+    };
+    const pal = colorMap[kind];
+    if (!pal) return;
+
+    const g = new Group();
+    const coreMat = new MeshBasicMaterial({
+      color: pal.core,
+      transparent: true,
+      opacity: 0.96,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const trailMat = new MeshBasicMaterial({
+      color: pal.trail,
+      transparent: true,
+      opacity: 0.72,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const head = new Mesh(kind === 'ice' ? this.shardGeo : this.ballGeo, coreMat);
+    head.scale.setScalar(kind === 'ice' ? 1.65 * scale : 0.95 * scale);
+    g.add(head);
+
+    const trail: Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const m = new Mesh(this.shardGeo, trailMat);
+      m.scale.setScalar((0.7 - i * 0.09) * scale);
+      g.add(m);
+      trail.push(m);
+    }
+
+    const light = new PointLight(pal.core, 6.5, 10 * scale);
+    g.add(light);
+
+    const arcLift = kind === 'fire' || kind === 'water' ? 1.15 : 0.55;
+    const posAt = (u: number, out: Vector3): Vector3 => {
+      out.lerpVectors(start, end, u);
+      out.y += Math.sin(u * Math.PI) * arcLift;
+      return out;
+    };
+    const tmp = new Vector3();
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: Math.max(0.18, travelSeconds),
+      update: (p, dt) => {
+        posAt(p, head.position);
+        head.rotation.x += dt * 14;
+        head.rotation.y += dt * 11;
+        light.position.copy(head.position);
+        for (let i = 0; i < trail.length; i++) {
+          const tu = Math.max(0, p - (i + 1) * 0.045);
+          posAt(tu, tmp);
+          trail[i]!.position.copy(tmp);
+          trail[i]!.rotation.z += dt * 9;
+        }
+        const fade = 1 - Math.max(0, (p - 0.85) / 0.15);
+        coreMat.opacity = fade;
+        trailMat.opacity = fade * 0.65;
+        light.intensity = 6.5 * fade;
+      },
+      dispose: () => {
+        coreMat.dispose();
+        trailMat.dispose();
+      },
+    });
+  }
+
+  /** Wakka's iconic FFX Blitzball lob -> target strike -> buoyant rebound catch! */
+  private spawnBlitzballArc(start: Vector3, end: Vector3, halfDur: number, scale: number): void {
+    const g = new Group();
+    const ballMat = new MeshBasicMaterial({ color: 0x45c8ff });
+    const stripeMat = new MeshBasicMaterial({
+      color: 0xffd24a,
+      transparent: true,
+      opacity: 0.9,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const ball = new Mesh(this.ballGeo, ballMat);
+    ball.scale.setScalar(1.05 * scale);
+    const ring = new Mesh(this.auraRingGeo, stripeMat);
+    ring.scale.setScalar(0.38 * scale);
+    ball.add(ring);
+    g.add(ball);
+
+    const light = new PointLight(0x6ad6ff, 4.0, 7);
+    g.add(light);
+
+    let impacted = false;
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: halfDur * 2.0,
+      update: (p, dt) => {
+        if (p < 0.5) {
+          const u = p * 2.0;
+          ball.position.lerpVectors(start, end, u);
+          ball.position.y += Math.sin(u * Math.PI) * 1.4;
+        } else {
+          if (!impacted) {
+            impacted = true;
+            this.spawn('slash', [end.x, end.y - 1.25, end.z], scale * 0.95);
+          }
+          const u = (p - 0.5) * 2.0;
+          ball.position.lerpVectors(end, start, u);
+          ball.position.y += Math.sin(u * Math.PI) * 2.15;
+        }
+        ball.rotation.x += dt * 18;
+        ball.rotation.z += dt * 12;
+        light.position.copy(ball.position);
+      },
+      dispose: () => {
+        ballMat.dispose();
+        stripeMat.dispose();
+      },
+    });
+  }
+
+  /** Synchronize subtle, unmistakable 3D status rings on affected combatants (Haste, Protect, Shell, Regen, Poison, Zombie). */
+  syncStatusAura(id: string, pos: readonly [number, number, number] | null, kind: SpiraStatusAuraKind | null): void {
+    const existing = this.statusAuras.get(id);
+    if (!pos || !kind) {
+      if (existing) {
+        existing.group.removeFromParent();
+        existing.ringMat.dispose();
+        existing.domeMat?.dispose();
+        this.statusAuras.delete(id);
+      }
+      return;
+    }
+
+    if (existing && existing.kind === kind) {
+      existing.group.position.set(pos[0], pos[1], pos[2]);
+      return;
+    }
+
+    if (existing) {
+      existing.group.removeFromParent();
+      existing.ringMat.dispose();
+      existing.domeMat?.dispose();
+      this.statusAuras.delete(id);
+    }
+
+    const col = STATUS_AURA_COLORS[kind];
+    const g = new Group();
+    g.position.set(pos[0], pos[1], pos[2]);
+    const ringMat = new MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.52,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new Mesh(this.auraRingGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = kind === 'poison' || kind === 'zombie' ? 1.45 : 0.25;
+    g.add(ring);
+
+    let dome: Mesh | null = null;
+    let domeMat: MeshBasicMaterial | null = null;
+    if (kind === 'protect' || kind === 'shell') {
+      domeMat = new MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.16,
+        wireframe: true,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      dome = new Mesh(this.domeGeo, domeMat);
+      dome.scale.setScalar(0.82);
+      dome.position.y = 0.95;
+      g.add(dome);
+    }
+
+    this.group.add(g);
+    this.statusAuras.set(id, { group: g, ring, ringMat, dome, domeMat, kind });
+  }
+
   /** Spawn a dramatic 3D burst at world position `at` (feet position — raised automatically to body center). */
   spawn(kind: VfxKind, at: readonly [number, number, number], scale = 1.0): void {
     const center = new Vector3(at[0], at[1] + 1.05 * Math.min(1.8, Math.max(0.8, scale)), at[2]);
     const floor = new Vector3(at[0], at[1] + 0.06, at[2]);
     switch (kind) {
       case 'slash':
+      case 'blitzball':
         this.spawnSlash(center, floor, scale);
         break;
       case 'fire':
@@ -188,8 +437,23 @@ export class Spira3dVfx {
     const arc = new Mesh(this.slashArcGeo, arcMat);
     arc.position.copy(center);
     arc.rotation.set(0.35, -0.4 + (Math.random() - 0.5) * 0.5, -0.55);
-    arc.scale.setScalar(0.75 * scale);
+    arc.scale.setScalar(0.82 * scale);
     g.add(arc);
+
+    // Secondary cross-slash golden glint for weighty blade impact
+    const arc2Mat = new MeshBasicMaterial({
+      color: 0xffe494,
+      transparent: true,
+      opacity: 0.78,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const arc2 = new Mesh(this.slashArcGeo, arc2Mat);
+    arc2.position.copy(center);
+    arc2.rotation.set(-0.42, 0.35, 0.85);
+    arc2.scale.setScalar(0.66 * scale);
+    g.add(arc2);
 
     const ringMat = new MeshBasicMaterial({
       color: 0xffe8a6,
@@ -204,20 +468,19 @@ export class Spira3dVfx {
     ring.rotation.x = -Math.PI / 2;
     g.add(ring);
 
-    // Metallic radial sparks
     const sparks: Array<{ mesh: Mesh; vel: Vector3 }> = [];
     const sparkMat = new MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false });
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       const m = new Mesh(this.shardGeo, sparkMat);
       m.position.copy(center);
-      m.scale.set(0.18, 0.55, 0.18);
-      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.3;
-      const spd = 2.6 + Math.random() * 3.0;
-      sparks.push({ mesh: m, vel: new Vector3(Math.cos(ang) * spd, 1.2 + Math.random() * 2.5, Math.sin(ang) * spd) });
+      m.scale.set(0.18, 0.62, 0.18);
+      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 2.8 + Math.random() * 3.4;
+      sparks.push({ mesh: m, vel: new Vector3(Math.cos(ang) * spd, 1.3 + Math.random() * 2.7, Math.sin(ang) * spd) });
       g.add(m);
     }
 
-    const light = new PointLight(0xdbf6ff, 5.5, 9 * scale);
+    const light = new PointLight(0xdbf6ff, 6.5, 10 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -227,21 +490,25 @@ export class Spira3dVfx {
       age: 0,
       duration: 0.48,
       update: (p, dt) => {
-        arc.rotation.z = -0.7 + p * 2.4;
-        arc.scale.setScalar((0.6 + p * 0.75) * scale);
+        arc.rotation.z = -0.7 + p * 2.6;
+        arc.scale.setScalar((0.65 + p * 0.85) * scale);
         arcMat.opacity = Math.max(0, 1 - p * 1.15);
-        ring.scale.setScalar((0.5 + p * 2.2) * scale);
-        ringMat.opacity = Math.max(0, 0.75 * (1 - p));
+        arc2.rotation.z = 0.85 - p * 2.2;
+        arc2.scale.setScalar((0.55 + p * 0.72) * scale);
+        arc2Mat.opacity = Math.max(0, 0.85 - p * 1.25);
+        ring.scale.setScalar((0.5 + p * 2.4) * scale);
+        ringMat.opacity = Math.max(0, 0.78 * (1 - p));
         sparkMat.opacity = Math.max(0, 1 - p * 1.25);
         for (const s of sparks) {
           s.mesh.position.addScaledVector(s.vel, dt);
-          s.vel.y -= 6.5 * dt;
+          s.vel.y -= 6.8 * dt;
           s.mesh.rotation.x += dt * 10;
         }
-        light.intensity = 5.5 * Math.pow(1 - p, 2);
+        light.intensity = 6.5 * Math.pow(1 - p, 2);
       },
       dispose: () => {
         arcMat.dispose();
+        arc2Mat.dispose();
         ringMat.dispose();
         sparkMat.dispose();
       },
@@ -270,7 +537,7 @@ export class Spira3dVfx {
       g.add(m);
     }
 
-    const light = new PointLight(0xff7722, 8.0, 14 * scale);
+    const light = new PointLight(0xff7722, 8.5, 15 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -292,7 +559,7 @@ export class Spira3dVfx {
           e.mesh.position.set(floor.x + Math.cos(a) * r, floor.y + p * 3.4 * scale, floor.z + Math.sin(a) * r);
           e.mesh.rotation.y = a;
         }
-        light.intensity = 8.0 * Math.sin(p * Math.PI);
+        light.intensity = 8.5 * Math.sin(p * Math.PI);
       },
       dispose: () => {
         coreMat.dispose();
@@ -323,7 +590,7 @@ export class Spira3dVfx {
     ring.rotation.x = -Math.PI / 2;
     g.add(ring);
 
-    const light = new PointLight(0x7be8ff, 7.0, 13 * scale);
+    const light = new PointLight(0x7be8ff, 7.5, 14 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -346,7 +613,7 @@ export class Spira3dVfx {
         crystalMat.opacity = Math.max(0, 1 - shatter * 1.15);
         ring.scale.setScalar((0.4 + p * 2.8) * scale);
         ringMat.opacity = Math.max(0, 0.8 * (1 - p));
-        light.intensity = 7.0 * (1 - p);
+        light.intensity = 7.5 * (1 - p);
       },
       dispose: () => {
         crystalMat.dispose();
@@ -360,17 +627,17 @@ export class Spira3dVfx {
     const bolts: Array<{ line: Line; geo: BufferGeometry }> = [];
     const boltMat = new LineBasicMaterial({ color: 0x99d6ff, transparent: true, opacity: 1, blending: AdditiveBlending });
 
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < 5; b++) {
       const pts: number[] = [];
       const steps = 10;
-      const topOffsetX = (b - 1.5) * 0.5 * scale;
+      const topOffsetX = (b - 2) * 0.45 * scale;
       const topOffsetZ = ((b % 2) - 0.5) * 0.4 * scale;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const jitter = i === 0 || i === steps ? 0 : 0.45 * scale;
         pts.push(
           floor.x + topOffsetX * (1 - t) + (Math.random() - 0.5) * jitter,
-          floor.y + (1 - t) * 7.5 * scale,
+          floor.y + (1 - t) * 8.2 * scale,
           floor.z + topOffsetZ * (1 - t) + (Math.random() - 0.5) * jitter,
         );
       }
@@ -387,7 +654,7 @@ export class Spira3dVfx {
     ring.rotation.x = -Math.PI / 2;
     g.add(ring);
 
-    const light = new PointLight(0x88bfff, 10.0, 16 * scale);
+    const light = new PointLight(0x88bfff, 10.5, 17 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -401,7 +668,7 @@ export class Spira3dVfx {
         boltMat.opacity = Math.max(0, (1 - p) * flicker);
         ring.scale.setScalar((0.5 + p * 3.4) * scale);
         ringMat.opacity = Math.max(0, 0.9 * (1 - p));
-        light.intensity = 10.0 * (1 - p) * flicker;
+        light.intensity = 10.5 * (1 - p) * flicker;
       },
       dispose: () => {
         for (const b of bolts) b.geo.dispose();
@@ -589,6 +856,16 @@ export class Spira3dVfx {
       this.activeRingMat.opacity = 0.52 + Math.sin(this.clock * 3.4) * 0.16;
     }
 
+    for (const aura of this.statusAuras.values()) {
+      aura.ring.rotation.z = this.clock * (aura.kind === 'haste' ? 4.2 : 1.4);
+      const bob = Math.sin(this.clock * 3.2) * 0.08;
+      aura.ring.position.y = (aura.kind === 'poison' || aura.kind === 'zombie' ? 1.45 : 0.28) + bob;
+      if (aura.dome) {
+        aura.dome.rotation.y = this.clock * 0.9;
+        if (aura.domeMat) aura.domeMat.opacity = 0.12 + 0.06 * Math.sin(this.clock * 2.5);
+      }
+    }
+
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i]!;
       b.age += dt;
@@ -608,15 +885,23 @@ export class Spira3dVfx {
       b.dispose();
     }
     this.bursts.length = 0;
+    for (const aura of this.statusAuras.values()) {
+      aura.group.removeFromParent();
+      aura.ringMat.dispose();
+      aura.domeMat?.dispose();
+    }
+    this.statusAuras.clear();
     this.activeRing.geometry.dispose();
     this.activeRingMat.dispose();
     this.activeOuter.geometry.dispose();
     this.activeOuterMat.dispose();
     this.shardGeo.dispose();
     this.orbGeo.dispose();
+    this.ballGeo.dispose();
     this.domeGeo.dispose();
     this.slashArcGeo.dispose();
     this.shockRingGeo.dispose();
+    this.auraRingGeo.dispose();
     this.group.removeFromParent();
   }
 }

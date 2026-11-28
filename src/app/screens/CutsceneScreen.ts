@@ -1,4 +1,6 @@
 import '../../ui/common/cutscene.css';
+import '../../ui/spira/spira-hud.css';
+import type { Camera, Scene } from 'three';
 import { Screen } from '../Screen.ts';
 import type { InputSnapshot } from '../Input.ts';
 import { audio } from '../../audio/index.ts';
@@ -18,8 +20,11 @@ import { DialogueBox } from '../../ui/common/DialogueBox.ts';
 import { ControlsHint, type ControlHintItem } from '../../ui/common/ControlsHint.ts';
 import { chapterLabel } from '../../ui/common/roman.ts';
 import { escapeHtml } from '../../ui/common/html.ts';
-import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
+import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
 import { setPauseMusic } from '../../ui/common/pauseMusic.ts';
+import { readSetting } from '../SaveData.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { has3dCutsceneStage, Spira3dCutsceneStage } from '../../engine/spira3d/Spira3dCutsceneStage.ts';
 import { PauseScreen } from './PauseScreen.ts';
 import { createPauseKeyLatch, type PauseKeyLatch } from './pause/keys.ts';
 import { CutsceneStage } from './CutsceneStage.ts';
@@ -161,6 +166,12 @@ export class CutsceneScreen extends Screen {
   private confirmHeldMs = 0;
   /** P opens the pause here too, as in battle (PR-0115). */
   private pKey: PauseKeyLatch | null = null;
+  /** Live 3D in-engine cutscene arena & speaker-focused camera stage for Flagship 3D chapters. */
+  private stage3d: Spira3dCutsceneStage | null = null;
+  private reduceMotion = false;
+  private readonly onResize = (): void => {
+    this.stage3d?.resize(window.innerWidth || 1280, window.innerHeight || 720);
+  };
 
   constructor(private readonly opts: CutsceneScreenOptions = {}) {
     super();
@@ -171,11 +182,35 @@ export class CutsceneScreen extends Screen {
 
   override enter(): void {
     installInkGoldStyles();
-    this.root.className = 'screen cutscene ig';
+    this.reduceMotion = prefersReducedMotion() || readSetting('reduceMotion') === true;
     const chapter = this.opts.chapterId ? getChapter(this.opts.chapterId) : undefined;
+    const use3dStage = Boolean(chapter && has3dCutsceneStage(chapter.id) && !classic2dForced() && typeof document !== 'undefined');
+    if (use3dStage && chapter) {
+      try {
+        this.stage3d = new Spira3dCutsceneStage(chapter.id, readSetting('lowEffects') === true);
+        this.stage3d.resize(window.innerWidth || 1280, window.innerHeight || 720);
+        this.app.renderer.applyPalette({
+          name: 'spira-cutscene-3d',
+          exposure: 1.04,
+          bloomThreshold: 0.88,
+          bloomStrength: 0.34,
+          bloomRadius: 0.65,
+          vignette: 0.22,
+          grain: 0.006,
+          tiltMaxBlur: 0,
+        });
+        window.addEventListener('resize', this.onResize, { passive: true });
+      } catch {
+        this.stage3d = null;
+      }
+    }
+
+    this.root.className = `screen cutscene ig${this.stage3d ? ' cutscene--3d' : ''}`;
     const sceneKey = backdropFileOf(this.opts.backdropKey ?? chapter?.sceneKey); // a code key names its plate (`artNamespace.ts#SCENE_BACKDROP_FILE`)
-    // r29 PR-0221: the backdrop goes up decoded, and the first line waits (bounded) for its art (`sceneArt.ts`).
-    const opening = stageScene(this.root, this.opts.script ?? DEMO_CUTSCENE_SCRIPT, sceneKey, this.opts.startSkipped === true, () => this.gone);
+    // r29 PR-0221: skip waiting for 2D backdrop decode when running on the live 3D arena stage
+    const opening = this.stage3d
+      ? null
+      : stageScene(this.root, this.opts.script ?? DEMO_CUTSCENE_SCRIPT, sceneKey, this.opts.startSkipped === true, () => this.gone);
     if (chapter?.game === 'ffx2') this.root.classList.add('ig--ffx2');
 
     // Chapter eyebrow, top-left: gold rule + `CHAPTER I  MT. GAGAZET - THE
@@ -204,6 +239,7 @@ export class CutsceneScreen extends Screen {
       ...(this.opts.nameFor ? { nameFor: this.opts.nameFor } : {}),
       ...(this.opts.portraitFor ? { portraitFor: this.opts.portraitFor } : {}),
       ...(this.opts.roleFor ? { roleFor: this.opts.roleFor } : {}),
+      ...(this.stage3d ? { prefer3dPortraits: true } : {}),
       ...(artNamespace ? { artNamespace } : {}), // the experimental Leblanc chapter's speakers show its own portraits
     });
     this.dialogueBox.mount();
@@ -228,6 +264,9 @@ export class CutsceneScreen extends Screen {
 
   override exit(): void {
     this.gone = true;
+    window.removeEventListener('resize', this.onResize);
+    this.stage3d?.dispose();
+    this.stage3d = null;
     // Anything parked on the gate must be released, or a script that was
     // paused when the screen went away would never finish its `run()`.
     this.setScriptPaused(false);
@@ -359,7 +398,12 @@ export class CutsceneScreen extends Screen {
     });
   }
 
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.stage3d ? { scene: this.stage3d.scene, camera: this.stage3d.camera } : null;
+  }
+
   override update(dt: number): void {
+    this.stage3d?.update(dt, this.reduceMotion);
     this.dialogueBox?.update(dt);
 
     // Held Confirm = fast-forward. Measured here rather than in `handleInput`
@@ -421,12 +465,40 @@ export class CutsceneScreen extends Screen {
   private buildPorts(): CutscenePorts {
     const stage = this.stage;
     if (!this.dialogueBox || !stage) throw new Error('CutsceneScreen: buildPorts() called before the stage and dialogue box exist.');
+    const box = this.dialogueBox;
+    const s3d = this.stage3d;
+    const dialoguePort = s3d
+      ? {
+          say: (step: Parameters<DialogueBox['say']>[0]) => {
+            s3d.focusSpeaker(step.who);
+            return box.say(step);
+          },
+          narrate: (step: Parameters<DialogueBox['narrate']>[0]) => {
+            s3d.focusSpeaker('narrator');
+            return box.narrate(step);
+          },
+          choice: (step: Parameters<DialogueBox['choice']>[0]) => box.choice(step),
+          hide: () => box.hide(),
+        }
+      : box;
     const base = createNoopPorts({
-      dialogue: this.dialogueBox,
-      camera: () => {}, // no 3D scene owned here — the presenter/scene agent overrides via `opts.ports`.
-      fx: (key, at) => stage.fx(key, at),
-      showActor: (step) => stage.showActor(step),
-      hideActor: (step) => stage.hideActor(step), setPose: (step) => stage.setPose(step), // PR-0244: a staged figure with no kneel/KO painting
+      dialogue: dialoguePort,
+      camera: (rig) => {
+        s3d?.focusCameraCue(rig);
+      },
+      fx: (key, at) => {
+        s3d?.triggerFx(key, at);
+        stage.fx(key, at);
+      },
+      showActor: (step) => {
+        if (!s3d) stage.showActor(step);
+      },
+      hideActor: (step) => {
+        if (!s3d) stage.hideActor(step);
+      },
+      setPose: (step) => {
+        if (!s3d) stage.setPose(step);
+      },
       music: (track, fade) => {
         // `fade` is the DSL's `MusicStep.fade`, authored in milliseconds
         // (`story/dsl.ts`); `AudioManager` wants seconds. PR-0089: this used to
@@ -451,7 +523,8 @@ export class CutsceneScreen extends Screen {
         }
       },
       flash: (color, ms) => stage.flash(color, ms),
-      backdrop: (key, ms, place) => swapCutscenePlate(this.root, key, this.runner?.skipped ? 0 : ms, (m) => this.waitGate(m), place), // DSL `backdrop()` (2026-09-27)
+      backdrop: (key, ms, place) =>
+        s3d ? Promise.resolve() : swapCutscenePlate(this.root, key, this.runner?.skipped ? 0 : ms, (m) => this.waitGate(m), place), // DSL `backdrop()` (2026-09-27)
       shake: (px, ms) => stage.shake(px, ms),
       fadeScreen: (to, ms) => (to === 'clear' ? Promise.all([this.app.fade('clear', ms), stage.veil(false, ms)]).then(() => {}) : stage.veil(true, ms)),
     });

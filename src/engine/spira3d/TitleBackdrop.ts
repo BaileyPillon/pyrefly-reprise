@@ -1,87 +1,195 @@
 /**
- * Living 3D Spira Title Screen Backdrop (Path A — True 3D Spira).
+ * Living 3D Spira Multi-Vista Title Screen Backdrop (`src/engine/spira3d/TitleBackdrop.ts`).
  *
- * Uses the real PBR 3D Frozen Lake Macalania engine (`lake3d/stage.ts` + `lake3d/props.ts`:
- * planar mirror ice Reflector, volumetric aurora curtains, moonlit mountain ring,
- * real 3D Macalania Crystal Temple cathedral, PBR ice crystal clusters, volumetric light
- * shafts, gentle snow) + rising golden/cyan Spira Pyreflies, framed cleanly on the right
- * half so the minimalist metallic-gold `Echoes of Spira` wordmark and menu shine on the left.
+ * Opens by default on the iconic **Zanarkand Ruins Campfire ("Listen to my story...")**
+ * with Tidus's real PBR `brotherhood.glb` & Auron's `katana.glb` illuminated by flickering
+ * firelight, and cycles smoothly (via `T` key or clickable vista chip) across 3 live 3D Spira vistas:
+ *  1. `zanarkand` — Zanarkand Ruins Campfire (Default)
+ *  2. `macalania` — Frozen Lake Macalania Mirror Ice, Aurora & Crystal Temple
+ *  3. `fahrenheit` — Sunlit Fahrenheit Airship Foredeck over the Spira Cloud Sea
  */
 
-import { Color, Fog, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
+import { Color, DirectionalLight, Fog, Group, HemisphereLight, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { LOOK } from '../lake3d/look.ts';
+import { buildFahrenheitArena } from './arenas/buildFahrenheitArena.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
+import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
+import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
+
+export type TitleVistaId = 'zanarkand' | 'macalania' | 'fahrenheit';
+
+export const TITLE_VISTAS: readonly TitleVistaId[] = ['zanarkand', 'macalania', 'fahrenheit'];
+
+function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
+  const group = new Group();
+  group.name = 'title-vista:macalania';
+  let disposed = false;
+  let props: Props | null = null;
+
+  const stage: LakeStage = buildLakeStage({ quality: lowEffects ? 'low' : 'high' });
+  stage.crystals.mesh.visible = false;
+  group.add(stage.group);
+
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  void loadProps({
+    base,
+    placements: [
+      { prop: 'temple', at: [11.5, -38], scale: 7.4, yaw: -0.24, sink: 0.45 },
+      { prop: 'drift', at: [-26, -54], scale: 11, yaw: 0.6, sink: 2.2 },
+      { prop: 'drift', at: [32, -52], scale: 12, yaw: 2.1, sink: 2.4 },
+      { prop: 'crystals', at: [6.8, -14], scale: 2.6, yaw: 1.4, sink: 0.15 },
+      { prop: 'crystals', at: [17.5, -24], scale: 3.6, yaw: 3.2, sink: 0.18 },
+      { prop: 'crystals', at: [-5.5, -25], scale: 2.5, yaw: 4.5, sink: 0.15 },
+      { prop: 'slabs', at: [4.2, -6.5], scale: 1.3, yaw: 0.8, sink: 0.05 },
+      { prop: 'slabs', at: [11.5, -10.5], scale: 1.55, yaw: 2.6, sink: 0.05 },
+      { prop: 'reeds', at: [15.5, -16], scale: 2.6, yaw: 1.1, sink: 0.1 },
+      { prop: 'reeds', at: [-8.5, -19], scale: 2.3, yaw: 3.5, sink: 0.1 },
+    ],
+  }).then((p) => {
+    if (disposed) {
+      p.dispose();
+      return;
+    }
+    props = p;
+    group.add(p.group);
+  });
+
+  const pyreflies = new SpiraPyreflies({
+    theme: 'title',
+    count: lowEffects ? 95 : 240,
+    radius: 24,
+    height: 11,
+    minY: 0.15,
+    center: [4, 0, -16],
+    sizeScale: 1.2,
+  });
+  group.add(pyreflies.points);
+
+  return {
+    id: 'macalania',
+    label: 'Frozen Lake Macalania',
+    group,
+    fogColor: new Color(LOOK.fog.colour).getHex(),
+    fogNear: LOOK.fog.near,
+    fogFar: LOOK.fog.far,
+    baseCam: new Vector3(-7.5, 2.25, 11.5),
+    baseLook: new Vector3(5.5, 3.8, -42),
+    update(clock: number): void {
+      stage.update(clock);
+      pyreflies.update(clock);
+    },
+    dispose(): void {
+      disposed = true;
+      pyreflies.dispose();
+      props?.dispose();
+      props = null;
+      stage.dispose();
+      group.removeFromParent();
+    },
+  };
+}
+
+function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
+  const group = new Group();
+  group.name = 'title-vista:fahrenheit';
+
+  const sky = createSpiraSkyDome('fahrenheit-daylight', 230);
+  // Offset solar corona out of direct right-edge camera glare so azure sky & high-altitude clouds read crisply.
+  sky.mesh.rotation.y = 0.75;
+  const deck = buildFahrenheitArena({ quality: lowEffects ? 'low' : 'high' });
+  const key = new DirectionalLight(0xfff3d8, 2.35);
+  key.position.set(-12, 24, 16);
+  const rim = new DirectionalLight(0x8be2ff, 1.55);
+  rim.position.set(14, 14, -14);
+  const hemi = new HemisphereLight(0x99ccff, 0x45586c, 1.05);
+  const pyreflies = new SpiraPyreflies({
+    theme: 'fahrenheit',
+    count: lowEffects ? 75 : 160,
+    radius: 18,
+    height: 9,
+    minY: 0.2,
+    center: [3, 0, -4],
+    sizeScale: 1.05,
+  });
+  group.add(sky.mesh, deck.group, key, rim, hemi, pyreflies.points);
+
+  return {
+    id: 'fahrenheit',
+    label: 'The Fahrenheit · Cloud Sea',
+    group,
+    fogColor: 0x5c96cc,
+    fogNear: 46,
+    fogFar: 165,
+    baseCam: new Vector3(-7.4, 4.15, 11.4),
+    baseLook: new Vector3(1.5, 0.15, -3.0),
+    update(clock: number, dt: number): void {
+      sky.update(clock);
+      deck.update(clock, dt);
+      pyreflies.update(clock);
+    },
+    dispose(): void {
+      pyreflies.dispose();
+      deck.dispose();
+      sky.dispose();
+      key.dispose();
+      rim.dispose();
+      hemi.dispose();
+      group.removeFromParent();
+    },
+  };
+}
 
 export class TitleBackdrop {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(36, 16 / 9, 0.2, 500);
-  private readonly stage: LakeStage;
-  private readonly pyreflies: SpiraPyreflies;
-  private props: Props | null = null;
-  private disposed = false;
+  private vista: TitleVistaHandle;
   private readonly pointer = new Vector2(0, 0);
   private readonly smoothPointer = new Vector2(0, 0);
-  private readonly baseCam = new Vector3(-9.5, 2.35, 13.5);
-  private readonly baseLook = new Vector3(-16.5, 4.2, -55);
   private clock = 0;
+  private disposed = false;
 
-  constructor(lowEffects = false) {
-    this.scene.background = new Color(LOOK.background);
-    this.scene.fog = new Fog(LOOK.fog.colour, LOOK.fog.near, LOOK.fog.far);
+  constructor(private readonly lowEffects = false, initialVista: TitleVistaId = 'zanarkand') {
+    this.vista = this.createVista(initialVista);
+    this.mountVista(this.vista);
+  }
 
-    // 1. Real PBR 3D Frozen Lake Macalania (planar mirror ice, aurora curtains, moon, light shafts, snow)
-    this.stage = buildLakeStage({ quality: lowEffects ? 'low' : 'high' });
-    // Hide the procedural cyan crystal columns so only the real high-detail PBR Meshy props & Temple frame the mirror lake
-    this.stage.crystals.mesh.visible = false;
-    this.scene.add(this.stage.group);
+  get vistaId(): TitleVistaId {
+    return this.vista.id;
+  }
 
-    // 2. Real 3D Macalania Crystal Temple cathedral & crystal clusters grounded directly on the frozen lake & shore
-    const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-    void loadProps({
-      base,
-      placements: [
-        // Hero Macalania Crystal Temple resting solidly on the frozen mirror lake (r < 46 => shoreHeight = 0, zero gap!)
-        { prop: 'temple', at: [11.5, -38], scale: 7.4, yaw: -0.24, sink: 0.45 },
-        // Distant shoreline snow drifts framing the horizon cleanly
-        { prop: 'drift', at: [-26, -54], scale: 11, yaw: 0.6, sink: 2.2 },
-        { prop: 'drift', at: [32, -52], scale: 12, yaw: 2.1, sink: 2.4 },
-        // Framing PBR ice crystal clusters anchored flush on the mirror ice
-        { prop: 'crystals', at: [6.8, -14], scale: 2.6, yaw: 1.4, sink: 0.15 },
-        { prop: 'crystals', at: [17.5, -24], scale: 3.6, yaw: 3.2, sink: 0.18 },
-        { prop: 'crystals', at: [-5.5, -25], scale: 2.5, yaw: 4.5, sink: 0.15 },
-        { prop: 'slabs', at: [4.2, -6.5], scale: 1.3, yaw: 0.8, sink: 0.05 },
-        { prop: 'slabs', at: [11.5, -10.5], scale: 1.55, yaw: 2.6, sink: 0.05 },
-        { prop: 'reeds', at: [15.5, -16], scale: 2.6, yaw: 1.1, sink: 0.1 },
-        { prop: 'reeds', at: [-8.5, -19], scale: 2.3, yaw: 3.5, sink: 0.1 },
-      ],
-    }).then((p) => {
-      if (this.disposed) {
-        p.dispose();
-        return;
-      }
-      this.props = p;
-      this.scene.add(p.group);
-    });
+  get vistaLabel(): string {
+    return this.vista.label;
+  }
 
-    // 3. Rising Golden & Cyan Spira Pyreflies over the mirror ice
-    this.pyreflies = new SpiraPyreflies({
-      theme: 'title',
-      count: lowEffects ? 95 : 240,
-      radius: 24,
-      height: 11,
-      minY: 0.15,
-      center: [4, 0, -16],
-      sizeScale: 1.2,
-    });
-    this.scene.add(this.pyreflies.points);
+  private createVista(id: TitleVistaId): TitleVistaHandle {
+    if (id === 'macalania') return buildMacalaniaVista(this.lowEffects);
+    if (id === 'fahrenheit') return buildFahrenheitVista(this.lowEffects);
+    return buildZanarkandCampfireVista(this.lowEffects);
+  }
 
-    // Frame the Macalania Crystal Temple & Aurora on the right while keeping calm reflective ice on the left for the Title & Menu
-    this.baseCam.set(-7.5, 2.25, 11.5);
-    this.baseLook.set(5.5, 3.8, -42);
-    this.camera.position.copy(this.baseCam);
-    this.camera.lookAt(this.baseLook);
+  private mountVista(v: TitleVistaHandle): void {
+    this.scene.background = new Color(v.fogColor);
+    this.scene.fog = new Fog(v.fogColor, v.fogNear, v.fogFar);
+    this.scene.add(v.group);
+    this.camera.position.copy(v.baseCam);
+    this.camera.lookAt(v.baseLook);
+  }
+
+  /** Cycle cleanly to the next live 3D Spira vista (Zanarkand Campfire -> Lake Macalania -> Fahrenheit). */
+  cycleVista(): TitleVistaId {
+    const idx = TITLE_VISTAS.indexOf(this.vista.id);
+    const next = TITLE_VISTAS[(idx + 1) % TITLE_VISTAS.length]!;
+    this.setVista(next);
+    return next;
+  }
+
+  setVista(id: TitleVistaId): void {
+    if (this.disposed || this.vista.id === id) return;
+    this.vista.dispose();
+    this.vista = this.createVista(id);
+    this.mountVista(this.vista);
   }
 
   setPointer(nx: number, ny: number): void {
@@ -95,33 +203,32 @@ export class TitleBackdrop {
   }
 
   update(dt: number, reducedMotion = false): void {
+    if (this.disposed) return;
+    const step = Math.min(Math.max(dt, 0), 0.05);
     if (!reducedMotion) {
-      this.clock += Math.min(dt, 0.05);
-      this.smoothPointer.lerp(this.pointer, 1 - Math.exp(-dt * 3.2));
+      this.clock += step;
+      this.smoothPointer.lerp(this.pointer, 1 - Math.exp(-step * 3.2));
     }
-    this.stage.update(this.clock);
-    this.pyreflies.update(this.clock);
+    this.vista.update(this.clock, reducedMotion ? 0 : step);
 
-    const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.22) * 0.65;
-    const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.17) * 0.18;
+    const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.22) * 0.42;
+    const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.17) * 0.14;
     this.camera.position.set(
-      this.baseCam.x + driftX + this.smoothPointer.x * 1.15,
-      this.baseCam.y + driftY - this.smoothPointer.y * 0.35,
-      this.baseCam.z,
+      this.vista.baseCam.x + driftX + this.smoothPointer.x * 0.85,
+      this.vista.baseCam.y + driftY - this.smoothPointer.y * 0.26,
+      this.vista.baseCam.z,
     );
     this.camera.lookAt(
-      this.baseLook.x + this.smoothPointer.x * 1.8,
-      this.baseLook.y - this.smoothPointer.y * 0.7,
-      this.baseLook.z,
+      this.vista.baseLook.x + this.smoothPointer.x * 1.4,
+      this.vista.baseLook.y - this.smoothPointer.y * 0.55,
+      this.vista.baseLook.z,
     );
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
-    this.pyreflies.dispose();
-    this.props?.dispose();
-    this.props = null;
-    this.stage.dispose();
+    this.vista.dispose();
     this.scene.clear();
   }
 }

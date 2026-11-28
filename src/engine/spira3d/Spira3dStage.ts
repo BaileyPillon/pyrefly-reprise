@@ -18,7 +18,6 @@ import {
   AnimationAction,
   AnimationClip,
   AnimationMixer,
-  BackSide,
   Box3,
   Color,
   DirectionalLight,
@@ -33,7 +32,6 @@ import {
   Object3D,
   PointLight,
   Raycaster,
-  ShaderMaterial,
   SkinnedMesh,
   SphereGeometry,
   Vector3,
@@ -52,8 +50,12 @@ import { patchRim } from '../yrp3d/rim.ts';
 import { shapeStage } from '../ffx3d/models.ts';
 import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
 import type { Spot } from '../../scenes/index.ts';
+import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
+import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
+import { candidateAssetPaths, rippedStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
-import { Spira3dVfx } from './Spira3dVfx.ts';
+import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
+import { Spira3dVfx, type SpiraStatusAuraKind } from './Spira3dVfx.ts';
 import { SpiraCameraDirector, type SpiraCamKey, type V3 } from './SpiraCameraDirector.ts';
 
 export interface SpiraBossSpec {
@@ -69,6 +71,10 @@ export interface SpiraBossSpec {
 export interface SpiraArenaSpec {
   readonly key: string;
   readonly theme: PyreflyTheme;
+  /** Bespoke Modular PBR 3D Arena built by default (override locally with `?stage=rip`). */
+  readonly modularArena?: ModularArenaId;
+  /** Animated GLSL sky dome preset tailored to this Spira biome. */
+  readonly skyPreset?: SpiraSkyPreset;
   readonly stageFile: string;
   readonly stageScale: number;
   readonly stageOffset: readonly [number, number, number];
@@ -102,37 +108,6 @@ export interface SpiraArenaSpec {
   readonly idleKey: SpiraCamKey;
   readonly eagerParty?: readonly LakeId[];
 }
-
-const SKY_VERT = /* glsl */ `
-  varying vec3 vDir;
-  void main() {
-    vDir = normalize(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const SKY_FRAG = /* glsl */ `
-  uniform vec3 uTop;
-  uniform vec3 uMid;
-  uniform vec3 uHorizon;
-  uniform vec3 uGlow;
-  uniform float uTime;
-  varying vec3 vDir;
-
-  void main() {
-    vec3 d = normalize(vDir);
-    float y = clamp(d.y, -0.25, 1.0);
-    vec3 col = mix(uHorizon, uMid, smoothstep(-0.04, 0.34, y));
-    col = mix(col, uTop, smoothstep(0.28, 0.92, y));
-
-    vec3 glowDir = normalize(vec3(0.32, 0.16, -0.92));
-    float g = pow(max(0.0, dot(d, glowDir)), 5.0);
-    float band = (1.0 - smoothstep(0.0, 0.42, abs(y))) * (0.65 + 0.35 * sin(d.x * 3.0 + uTime * 0.2));
-    col += uGlow * (g * 0.48 + band * 0.12);
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
 
 export const SPIRA_3D_PALETTE: ScenePalette = {
   name: 'spira-3d-pbr',
@@ -495,25 +470,18 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   for (const l of [lights.key, lights.fill, lights.rim, lights.ambient, lights.practical]) l.visible = false;
   group.add(lights.group);
 
-  // 1. Procedural Spira Atmospheric Sky Dome
-  const skyGeo = new SphereGeometry(220, 32, 20);
-  const skyMat = new ShaderMaterial({
-    vertexShader: SKY_VERT,
-    fragmentShader: SKY_FRAG,
-    side: BackSide,
-    depthWrite: false,
-    uniforms: {
-      uTop: { value: new Color(spec.skyTop) },
-      uMid: { value: new Color(spec.skyMid) },
-      uHorizon: { value: new Color(spec.skyHorizon) },
-      uGlow: { value: new Color(spec.skyGlow) },
-      uTime: { value: 0 },
-    },
-  });
-  const skyMesh = new Mesh(skyGeo, skyMat);
-  skyMesh.name = 'spira3d-sky';
-  skyMesh.frustumCulled = false;
-  group.add(skyMesh);
+  // 1. Animated Painterly PBR Spira Sky Dome
+  const skyPreset: SpiraSkyPreset =
+    spec.skyPreset ??
+    (spec.theme === 'fahrenheit'
+      ? 'fahrenheit-daylight'
+      : spec.theme === 'zanarkand'
+        ? 'zanarkand-twilight'
+        : spec.theme === 'dreams-end'
+          ? 'dreams-end-sin'
+          : 'gagazet-squall');
+  const skyDome = createSpiraSkyDome(skyPreset, 230);
+  group.add(skyDome.mesh);
 
   // 2. Calibrated 3-Point Hero PBR Lighting + Warm Rim + Character Fill
   const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity);
@@ -525,10 +493,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity);
   group.add(key, rim, fill, hemi);
 
-  // 3. Ambient Spira Pyreflies + World-Space 3D VFX
+  // 3. Ambient Spira Pyreflies, World-Space 3D VFX & Authentic Spiran Fayth Glyphs
   const pyreflies = new SpiraPyreflies({
     theme: spec.theme,
-    count: opts.quality === 'low' ? 95 : 200,
+    count: opts.quality === 'low' ? 95 : 210,
     radius: 16,
     height: 10,
     minY: 0.08,
@@ -537,9 +505,18 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   group.add(pyreflies.points);
 
   const vfx = new Spira3dVfx('ffx');
-  group.add(vfx.group);
+  const glyphs = new SpiraFaythGlyphs();
+  group.add(vfx.group, glyphs.group);
 
-  // 4. Load Real FFX HD Arena Stage + 7 PBR 3D Heroes + 4 Aeons + Bosses + Extra Aeons
+  // 4. Build Bespoke Modular PBR Arena (default) or load local converted GLB (`?stage=rip`)
+  const useModular = Boolean(spec.modularArena) && !rippedStageForced();
+  let modularArena: ModularArenaBuild | null = null;
+  if (useModular && spec.modularArena) {
+    modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
+    group.add(modularArena.group);
+  }
+
+  // 5. Load 7 PBR 3D Heroes + 4 Aeons + Manifest-Resolved Bosses & Extra Aeons
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
 
@@ -555,9 +532,23 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     }
   };
 
+  /** Resolve a flagship actor through `SpiraPbrManifest` (drop-in Meshy PBR first, local fallback second). */
+  const loadResolvedActor = async (
+    id: string,
+    fallbackFile: string | null,
+    explicitLift?: number,
+  ): Promise<{ scene: Object3D; animations: AnimationClip[]; emissiveLift: number } | null> => {
+    const candidates = candidateAssetPaths(id, fallbackFile, explicitLift);
+    for (const c of candidates) {
+      const parsed = await loadGlb(c.relPath);
+      if (parsed) return { ...parsed, emissiveLift: c.emissiveLift };
+    }
+    return null;
+  };
+
   const eagerParty: readonly LakeId[] = spec.eagerParty ?? ['tidus', 'yuna', 'auron'];
   const [stageParsed, partyModels, bossParsedList, extraAeonList] = await Promise.all([
-    loadGlb(spec.stageFile),
+    useModular ? Promise.resolve(null) : loadGlb(spec.stageFile),
     loadLakeModels({
       base,
       heights: LAKE_NATIVE_HEIGHT,
@@ -565,8 +556,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       skip: ['wendigo', 'lake-guardian-a', 'lake-guardian-b'],
       warn: (m) => console.warn(m),
     }),
-    Promise.all(spec.bosses.map(async (b) => ({ spec: b, parsed: b.file ? await loadGlb(b.file) : null }))),
-    Promise.all((spec.extraAeons ?? []).map(async (a) => ({ spec: a, parsed: await loadGlb(a.file) }))),
+    Promise.all(spec.bosses.map(async (b) => ({ spec: b, parsed: await loadResolvedActor(b.id, b.file, b.emissiveLift) }))),
+    Promise.all((spec.extraAeons ?? []).map(async (a) => ({ spec: a, parsed: await loadResolvedActor(a.id, a.file) }))),
   ]);
 
   let stageRoot: Object3D | null = null;
@@ -635,7 +626,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           item.spec.height,
           yaw,
           item.spec.liftY ?? 0,
-          item.spec.emissiveLift ?? 0.24,
+          item.parsed.emissiveLift,
         ),
       );
     } else if (item.spec.file === null) {
@@ -664,12 +655,14 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     return [p.x, p.y, p.z];
   };
 
-  // 7. Expedition 33 Dynamic 3D Camera Director + Beat Tap
+  // 7. Expedition 33 Dynamic 3D Camera Director + Beat Tap + Spiran Fayth Glyphs
   const camDirector = new SpiraCameraDirector({
     opening: spec.openingFlight,
     idle: spec.idleKey,
     partySign: -1,
+    game: 'ffx',
     vfx,
+    glyphs,
     where,
     onVictoryStart: () => {
       partySkin.celebrating = true;
@@ -747,6 +740,24 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       const still = (child as unknown as { still?: () => boolean }).still?.() === true;
       b.model.update(dt, still);
     }
+
+    // Synchronize subtle persistent 3D status auras on all live actors
+    const statusPriority: readonly SpiraStatusAuraKind[] = ['zombie', 'poison', 'haste', 'protect', 'shell', 'regen'];
+    for (const child of scene.children) {
+      if (!(child instanceof PaintedActor)) continue;
+      const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
+      if (!checker || child.lifeState === 'down' || !child.visible) {
+        vfx.syncStatusAura(child.name, null, null);
+        continue;
+      }
+      const found = statusPriority.find((st) => checker.call(child, st)) ?? null;
+      if (found) {
+        const wp = child.getWorldPosition(new Vector3());
+        vfx.syncStatusAura(child.name, [wp.x, wp.y, wp.z], found);
+      } else {
+        vfx.syncStatusAura(child.name, null, null);
+      }
+    }
   };
 
   const benchSlots: Spot[] = [
@@ -782,9 +793,11 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     },
     update(dt: number): void {
       clock += dt;
-      skyMat.uniforms['uTime']!.value = clock;
+      skyDome.update(clock);
+      modularArena?.update(clock, dt);
       lights.update(dt);
       pyreflies.update(clock);
+      glyphs.update(dt);
       vfx.update(dt);
       camDirector.update(dt);
       partySkin.update(dt);
@@ -799,10 +812,11 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       spiritCores.clear();
       boundCustom.clear();
       boundCores.clear();
+      modularArena?.dispose();
+      glyphs.dispose();
       vfx.dispose();
       pyreflies.dispose();
-      skyGeo.dispose();
-      skyMat.dispose();
+      skyDome.dispose();
       key.dispose();
       rim.dispose();
       fill.dispose();

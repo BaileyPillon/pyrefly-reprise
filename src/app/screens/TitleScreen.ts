@@ -218,6 +218,13 @@ export class TitleScreen extends Screen {
   private cycleArt(): void {
     if (this.advancing || this.swapping || this.info?.openKind) return;
     if (this.briefing && !this.briefing.finished) return;
+    if (this.backdrop3d) {
+      this.backdrop3d.cycleVista();
+      audio.playSfx('cursor-move');
+      const pill = this.root.querySelector<HTMLElement>('.spira-title__vista-label');
+      if (pill) pill.textContent = this.backdrop3d.vistaLabel;
+      return;
+    }
     void this.swapArt(cycle(TITLE_ARTS, this.art, 1));
   }
 
@@ -309,22 +316,25 @@ export class TitleScreen extends Screen {
     overlay.innerHTML = `
       <div class="spira-title__top">
         <div class="spira-title__eyebrow">Final Fantasy X &amp; X-2 · Reimagined in 3D</div>
-        <div class="spira-title__badge">Spira 3D Edition</div>
+        <button type="button" class="spira-title__badge spira-title__vista-btn" data-action="${TITLE_ART_ACTION}" title="Switch live 3D Spira vista (T)">
+          <span class="spira-title__vista-label">${this.backdrop3d?.vistaLabel ?? 'Zanarkand Ruins · Campfire'}</span>
+          <span class="spira-title__vista-key">T</span>
+        </button>
       </div>
       <div class="spira-title__hero">
         <h1 class="spira-title__wordmark">Echoes<br/>of Spira</h1>
         <div class="spira-title__rule"></div>
-        <div class="spira-title__strap">Six 3D Boss Encounters · Branching Pilgrimage · Classic Archive</div>
+        <div class="spira-title__strap">Listen to my story · Six 3D Boss Encounters &amp; Pilgrimage</div>
         <nav class="spira-title__menu" aria-label="Main menu">
           <button type="button" class="spira-title__btn spira-title__btn--primary spira-title__btn--sel" data-menu-idx="0" data-action="confirm"><span>Chapter Select</span><span class="spira-title__btn-sub">6 Flagship 3D</span></button>
-          <button type="button" class="spira-title__btn" data-menu-idx="1" data-action="title:pilgrimage"><span>Pilgrimage</span><span class="spira-title__btn-sub">Roguelike Run</span></button>
+          <button type="button" class="spira-title__btn" data-menu-idx="1" data-action="title:pilgrimage"><span>Pilgrimage</span><span class="spira-title__btn-sub">3D Roguelike</span></button>
           ${briefingRow}
           <button type="button" class="spira-title__btn" data-menu-idx="${chronIdx}" data-action="${CHANGELOG_ACTION}"><span>Chronicle</span><span class="spira-title__btn-sub">Changelog</span></button>
         </nav>
       </div>
       <div class="spira-title__foot">
-        <span><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>L</b> Chronicle</span>
-        <span>True 3D Spira Presentation</span>
+        <span><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>T</b> Vista · <b>L</b> Chronicle</span>
+        <span>Painterly PBR 3D Spira</span>
       </div>
     `;
     this.root.appendChild(overlay);

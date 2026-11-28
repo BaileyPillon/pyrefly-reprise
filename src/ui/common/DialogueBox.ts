@@ -6,6 +6,7 @@ import type { VoicePort } from '../../story/voice/voicePort.ts';
 import { LineVoice } from './dialogueVoice.ts';
 import { dialogueObjectPosition, portraitImgHtml } from './portrait.ts';
 import { portraitIdIn } from './portraitNamespace.ts';
+import { spira3dPortraitUrl } from '../ffx/portraits.ts';
 import { FARPLANE_VOICE_ROLE, isFarplaneVoice, speakerRole } from './speaker-roles.ts';
 import { escapeHtml } from './html.ts';
 import { autoAdvanceHoldMs, computeRevealCount, isFullyRevealed, typingDurationMs } from './typewriter.ts';
@@ -53,6 +54,8 @@ export interface DialogueBoxOptions {
   autoMode?: boolean;
   /** The recorded voice (`audio/voice`): a line with a recording speaks beside its text and is held until the voice is done. Absent: text only. */
   voice?: VoicePort;
+  /** Prefer unified 3D studio portraits (`models-exp/portraits/<id>.webp`) over 2D paintings when available. Defaults to true unless an artNamespace overrides it. */
+  prefer3dPortraits?: boolean;
 }
 
 type TypingState = 'idle' | 'typing' | 'waiting';
@@ -327,32 +330,40 @@ export class DialogueBox implements DialoguePort {
 
     const chosenId = opts.narrate || opts.who === 'none' ? undefined : (opts.portrait ?? this.opts.portraitFor?.(opts.who) ?? opts.who);
     const portraitId = portraitIdIn(this.opts.artNamespace, chosenId);
-    // `object-position` is per-speaker (PR-0056: Jecht's face sits nowhere near
-    // where the others' do), so it travels on the `<img>` itself rather than as
-    // a shared CSS rule — `object-fit: cover` lives in dialogue-box.css since
-    // it never changes, but where to centre the crop does.
     const style = portraitId ? `object-position:${dialogueObjectPosition(portraitId)}` : undefined;
-    // `manualCrop` opts this `<img>` out of `refineFaceCrop`'s document-wide
-    // sweep, which otherwise adopts any bare `art/portraits/*.png` image and
-    // overwrites its inline style with the square-frame crop system — see
-    // that function's own comment (critic PR-0020/PR-0056).
-    // The frame is only ever shown when there is a painting to put in it.
-    // `portraitImgHtml` answers '' for a speaker the art manifest says has no
-    // `portraits/<id>.png` — Nooj, Baralai, Gippal in the FFX-2 chapters — and
-    // the class used to be decided from `portraitId` instead, which is truthy
-    // for exactly those speakers. The result was an empty frame: its own
-    // `linear-gradient(rgba(11,10,18,.2), rgba(11,10,18,.6))` painted over the
-    // ivory slab and read as a grey box where a face belongs, and the body text
-    // stayed indented around art that was never there (critic PR-0020).
-    const portraitHtml = portraitImgHtml(portraitId, '', { style, manualCrop: true });
+    const basePortraitHtml = portraitImgHtml(portraitId, '', { style, manualCrop: true });
+    const studioKey =
+      !this.opts.artNamespace && this.opts.prefer3dPortraits !== false && portraitId
+        ? portraitId.replace(/-x2$/, '').replace(/-(macalania|omnis|natus)$/, '')
+        : undefined;
+    const studioSrc = studioKey ? spira3dPortraitUrl(studioKey) : null;
+    const studioLayer = studioSrc
+      ? `<img src="${studioSrc}" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:2" draggable="false" onerror="this.remove()" />`
+      : '';
+    // On explicit 3D stages (`prefer3dPortraits: true`), emit ONLY the unified 3D studio portrait (zero 2D cutout);
+    // elsewhere layer the 3D studio portrait cleanly on top so legacy crop assertions & fallbacks remain intact.
+    const portraitHtml =
+      this.opts.prefer3dPortraits === true && studioLayer
+        ? studioLayer
+        : basePortraitHtml
+          ? `${basePortraitHtml}${studioLayer}`
+          : studioLayer;
     this.portraitEl.innerHTML = portraitHtml;
     this.el.classList.toggle('dbox--no-portrait', opts.narrate || !portraitHtml);
-    // Same again for the race the manifest cannot settle: with no manifest
-    // loaded `portraitImgHtml` emits the `<img>` and lets `onerror` remove it,
-    // which would leave the same empty frame behind. Fold the frame instead.
     if (portraitHtml) {
-      const img = this.portraitEl.firstElementChild;
-      img?.addEventListener('error', () => this.el.classList.add('dbox--no-portrait'), { once: true });
+      const imgs = [...this.portraitEl.querySelectorAll('img')];
+      let alive = imgs.length;
+      for (const img of imgs) {
+        img.addEventListener(
+          'error',
+          () => {
+            img.remove();
+            alive--;
+            if (alive <= 0) this.el.classList.add('dbox--no-portrait');
+          },
+          { once: true },
+        );
+      }
     }
 
     this.renderRevealed();

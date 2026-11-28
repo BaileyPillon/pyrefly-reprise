@@ -1,18 +1,30 @@
 /**
  * Expedition 33 x FFX Dynamic 3D Camera Director for Echoes of Spira.
  *
- * Replaces static wide-angle cameras and jarring instant cuts with smooth,
- * spring-damped cinematic cinematography:
- *  - Sweeping aerial opening fly-in across the 3D arena
- *  - Gentle handheld breathing idle
- *  - Dynamic action push-in with subtle dutch roll during attacks & spells
- *  - Dramatic circular orbit during Summons, Overdrives & Victory
- *  - World-space 3D VFX dispatch synchronized with ShotDirector beats
+ * Replaces static wide-angle cameras and jarring cuts with smooth, spring-damped cinematography:
+ *  - Sweeping aerial opening fly-in across the modular 3D arena
+ *  - Subtle Expedition 33 active-turn over-the-shoulder hero focus (`turnStart`) with organic breathing
+ *  - Dynamic action push-in framing melee sprints, spell casts & projectiles (`actionOpen`)
+ *  - Punchy impact recoil, brief FOV kick & directional micro-shake (`impact`)
+ *  - Dramatic low-angle boss telegraph push-in (`telegraph`) & form-change orbit (`formChange`)
+ *  - Sweeping circular orbit during Overdrives, Aeon Summons & Victory
+ *  - Synchronized world-space Spiran Fayth glyphs, 3D projectiles, and VFX bursts
  */
 
 import { Vector3 } from 'three';
 import type { BattleCamera } from '../BattleCamera.ts';
-import type { ActionShot, ActorShot, BattleStartShot, ShotAnswer, ShotCtx, ShotDirector } from '../ShotDirector.ts';
+import type {
+  ActionShot,
+  ActorShot,
+  BattleStartShot,
+  FormChangeShot,
+  ImpactShot,
+  ShotAnswer,
+  ShotCtx,
+  ShotDirector,
+  TelegraphShot,
+} from '../ShotDirector.ts';
+import { classifyFaythSchool, type SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, type Spira3dVfx } from './Spira3dVfx.ts';
 
 export type V3 = readonly [number, number, number];
@@ -28,7 +40,9 @@ export interface SpiraCameraConfig {
   readonly opening: readonly [SpiraCamKey, SpiraCamKey, SpiraCamKey];
   readonly idle: SpiraCamKey;
   readonly partySign: 1 | -1; // -1 if party is on -x facing +x (FFX), +1 if party is on +x facing -x (FFX-2)
+  readonly game?: 'ffx' | 'ffx2';
   readonly vfx?: Spira3dVfx;
+  readonly glyphs?: SpiraFaythGlyphs;
   readonly where: (id: string) => V3 | null;
   readonly onVictoryStart?: () => void;
 }
@@ -44,9 +58,10 @@ function easeInOutCubic(t: number): number {
 }
 
 interface ActiveShot {
-  readonly kind: 'opening' | 'action' | 'overdrive' | 'victory';
+  readonly kind: 'opening' | 'turn' | 'action' | 'telegraph' | 'formChange' | 'overdrive' | 'victory';
   readonly duration: number;
   readonly awaitAt: number;
+  readonly holdBreathing?: boolean;
   readonly fromPos: Vector3;
   readonly fromLook: Vector3;
   readonly fromFov: number;
@@ -72,9 +87,15 @@ export class SpiraCameraDirector {
   private clock = 0;
   private readonly curPos = new Vector3();
   private readonly curLook = new Vector3();
+  private readonly breathPos = new Vector3();
+  private readonly breathLook = new Vector3();
   private readonly scratchA = new Vector3();
   private readonly scratchB = new Vector3();
   private curFov: number;
+  /** Brief impact recoil & FOV punch spring decaying smoothly over 220 ms. */
+  private impactPunch = 0;
+  private impactRoll = 0;
+  private holdingBreath = false;
 
   constructor(private readonly cfg: SpiraCameraConfig) {
     this.curPos.set(...cfg.idle.pos);
@@ -92,12 +113,14 @@ export class SpiraCameraDirector {
     this.curPos.set(...start.pos);
     this.curLook.set(...start.look);
     this.curFov = start.fov;
+    this.holdingBreath = false;
     this.writeRig(this.curPos, this.curLook, this.curFov, start.roll ?? 0);
   }
 
   stop(): void {
     const r = this.shot?.resolve;
     this.shot = null;
+    this.holdingBreath = false;
     this.cam?.setRoll(0);
     r?.();
   }
@@ -127,16 +150,43 @@ export class SpiraCameraDirector {
   private launch(s: Omit<ActiveShot, 't' | 'resolved' | 'resolve'>): Promise<void> {
     this.stop();
     if (!this.cam) return Promise.resolve();
+    this.curPos.copy(s.fromPos);
+    this.curLook.copy(s.fromLook);
+    this.curFov = s.fromFov;
+    this.writeRig(this.curPos, this.curLook, this.curFov, 0);
     return new Promise<void>((resolve) => {
       this.shot = { ...s, t: 0, resolved: false, resolve };
     });
   }
 
   update(dt: number): void {
-    this.clock += dt;
+    this.clock += Math.max(0, dt);
     const cam = this.cam;
+    if (!cam) return;
+
+    // Decay impact FOV/roll punch smoothly
+    if (this.impactPunch > 0.001) {
+      this.impactPunch *= Math.exp(-dt * 12.5);
+      this.impactRoll *= Math.exp(-dt * 10.0);
+    } else {
+      this.impactPunch = 0;
+      this.impactRoll = 0;
+    }
+
     const s = this.shot;
-    if (!cam || !s) return;
+    if (!s) {
+      // Gentle handheld Expedition 33 breathing while holding an active-turn over-the-shoulder view
+      if (this.holdingBreath && cam.rigName === SPIRA_RIG) {
+        const bx = Math.sin(this.clock * 1.15) * 0.085;
+        const by = Math.cos(this.clock * 0.85) * 0.045;
+        this.breathPos.set(this.curPos.x + bx, this.curPos.y + by, this.curPos.z);
+        this.breathLook.set(this.curLook.x + bx * 0.25, this.curLook.y + by * 0.25, this.curLook.z);
+        this.writeRig(this.breathPos, this.breathLook, this.curFov - this.impactPunch * 1.75, this.impactRoll);
+      } else if (this.impactPunch > 0.002 && cam.rigName === SPIRA_RIG) {
+        this.writeRig(this.curPos, this.curLook, this.curFov - this.impactPunch * 1.75, this.impactRoll);
+      }
+      return;
+    }
 
     if (cam.rigName !== SPIRA_RIG) {
       this.stop();
@@ -155,9 +205,8 @@ export class SpiraCameraDirector {
     const e = easeInOutCubic(u);
 
     if (s.orbitCenter && s.orbitRadius) {
-      // Smooth 3D cinematic arc around subject (Overdrive / Summon / Victory)
       const startAng = Math.atan2(s.fromPos.z - s.orbitCenter.z, s.fromPos.x - s.orbitCenter.x);
-      const sweep = s.kind === 'victory' ? Math.PI * 0.65 : Math.PI * 0.55;
+      const sweep = s.kind === 'victory' ? Math.PI * 0.65 : s.kind === 'formChange' ? Math.PI * 0.42 : Math.PI * 0.55;
       const ang = startAng + sweep * e;
       const r = lerp(s.fromPos.distanceTo(s.orbitCenter), s.orbitRadius, Math.min(1, e * 1.4));
       this.curPos.set(
@@ -168,7 +217,6 @@ export class SpiraCameraDirector {
       this.curLook.lerpVectors(s.fromLook, s.toLook, Math.min(1, e * 1.6));
       this.curFov = lerp(s.fromFov, s.toFov, e);
     } else {
-      // Quadratic Bezier fly-through (from -> mid -> to)
       const omt = 1 - e;
       this.scratchA.copy(s.fromPos).multiplyScalar(omt * omt);
       this.scratchB.copy(s.midPos).multiplyScalar(2 * omt * e);
@@ -181,13 +229,15 @@ export class SpiraCameraDirector {
       this.curFov = omt * omt * s.fromFov + 2 * omt * e * s.midFov + e * e * s.toFov;
     }
 
-    const roll = s.rollPeak * Math.sin(u * Math.PI);
-    this.writeRig(this.curPos, this.curLook, this.curFov, roll);
+    const roll = s.rollPeak * Math.sin(u * Math.PI) + this.impactRoll;
+    this.writeRig(this.curPos, this.curLook, this.curFov - this.impactPunch * 1.75, roll);
 
     if (u >= 1) {
       const done = s.resolve;
+      const keepBreath = s.holdBreathing === true;
       this.shot = null;
-      if (s.kind !== 'victory') {
+      this.holdingBreath = keepBreath;
+      if (s.kind !== 'victory' && !keepBreath) {
         cam.setRoll(0);
       }
       done?.();
@@ -203,8 +253,8 @@ export class SpiraCameraDirector {
       const [k0, k1, k2] = this.cfg.opening;
       return this.launch({
         kind: 'opening',
-        duration: 2.8,
-        awaitAt: 2.2,
+        duration: 2.6,
+        awaitAt: 2.0,
         fromPos: new Vector3(...k0.pos),
         fromLook: new Vector3(...k0.look),
         fromFov: k0.fov,
@@ -219,20 +269,85 @@ export class SpiraCameraDirector {
       }).then(() => true);
     },
 
+    turnStart: (ctx: ActorShot): ShotAnswer => {
+      const actor = ctx.actor;
+      if (!actor) return false;
+      const actorPos = this.cfg.where(actor.id);
+      if (actorPos) this.cfg.vfx?.setActiveAnchor(actorPos);
+
+      if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
+      // Subtle Expedition 33 over-the-shoulder framing on active player/aeon turns (leaves HUD clear!)
+      if (actor.side !== 'party' && actor.side !== 'aeon') return false;
+
+      const side = this.cfg.partySign;
+      const idlePos = new Vector3(...this.cfg.idle.pos);
+      const idleLook = new Vector3(...this.cfg.idle.look);
+      const a = new Vector3(...actorPos);
+
+      // Blend ~36% from idle toward an over-the-shoulder vantage behind the active hero looking across to the boss
+      const shoulderPos = new Vector3(a.x + side * 2.9, Math.max(1.85, a.y + 1.95), a.z + 5.8);
+      const toPos = idlePos.clone().lerp(shoulderPos, 0.36);
+      const toLook = idleLook.clone().lerp(new Vector3(idleLook.x - side * 0.35, Math.max(1.5, idleLook.y), idleLook.z), 0.45);
+      const fromPos = this.eye();
+      const fromLook = this.curLook.clone();
+
+      void this.launch({
+        kind: 'turn',
+        duration: 0.65,
+        awaitAt: 0.05,
+        holdBreathing: true,
+        fromPos,
+        fromLook,
+        fromFov: this.cam.camera.fov,
+        midPos: fromPos.clone().lerp(toPos, 0.55),
+        midLook: fromLook.clone().lerp(toLook, 0.55),
+        midFov: this.cfg.idle.fov - 0.8,
+        toPos,
+        toLook,
+        toFov: this.cfg.idle.fov - 1.4,
+        rollPeak: side * 0.008,
+        rate: this.rateOf(ctx),
+      });
+      return true;
+    },
+
     actionOpen: (ctx: ActionShot): ShotAnswer => {
       const actorPos = this.cfg.where(ctx.actor.id);
       const targetPos = ctx.targets[0] ? this.cfg.where(ctx.targets[0].id) : null;
-      const vfxKind = classifyAbilityVfx(ctx.action.abilityId, ctx.action.kind);
+      const vfxKind = classifyAbilityVfx(ctx.action.abilityId, ctx.action.kind, ctx.actor.id);
+      const isSummon = ctx.action.commandKind === 'summon' || ctx.action.kind === 'summon';
+      const isCast = ctx.action.kind === 'cast' || vfxKind === 'fire' || vfxKind === 'ice' || vfxKind === 'thunder' || vfxKind === 'water' || vfxKind === 'holy' || vfxKind === 'dark' || vfxKind === 'heal' || vfxKind === 'buff';
 
-      // Highlight the acting fighter on the ground
-      if (actorPos) this.cfg.vfx?.setActiveAnchor(actorPos);
+      if (actorPos) {
+        this.cfg.vfx?.setActiveAnchor(actorPos);
 
-      // Spawn world-space 3D VFX at the target (or caster for self-buffs/heals)
+        // Authentic FFX/FFX-2 Spiran Fayth glyphs & Aeon Sending pillar underfoot!
+        if (this.cfg.glyphs && !ctx.skipping) {
+          if (isSummon) {
+            this.cfg.glyphs.spawnSummonPillar(actorPos, 1.35);
+          } else if (isCast) {
+            const school = classifyFaythSchool(ctx.action.abilityId, ctx.action.kind, this.cfg.game ?? 'ffx');
+            this.cfg.glyphs.spawnCastGlyph(actorPos, school, 1.05, 1.15);
+          }
+        }
+      }
+
+      // World-space 3D projectile travel (Fire, Ice, Water, Dark, Holy, Wakka Blitzball) + impact burst
       if (this.cfg.vfx && !ctx.skipping) {
         const at = targetPos ?? actorPos;
-        if (at) {
+        const flies =
+          actorPos &&
+          targetPos &&
+          (vfxKind === 'fire' || vfxKind === 'ice' || vfxKind === 'water' || vfxKind === 'dark' || vfxKind === 'holy' || vfxKind === 'blitzball');
+        const travelMs = flies ? Math.max(120, ctx.ms(320)) : 0;
+
+        if (flies && actorPos && targetPos) {
+          this.cfg.vfx.spawnProjectile(vfxKind, actorPos, targetPos, travelMs / 1000, 1.0);
+        }
+
+        if (at && vfxKind !== 'blitzball') {
           const isBig = vfxKind === 'overdrive' || ctx.targets.length > 1;
-          const delayMs = ctx.action.kind === 'cast' ? 280 : 180;
+          const delayMs = flies ? Math.round(travelMs * 0.85) : ctx.action.kind === 'cast' ? 260 : 165;
           window.setTimeout(() => {
             if (ctx.targets.length > 1) {
               for (const t of ctx.targets) {
@@ -242,7 +357,7 @@ export class SpiraCameraDirector {
             } else {
               this.cfg.vfx?.spawn(vfxKind, at, isBig ? 1.35 : 1.05);
             }
-          }, Math.max(40, ctx.ms(delayMs)));
+          }, Math.max(35, ctx.ms(delayMs)));
         }
       }
 
@@ -251,45 +366,112 @@ export class SpiraCameraDirector {
       // Expedition 33 dynamic action shot: smooth push-in framing attacker & target
       const a = new Vector3(...actorPos);
       const b = targetPos ? new Vector3(...targetPos) : new Vector3(...this.cfg.idle.look);
-      const mid = a.clone().lerp(b, 0.45);
-      const isCast = ctx.action.kind === 'cast';
+      const mid = a.clone().lerp(b, 0.48);
       const side = this.cfg.partySign;
       const toPos = new Vector3(
-        lerp(this.cfg.idle.pos[0], a.x + side * 3.6, 0.58),
-        isCast ? 2.45 : 2.15,
-        lerp(this.cfg.idle.pos[2], Math.max(a.z, b.z) + 5.6, 0.62),
+        lerp(this.cfg.idle.pos[0], a.x + side * 3.5, 0.56),
+        isCast ? 2.45 : 2.1,
+        lerp(this.cfg.idle.pos[2], Math.max(a.z, b.z) + 5.4, 0.62),
       );
       const toLook = new Vector3(mid.x, Math.max(1.25, mid.y + 1.35), mid.z);
 
       return this.launch({
         kind: 'action',
-        duration: 1.05,
-        awaitAt: 0.36,
+        duration: 0.98,
+        awaitAt: 0.34,
         fromPos: this.eye(),
         fromLook: this.curLook.clone(),
         fromFov: this.cam.camera.fov,
-        midPos: this.eye().lerp(toPos, 0.55).add(new Vector3(0, 0.25, 0)),
+        midPos: this.eye().lerp(toPos, 0.55).add(new Vector3(0, 0.22, 0)),
         midLook: this.curLook.clone().lerp(toLook, 0.6),
         midFov: this.cfg.idle.fov - 2,
         toPos,
         toLook,
-        toFov: isCast ? this.cfg.idle.fov - 4.5 : this.cfg.idle.fov - 3.0,
+        toFov: isCast ? this.cfg.idle.fov - 4.5 : this.cfg.idle.fov - 3.2,
         rollPeak: ctx.actor.side === 'party' ? -0.032 : 0.032,
+        rate: this.rateOf(ctx),
+      }).then(() => true);
+    },
+
+    impact: (ctx: ImpactShot): boolean => {
+      if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
+      // Punchy impact recoil + micro-shake + slight FOV kick on landed blows
+      const strength = ctx.heavy || ctx.lethal ? 1.0 : ctx.hitIndex === 0 ? 0.58 : 0.36;
+      this.impactPunch = Math.max(this.impactPunch, strength);
+      this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * 0.022 * strength;
+      this.cam.shake(ctx.heavy || ctx.lethal ? 0.14 : 0.055, ctx.heavy ? 240 : 130);
+      return true;
+    },
+
+    telegraph: (ctx: TelegraphShot): ShotAnswer => {
+      const enemyPos = this.cfg.where(ctx.enemy.id);
+      if (enemyPos && this.cfg.glyphs && !ctx.skipping) {
+        this.cfg.glyphs.spawnCastGlyph(enemyPos, 'dark', ctx.stage === 2 ? 1.55 : 1.15, 1.3);
+      }
+      if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
+
+      const ePos = new Vector3(...enemyPos);
+      const look = new Vector3(ePos.x, ePos.y + 2.15, ePos.z);
+      const toPos = new Vector3(ePos.x + this.cfg.partySign * 4.2, ePos.y + 1.9, ePos.z + 6.4);
+      return this.launch({
+        kind: 'telegraph',
+        duration: 1.25,
+        awaitAt: 0.45,
+        fromPos: this.eye(),
+        fromLook: this.curLook.clone(),
+        fromFov: this.cam.camera.fov,
+        midPos: this.eye().lerp(toPos, 0.5),
+        midLook: this.curLook.clone().lerp(look, 0.65),
+        midFov: this.cfg.idle.fov - 3,
+        toPos,
+        toLook: look,
+        toFov: ctx.stage === 2 ? this.cfg.idle.fov - 7.5 : this.cfg.idle.fov - 5.0,
+        rollPeak: ctx.stage === 2 ? 0.036 : 0.018,
+        rate: this.rateOf(ctx),
+      }).then(() => true);
+    },
+
+    formChange: (ctx: FormChangeShot): ShotAnswer => {
+      const enemyPos = this.cfg.where(ctx.enemy.id);
+      if (enemyPos && this.cfg.glyphs && !ctx.skipping) {
+        this.cfg.glyphs.spawnSummonPillar(enemyPos, 1.55);
+      }
+      if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
+
+      const center = new Vector3(enemyPos[0], enemyPos[1] + 2.0, enemyPos[2]);
+      return this.launch({
+        kind: 'formChange',
+        duration: 1.65,
+        awaitAt: 0.6,
+        fromPos: this.eye(),
+        fromLook: this.curLook.clone(),
+        fromFov: this.cam.camera.fov,
+        midPos: this.eye(),
+        midLook: center.clone(),
+        midFov: 31,
+        toPos: center.clone().add(new Vector3(-3.8, 1.6, 5.8)),
+        toLook: center.clone(),
+        toFov: 29,
+        rollPeak: 0.03,
+        orbitCenter: center,
+        orbitRadius: 6.4,
+        orbitHeight: enemyPos[1] + 2.5,
         rate: this.rateOf(ctx),
       }).then(() => true);
     },
 
     overdriveStart: (ctx: ActionShot): ShotAnswer => {
       const actorPos = this.cfg.where(ctx.actor.id);
-      if (actorPos && this.cfg.vfx && !ctx.skipping) {
-        this.cfg.vfx.spawn('overdrive', actorPos, 1.45);
+      if (actorPos && !ctx.skipping) {
+        this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.5, 1.55);
+        this.cfg.vfx?.spawn('overdrive', actorPos, 1.45);
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
       const center = new Vector3(actorPos[0], actorPos[1] + 1.35, actorPos[2]);
       return this.launch({
         kind: 'overdrive',
-        duration: 1.8,
-        awaitAt: 0.85,
+        duration: 1.75,
+        awaitAt: 0.8,
         fromPos: this.eye(),
         fromLook: this.curLook.clone(),
         fromFov: this.cam.camera.fov,
@@ -310,15 +492,16 @@ export class SpiraCameraDirector {
     overdriveEnd: (_ctx: ActorShot): ShotAnswer => false,
 
     actionClose: (_ctx: ActorShot): ShotAnswer => {
+      this.holdingBreath = false;
       if (!this.cam) return false;
-      // Gently return camera to the idle framing after each beat
-      this.cam.moveTo('idle', 520, 'cubicOut');
+      this.cam.moveTo('idle', 480, 'cubicOut');
       return false;
     },
 
     victory: (ctx: ShotCtx): ShotAnswer => {
       this.cfg.onVictoryStart?.();
       this.cfg.vfx?.setActiveAnchor(null);
+      this.holdingBreath = false;
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
       const focus = new Vector3(this.cfg.partySign * 2.2, 1.35, 0.5);
       void this.launch({

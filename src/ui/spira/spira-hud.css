@@ -481,3 +481,46 @@ body:not([data-hud='classic']) .dbox__role {
 body:not([data-hud='classic']) .dbox__text {
   color: #eff6ff !important;
 }
+
+/* =================================== Live 3D Cutscene Stage (Zero 2D Cutouts) */
+
+.cutscene.cutscene--3d {
+  background: transparent !important;
+}
+
+.cutscene.cutscene--3d .cutscene__backdrop,
+.cutscene.cutscene--3d .cstage__actors,
+.cutscene.cutscene--3d .cstage__actor {
+  display: none !important;
+}
+
+.cutscene.cutscene--3d .cutscene__eyebrow {
+  background: rgba(6, 18, 40, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 6px 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(132, 224, 255, 0.34);
+  color: #edf6ff;
+}
+
+.cutscene.cutscene--3d .cutscene__eyebrow-rule {
+  background: linear-gradient(90deg, #f0c96c, #7ee8ff);
+}
+
+.cutscene.cutscene--3d.ig--ffx2 .dbox__slab {
+  background: linear-gradient(148deg, rgba(36, 14, 56, 0.92) 0%, rgba(15, 7, 28, 0.96) 100%) !important;
+  border-color: rgba(247, 182, 217, 0.42);
+}
+
+.cutscene.cutscene--3d.ig--ffx2 .dbox__edge {
+  background: linear-gradient(180deg, #ff9cd8 0%, #8de8ff 100%) !important;
+}
+
+.cutscene.cutscene--3d .dbox__portrait {
+  border: 1px solid rgba(240, 201, 108, 0.55);
+  background: rgba(5, 14, 30, 0.92);
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(2, 8, 22, 0.65);
+}

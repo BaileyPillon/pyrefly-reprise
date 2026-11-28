@@ -1,6 +1,7 @@
 import './frontend/frontend.css';
 import './frontend/chapter-select-c.css';
 import '../../ui/spira/spira-frontend.css';
+import type { Camera, Scene } from 'three';
 import { Screen } from '../Screen.ts';
 import { BUTTONS, type InputSnapshot } from '../Input.ts';
 import { audio } from '../../audio/index.ts';
@@ -8,7 +9,10 @@ import type { ChapterId } from '../../data/encounters.ts';
 import { PILGRIM_FIRST_CHAPTER } from '../pilgrim/route.ts';
 import { ControlsHint, isCoarsePointer, type ControlHintItem } from '../../ui/common/ControlsHint.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
-import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
+import { Atlas3dBackdrop } from '../../engine/spira3d/Atlas3dBackdrop.ts';
+import { vault2dEnabled } from '../../engine/spira3d/SpiraPbrManifest.ts';
+import { readSetting } from '../SaveData.ts';
+import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
 import { buildChapterTiles, buildFlagship3dTiles, FLAGSHIP_3D_SET, groupChapterTiles, stepGroup, stepSelection, type ChapterTile, type ClearedLookup } from './frontend/chapterGrid.ts';
 import { asideHtml, heroHtml, markCardCursor, proseHtml, railHtml } from './frontend/chapterCards.ts';
 import { boardProgress, progressStripHtml } from './frontend/chapterProgress.ts';
@@ -102,6 +106,12 @@ export class ChapterSelectScreen extends Screen {
   private readonly warmer = new BoardWarmer();
   /** r29: the selected card's plate and wash, put up decoded (`lazyPlates.ts`). */
   private readonly showHero = heroPlates();
+  /** Live 3D atmospheric sky & pyrefly backdrop crossfading per hovered flagship encounter. */
+  private backdrop3d: Atlas3dBackdrop | null = null;
+  private reduceMotion = false;
+  private readonly onResize = (): void => {
+    this.backdrop3d?.resize(window.innerWidth || 1280, window.innerHeight || 720);
+  };
 
   constructor(private readonly opts: ChapterSelectScreenOptions = {}) {
     super();
@@ -112,20 +122,48 @@ export class ChapterSelectScreen extends Screen {
 
   override enter(): void {
     installInkGoldStyles();
+    this.reduceMotion = prefersReducedMotion() || readSetting('reduceMotion') === true;
     const q = typeof location === 'undefined' ? '' : location.search;
-    const classicRequested = new URLSearchParams(q).get('board') === 'classic';
+    const vaultOpen = vault2dEnabled(q);
+    const hasRenderer = Boolean((this.app as { renderer?: unknown } | undefined)?.renderer);
+    const classicRequested = new URLSearchParams(q).get('board') === 'classic' || (!hasRenderer && new URLSearchParams(q).get('board') !== 'flagship');
     this.boardMode = this.opts.tiles || classicRequested ? 'archive' : 'flagship';
     this.tiles = this.opts.tiles?.(this.app.save) ?? (this.boardMode === 'flagship' ? buildFlagship3dTiles(this.app.save) : buildChapterTiles(this.app.save));
     // PR-0109: back on the chapter the player last chose (prep Esc, results CONFIRM, reload).
     this.selected = initialBoardIndex(this.tiles, this.opts.initialIndex);
 
-    this.root.className = 'screen fe fe-cselect ig';
+    // Mount live 3D atmospheric sky & pyrefly preview backdrop behind the translucent crystal atlas
+    if (hasRenderer && typeof document !== 'undefined' && !this.opts.tiles) {
+      try {
+        const firstId = this.tiles[this.selected]?.id ?? 'wendigo-lake';
+        this.backdrop3d = new Atlas3dBackdrop(firstId, readSetting('lowEffects') === true);
+        this.backdrop3d.resize(window.innerWidth || 1280, window.innerHeight || 720);
+        this.app.renderer.applyPalette({
+          name: 'spira-atlas-3d',
+          exposure: 1.0,
+          bloomThreshold: 0.85,
+          bloomStrength: 0.34,
+          bloomRadius: 0.65,
+          vignette: 0.24,
+          grain: 0.006,
+          tiltMaxBlur: 0,
+        });
+        window.addEventListener('resize', this.onResize, { passive: true });
+      } catch {
+        this.backdrop3d = null;
+      }
+    }
+
+    this.root.className = `screen fe fe-cselect ig${this.backdrop3d ? ' fe-cselect--3d' : ''}`;
+    const archiveTab = vaultOpen
+      ? `<button type="button" class="spira-atlas-tab${this.boardMode === 'archive' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:archive">Classic Vault (19)</button>`
+      : '';
     const atlasBar = this.opts.tiles
       ? ''
       : `<div class="spira-atlas-bar" role="tablist" aria-label="Encounter roster">
-          <button type="button" class="spira-atlas-tab${this.boardMode === 'flagship' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:flagship">3D Showcase (6)</button>
-          <button type="button" class="spira-atlas-tab${this.boardMode === 'archive' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:archive">Classic Archive (19)</button>
-          <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ Pilgrimage</button>
+          <button type="button" class="spira-atlas-tab${this.boardMode === 'flagship' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:flagship">Spira 3D Atlas (6)</button>
+          ${archiveTab}
+          <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ 3D Pilgrimage</button>
         </div>`;
     // `__scroll` is the page on a phone (one scrolling column); on a desktop
     // window it is the full-bleed frame the absolute layout sits in.
@@ -151,7 +189,7 @@ export class ChapterSelectScreen extends Screen {
   private rebuildRail(): void {
     const rail = this.root.querySelector('.fe-rail');
     if (!(rail instanceof HTMLElement)) return;
-    rail.innerHTML = railHtml(groupChapterTiles(this.tiles), this.tiles, this.selected, (id) => this.bestTime(id));
+    rail.innerHTML = railHtml(groupChapterTiles(this.tiles), this.tiles, this.selected, (id) => this.bestTime(id), this.boardMode === 'flagship');
     // Tag every 3D Flagship card with a subtle Spira crystal 3D badge
     for (const card of rail.querySelectorAll<HTMLElement>('.fe-card[data-card]')) {
       const cid = card.dataset['card'] ?? '';
@@ -180,7 +218,18 @@ export class ChapterSelectScreen extends Screen {
     this.refresh();
   }
 
+  override update(dt: number): void {
+    this.backdrop3d?.update(dt, this.reduceMotion);
+  }
+
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.backdrop3d ? { scene: this.backdrop3d.scene, camera: this.backdrop3d.camera } : null;
+  }
+
   override exit(): void {
+    window.removeEventListener('resize', this.onResize);
+    this.backdrop3d?.dispose();
+    this.backdrop3d = null;
     this.disarmDoor();
     this.warmer.cancel();
     this.showHero([], null, null); // r29: the board's plates and faces stop competing with the chosen chapter
@@ -415,6 +464,7 @@ export class ChapterSelectScreen extends Screen {
   private refresh(lane: 'normal' | 'idle' = 'normal'): void {
     const tile = this.tiles[this.selected];
     if (!tile) return;
+    this.backdrop3d?.setThemeForChapter(tile.id);
     this.warmer.focus(tile.playable ? tile.chapter : null);
 
     // FFX-2's half of the board carries the pyre-pink accent, the existing token swap, never a new colour (presentation-ink-and-gold.md).
@@ -427,7 +477,7 @@ export class ChapterSelectScreen extends Screen {
     const board = this.root.querySelector('.fe-cselect__board');
     if (board instanceof HTMLElement) {
       board.innerHTML =
-        heroHtml(tile, this.selected, best) +
+        heroHtml(tile, this.selected, best, this.boardMode === 'flagship') +
         progressStripHtml(boardProgress(this.tiles, this.selected)) +
         proseHtml(tile);
     }
