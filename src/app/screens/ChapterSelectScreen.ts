@@ -1,13 +1,15 @@
 import './frontend/frontend.css';
 import './frontend/chapter-select-c.css';
+import '../../ui/spira/spira-frontend.css';
 import { Screen } from '../Screen.ts';
 import { BUTTONS, type InputSnapshot } from '../Input.ts';
 import { audio } from '../../audio/index.ts';
 import type { ChapterId } from '../../data/encounters.ts';
+import { PILGRIM_FIRST_CHAPTER } from '../pilgrim/route.ts';
 import { ControlsHint, isCoarsePointer, type ControlHintItem } from '../../ui/common/ControlsHint.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
-import { buildChapterTiles, groupChapterTiles, stepGroup, stepSelection, type ChapterTile, type ClearedLookup } from './frontend/chapterGrid.ts';
+import { buildChapterTiles, buildFlagship3dTiles, FLAGSHIP_3D_SET, groupChapterTiles, stepGroup, stepSelection, type ChapterTile, type ClearedLookup } from './frontend/chapterGrid.ts';
 import { asideHtml, heroHtml, markCardCursor, proseHtml, railHtml } from './frontend/chapterCards.ts';
 import { boardProgress, progressStripHtml } from './frontend/chapterProgress.ts';
 import { initialBoardIndex, rememberBoardChapter } from './frontend/boardFocus.ts';
@@ -87,6 +89,7 @@ export class ChapterSelectScreen extends Screen {
 
   private hint: ControlsHint | null = null;
   protected tiles: ChapterTile[] = [];
+  private boardMode: 'flagship' | 'archive' = 'flagship';
   private selected = 0;
   private confirming = false;
   /** The board's doors (`frontend/chapterDoors.ts`): FF7's secret door (Bailey's approved option A: its word, taps and pad buttons) and the typed word of each hidden chapter; they show nothing. */
@@ -109,18 +112,29 @@ export class ChapterSelectScreen extends Screen {
 
   override enter(): void {
     installInkGoldStyles();
-    this.tiles = this.opts.tiles?.(this.app.save) ?? buildChapterTiles(this.app.save);
+    const q = typeof location === 'undefined' ? '' : location.search;
+    const classicRequested = new URLSearchParams(q).get('board') === 'classic';
+    this.boardMode = this.opts.tiles || classicRequested ? 'archive' : 'flagship';
+    this.tiles = this.opts.tiles?.(this.app.save) ?? (this.boardMode === 'flagship' ? buildFlagship3dTiles(this.app.save) : buildChapterTiles(this.app.save));
     // PR-0109: back on the chapter the player last chose (prep Esc, results CONFIRM, reload).
     this.selected = initialBoardIndex(this.tiles, this.opts.initialIndex);
 
     this.root.className = 'screen fe fe-cselect ig';
+    const atlasBar = this.opts.tiles
+      ? ''
+      : `<div class="spira-atlas-bar" role="tablist" aria-label="Encounter roster">
+          <button type="button" class="spira-atlas-tab${this.boardMode === 'flagship' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:flagship">3D Showcase (6)</button>
+          <button type="button" class="spira-atlas-tab${this.boardMode === 'archive' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:archive">Classic Archive (19)</button>
+          <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ Pilgrimage</button>
+        </div>`;
     // `__scroll` is the page on a phone (one scrolling column); on a desktop
     // window it is the full-bleed frame the absolute layout sits in.
     this.root.innerHTML = `
       <div class="fe-cselect__wash"></div>
       <div class="fe-cselect__veil"></div>
+      ${atlasBar}
       <div class="fe-cselect__scroll">
-        <div class="fe-cselect__eyebrow"><i></i>Chapter select</div>
+        <div class="fe-cselect__eyebrow"><i></i>${this.boardMode === 'flagship' ? 'Spira 3D Atlas' : 'Classic Archive'}</div>
         <div class="fe-cselect__board"></div>
         <div class="fe-rail"></div>
         <div class="fe-aside"></div>
@@ -129,14 +143,41 @@ export class ChapterSelectScreen extends Screen {
     this.hint = new ControlsHint({ root: this.root, items: this.opts.hints ?? (isCoarsePointer() ? TOUCH_HINTS : HINTS) });
     this.hint.mount();
     this.armDoor();
-    // The list is drawn once: after this only its selected mark moves.
-    const rail = this.root.querySelector('.fe-rail');
-    if (rail instanceof HTMLElement) {
-      rail.innerHTML = railHtml(groupChapterTiles(this.tiles), this.tiles, this.selected, (id) => this.bestTime(id));
-      mountLazyPlates(rail, this.selected); // r29: the strips in the idle lane, nearest first, up once decoded
-    }
+    this.rebuildRail();
     this.refresh('idle'); // nobody has pressed anything yet: nothing is fetched ahead of the first paint's own set
     void this.app.fade('clear', 500);
+  }
+
+  private rebuildRail(): void {
+    const rail = this.root.querySelector('.fe-rail');
+    if (!(rail instanceof HTMLElement)) return;
+    rail.innerHTML = railHtml(groupChapterTiles(this.tiles), this.tiles, this.selected, (id) => this.bestTime(id));
+    // Tag every 3D Flagship card with a subtle Spira crystal 3D badge
+    for (const card of rail.querySelectorAll<HTMLElement>('.fe-card[data-card]')) {
+      const cid = card.dataset['card'] ?? '';
+      if (FLAGSHIP_3D_SET.has(cid)) {
+        const tag = document.createElement('span');
+        tag.className = 'spira-3d-tag';
+        tag.textContent = '3D';
+        card.appendChild(tag);
+      }
+    }
+    mountLazyPlates(rail, this.selected);
+  }
+
+  private switchBoardMode(mode: 'flagship' | 'archive'): void {
+    if (this.boardMode === mode || this.opts.tiles) return;
+    this.boardMode = mode;
+    audio.playSfx('cursor-move');
+    this.tiles = mode === 'flagship' ? buildFlagship3dTiles(this.app.save) : buildChapterTiles(this.app.save);
+    this.selected = 0;
+    const eyebrow = this.root.querySelector('.fe-cselect__eyebrow');
+    if (eyebrow) eyebrow.innerHTML = `<i></i>${mode === 'flagship' ? 'Spira 3D Atlas' : 'Classic Archive'}`;
+    for (const btn of this.root.querySelectorAll<HTMLElement>('.spira-atlas-tab[data-action]')) {
+      btn.classList.toggle('spira-atlas-tab--active', btn.dataset['action'] === `atlas:${mode}`);
+    }
+    this.rebuildRail();
+    this.refresh();
   }
 
   override exit(): void {
@@ -177,6 +218,24 @@ export class ChapterSelectScreen extends Screen {
     else if (input.consume('cancel') || input.actions.includes('cancel')) this.cancel();
 
     for (const action of input.actions) {
+      if (action === 'atlas:flagship') {
+        this.switchBoardMode('flagship');
+        continue;
+      }
+      if (action === 'atlas:archive') {
+        this.switchBoardMode('archive');
+        continue;
+      }
+      if (action === 'atlas:pilgrimage') {
+        if (!this.confirming) {
+          this.confirming = true;
+          audio.playSfx('confirm');
+          this.app.flow.armPilgrimage(PILGRIM_FIRST_CHAPTER);
+          (this.opts.onSelect ?? defaultOnSelect)(PILGRIM_FIRST_CHAPTER);
+          this.settle(PILGRIM_FIRST_CHAPTER);
+        }
+        continue;
+      }
       const m = /^fe-card-(\d+)$/.exec(action);
       if (!m?.[1]) continue;
       const index = Number(m[1]);
@@ -199,7 +258,11 @@ export class ChapterSelectScreen extends Screen {
     }
     if (name.startsWith('select:')) {
       const id = name.slice('select:'.length);
-      const index = this.tiles.findIndex((t) => t.id === id && t.playable);
+      let index = this.tiles.findIndex((t) => t.id === id && t.playable);
+      if (index < 0 && this.boardMode === 'flagship' && !this.opts.tiles) {
+        this.switchBoardMode('archive');
+        index = this.tiles.findIndex((t) => t.id === id && t.playable);
+      }
       if (index < 0) return false;
       // Matches `StubChapterSelect`: picking by id also confirms it, so
       // `__pyrefly.trigger('select:seymour-flux')` jumps straight into the

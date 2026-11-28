@@ -35,6 +35,9 @@
 
 import { Vector3, type DirectionalLight, type Light, type Object3D } from 'three';
 import type { CameraRig } from '../engine/BattleCamera.ts';
+import { PaintedActor } from '../engine/PaintedActor.ts';
+import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
+import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
 import { tapDirector } from '../engine/yrp3d/beats.ts';
 import { YRP_SHOT_DIRECTOR } from '../engine/yrp3d/director.ts';
 import { DEFAULT_FRAME, frameChoice, partySlotsFor, rigsFor, type FrameName } from '../engine/yrp3d/frames.ts';
@@ -65,8 +68,9 @@ const toVec = (v: V3): Vector3 => new Vector3(v[0], v[1], v[2]);
 const toSpot = (v: V3): [number, number, number] => [v[0], v[1], v[2]];
 
 /** The staging switches and spots the scene publishes (also the scene-table row's slots). */
-const STAGING: Pick<SceneStaging, 'holdParty' | 'sideFacing' | 'enemySpots' | 'figureHeights' | 'shotDirector'> = {
+const STAGING: Pick<SceneStaging, 'holdParty' | 'noRigs' | 'sideFacing' | 'enemySpots' | 'figureHeights' | 'shotDirector'> = {
   holdParty: true,
+  noRigs: true,
   sideFacing: { party: -1, enemy: 1 },
   enemySpots: { [YRP_BOSS_ID]: toSpot(BOSS_SPOT) },
   figureHeights: { [YRP_BOSS_ID]: BOSS_HEIGHT },
@@ -112,6 +116,9 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let room: RoomDim | null = null;
   let followed: YrpModels['models'] | null = null;
   let figureLights: Light[] = [];
+  let pyreflies: SpiraPyreflies | null = null;
+  let vfx: Spira3dVfx | null = null;
+  let clock = 0;
   let directed: SceneStaging['shotDirector'] = YRP_SHOT_DIRECTOR;
   if (!paintedForced(search)) {
     const [{ YrpSkin }, { loadYrpModels, modelDirs }, { applyStage }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
@@ -125,22 +132,45 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     ]);
     const heights = { yuna: PARTY_HEIGHT, rikku: PARTY_HEIGHT, paine: PARTY_HEIGHT, bahamut: BOSS_HEIGHT };
     const dirs = modelDirs(search, YRP_MODEL_DIRS);
-    // The girls' dressphere models (`dress/index.json` under the base folder; `?dress=off` or no folder: the single model per girl): each girl loads in the dressphere her battle starts in, and the skin swaps her model when it changes.
     const dress = dressOff(search) ? null : await openDressLibrary({ base: import.meta.env.BASE_URL, modelsDir: YRP_MODEL_DIRS.base, preferHd: dirs.length > 1, heights, reach: reachFor(bevelleBuild.members), warn: (m) => console.warn(m) });
     const models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: bossChoice(search), heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
     const made = new YrpSkin({ host: base.group, models, ...(dress ? { dress } : {}) });
     skin = made;
     followed = models.models;
     figureLights = rig.figureLights();
-    for (const light of figureLights) base.group.add(light, ...((light as DirectionalLight).target ? [(light as DirectionalLight).target] : [])); // the studio's three suns and its grey world (`LOOK.rig`)
-    room = rig.dimRoom(base.group, base.lights); // the chamber's own cyan, cold and rust light no longer swamps them (`LOOK.room`)
+    for (const light of figureLights) base.group.add(light, ...((light as DirectionalLight).target ? [(light as DirectionalLight).target] : []));
+    room = rig.dimRoom(base.group, base.lights);
     const stage = applyStage(base.group, base.backdrop.group, YRP_CAST);
     look = stage;
-    directed = tapDirector(YRP_SHOT_DIRECTOR, made.listener, new Set([YRP_BOSS_ID])); // the beats also start the models' clips (attack and cast), and put the strike on the blow; Bahamut's attack waits for its rear-up (`beats.ts`)
+    pyreflies = new SpiraPyreflies({ theme: 'bevelle', count: opts.quality === 'low' ? 90 : 185, radius: 14, height: 8.5, center: [0, 0, -1.5] });
+    vfx = new Spira3dVfx('ffx2');
+    base.group.add(pyreflies.points, vfx.group);
+    const whereYrp = (id: string): [number, number, number] | null => {
+      const actor = base.group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
+      if (!actor) return null;
+      const p = actor.getWorldPosition(new Vector3());
+      return [p.x, p.y, p.z];
+    };
+    const vfxListener = {
+      open: (actorId: string, kind: string, lead?: number) => {
+        made.listener.open?.(actorId, kind, lead ?? 0);
+        const pos = whereYrp(actorId);
+        if (pos && vfx) {
+          vfx.setActiveAnchor(pos);
+          const vKind = classifyAbilityVfx(undefined, kind);
+          const target = actorId === YRP_BOSS_ID ? whereYrp('yuna') ?? pos : whereYrp(YRP_BOSS_ID) ?? pos;
+          window.setTimeout(() => vfx?.spawn(vKind, target, actorId === YRP_BOSS_ID ? 1.4 : 1.05), 220);
+        }
+      },
+      windup: (actorId: string, kind: string, lead?: number) => made.listener.windup?.(actorId, kind, lead ?? 0) ?? 0,
+      impact: (actorId: string) => made.listener.impact?.(actorId),
+      close: (actorId: string) => made.listener.close?.(actorId),
+    };
+    directed = tapDirector(YRP_SHOT_DIRECTOR, vfxListener, new Set([YRP_BOSS_ID]));
     if (import.meta.env.DEV) {
       let current: Rig = LOOK.rig;
-      const tune = (patch: RigPatch): Rig => (rig.setRig(figureLights, (current = mergeRig(current, patch))), current); // `__yrp3d.tune({ key: { intensity: 2.4 } })`: the light, live
-      (globalThis as { __yrp3d?: unknown }).__yrp3d = { skin: made, models, dress, stage, tune, look: LOOK }; // the debug handle (a dev server only)
+      const tune = (patch: RigPatch): Rig => (rig.setRig(figureLights, (current = mergeRig(current, patch))), current);
+      (globalThis as { __yrp3d?: unknown }).__yrp3d = { skin: made, models, dress, stage, tune, look: LOOK };
     }
   }
 
@@ -152,16 +182,21 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     enemyHeight: BOSS_HEIGHT,
     ...STAGING,
     ...(directed ? { shotDirector: directed } : {}),
-    ...(look ? { palette: look.palette } : {}), // the stage's own grade; the painted comparison keeps Chapter IV's
+    ...(look ? { palette: look.palette } : {}),
     update(dt: number): void {
+      clock += dt;
       base.update(dt);
-      room?.apply(); // after the scene set its lamps' flicker for this frame
+      room?.apply();
+      pyreflies?.update(clock);
+      vfx?.update(dt);
       skin?.update(dt);
-      if (followed) look?.follow(followed); // after the skin: the discs go under the figures where the presenter put them this frame
+      if (followed) look?.follow(followed);
     },
     dispose(): void {
       const g = globalThis as { __yrp3d?: { skin?: unknown } };
-      if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d; // not a newer scene's handle
+      if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
+      vfx?.dispose();
+      pyreflies?.dispose();
       look?.dispose();
       room?.restore();
       for (const light of figureLights) {

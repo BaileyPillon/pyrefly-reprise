@@ -1,5 +1,8 @@
 import './frontend/frontend.css';
+import '../../ui/spira/spira-frontend.css';
+import type { Camera, Scene } from 'three';
 import { Screen } from '../Screen.ts';
+import { TitleBackdrop } from '../../engine/spira3d/TitleBackdrop.ts';
 import type { InputSnapshot } from '../Input.ts';
 import { audio } from '../../audio/index.ts';
 import { enterDemoTitle, type DemoTitle } from '../demo/demoTitle.ts'; // R61: the conference demo's QR corner and its 60-second attract loop (`?demo=1` only)
@@ -85,13 +88,16 @@ export class TitleScreen extends Screen {
   /** The booth's additions to the title, in demo mode only (`demo/demoTitle.ts`): made on the first frame, so it is independent of how `enter` draws the picture. */
   private demo: DemoTitle | null = null;
   private demoChecked = false;
+  /** Real-time 3D Spira water/pyrefly backdrop (Path A). Null when `?title=2d` is requested or in non-WebGL tests. */
+  private backdrop3d: TitleBackdrop | null = null;
+  private menuIndex = 0;
 
   private readonly onResize = (): void => this.layout();
 
   private readonly onPointerMove = (e: PointerEvent): void => {
-    if (!this.parallax) return;
     const { x, y } = normalisePointer(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
-    this.parallax.setPointer(x, y);
+    this.parallax?.setPointer(x, y);
+    this.backdrop3d?.setPointer(x, y);
   };
 
   /**
@@ -134,6 +140,7 @@ export class TitleScreen extends Screen {
     // 39.5 (Bailey, 2026-10-07): the player's choice of title screen; release 61 (2026-10-21): The Echo is the default and the Farplane painting the selectable one.
     // The Echo is one plane with its lettering painted in, so the markup leaves the HTML wordmark out (`titleMarkup`'s `art`).
     this.mountArt(titleArtOf(readSetting('titleArt')), false);
+    this.mountSpira3dTitle();
     this.info = new TitleInfo(this.root, this.app, () => this.reduceMotion, () => this.advancing);
     // The briefing's and the board's paintings (PR-0065) start at the player's first key or pointer input, not when the title appears (PR-0405, `?prefetch=`).
     beginFrontEndWarm(this.app, () => briefingDue(this.app), prefetchModeFrom(window.location.search));
@@ -270,7 +277,98 @@ export class TitleScreen extends Screen {
     );
   }
 
+  /** Mount the Path A living 3D Spira title scene + clean vertical menu over the shared WebGL Renderer. */
+  private mountSpira3dTitle(): void {
+    const search = typeof location === 'undefined' ? '' : location.search;
+    if (new URLSearchParams(search).get('title') === '2d') return;
+    if (typeof document === 'undefined') return;
+    try {
+      this.backdrop3d = new TitleBackdrop(readSetting('lowEffects') === true);
+      this.backdrop3d.resize(window.innerWidth || 1280, window.innerHeight || 720);
+      this.app.renderer.applyPalette({
+        name: 'spira-title-3d',
+        exposure: 1.05,
+        bloomThreshold: 0.78,
+        bloomStrength: 0.45,
+        bloomRadius: 0.7,
+        vignette: 0.22,
+        grain: 0.008,
+        tiltMaxBlur: 0,
+      });
+    } catch {
+      this.backdrop3d = null;
+    }
+
+    this.root.classList.add('fe-title--spira3d');
+    const briefingRow = onboardingLive()
+      ? `<button type="button" class="spira-title__btn" data-menu-idx="2" data-action="title:briefing"><span>Briefing</span><span class="spira-title__btn-sub">Auron</span></button>`
+      : '';
+    const chronIdx = onboardingLive() ? 3 : 2;
+    const overlay = document.createElement('div');
+    overlay.className = 'spira-title';
+    overlay.innerHTML = `
+      <div class="spira-title__top">
+        <div class="spira-title__eyebrow">Final Fantasy X &amp; X-2 · Reimagined in 3D</div>
+        <div class="spira-title__badge">Spira 3D Edition</div>
+      </div>
+      <div class="spira-title__hero">
+        <h1 class="spira-title__wordmark">Echoes<br/>of Spira</h1>
+        <div class="spira-title__rule"></div>
+        <div class="spira-title__strap">Six 3D Boss Encounters · Branching Pilgrimage · Classic Archive</div>
+        <nav class="spira-title__menu" aria-label="Main menu">
+          <button type="button" class="spira-title__btn spira-title__btn--primary spira-title__btn--sel" data-menu-idx="0" data-action="confirm"><span>Chapter Select</span><span class="spira-title__btn-sub">6 Flagship 3D</span></button>
+          <button type="button" class="spira-title__btn" data-menu-idx="1" data-action="title:pilgrimage"><span>Pilgrimage</span><span class="spira-title__btn-sub">Roguelike Run</span></button>
+          ${briefingRow}
+          <button type="button" class="spira-title__btn" data-menu-idx="${chronIdx}" data-action="${CHANGELOG_ACTION}"><span>Chronicle</span><span class="spira-title__btn-sub">Changelog</span></button>
+        </nav>
+      </div>
+      <div class="spira-title__foot">
+        <span><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>L</b> Chronicle</span>
+        <span>True 3D Spira Presentation</span>
+      </div>
+    `;
+    this.root.appendChild(overlay);
+    this.menuIndex = 0;
+    overlay.querySelectorAll<HTMLButtonElement>('.spira-title__btn').forEach((btn, idx) => {
+      btn.addEventListener('pointerenter', () => this.setMenuIndex(idx));
+    });
+  }
+
+  private setMenuIndex(idx: number): void {
+    const btns = [...this.root.querySelectorAll<HTMLButtonElement>('.spira-title__btn')];
+    if (btns.length === 0) return;
+    this.menuIndex = ((idx % btns.length) + btns.length) % btns.length;
+    btns.forEach((b, i) => b.classList.toggle('spira-title__btn--sel', i === this.menuIndex));
+  }
+
+  private activateSelectedMenu(): void {
+    const btns = [...this.root.querySelectorAll<HTMLButtonElement>('.spira-title__btn')];
+    const active = btns[this.menuIndex];
+    const act = active?.dataset['action'];
+    if (act === 'title:pilgrimage') return void this.startPilgrimage();
+    if (act === 'title:briefing') return void this.replayBriefing();
+    if (act === CHANGELOG_ACTION) return void this.info?.open('changelog');
+    void this.advance();
+  }
+
+  private async startPilgrimage(): Promise<void> {
+    if (this.advancing) return;
+    this.advancing = true;
+    void audio.playSfxFromSprite('battle-start');
+    await playWipe(this.app.uiRoot, {
+      onCover: () => {
+        void this.app.flow.startPilgrimage();
+      },
+    });
+  }
+
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.backdrop3d ? { scene: this.backdrop3d.scene, camera: this.backdrop3d.camera } : null;
+  }
+
   override exit(): void {
+    this.backdrop3d?.dispose();
+    this.backdrop3d = null;
     this.ghost?.remove();
     this.ghost = null;
     window.removeEventListener('resize', this.onResize);
@@ -307,12 +405,16 @@ export class TitleScreen extends Screen {
    */
   private layout(): void {
     if (!this.stage) return;
-    this.motes?.resize(this.stage.clientWidth || window.innerWidth, this.stage.clientHeight || window.innerHeight);
+    const w = this.stage.clientWidth || window.innerWidth;
+    const h = this.stage.clientHeight || window.innerHeight;
+    this.motes?.resize(w, h);
+    this.backdrop3d?.resize(w, h);
   }
 
   override update(dt: number): void {
     if (!this.demoChecked) [this.demoChecked, this.demo] = [true, enterDemoTitle(this.app)]; // R61: null outside demo mode
     this.demo?.update(this.advancing || this.briefing !== null);
+    this.backdrop3d?.update(dt, this.reduceMotion);
     if (this.reduceMotion) return;
     this.parallax?.update(dt);
     this.motes?.update(dt);
@@ -326,8 +428,14 @@ export class TitleScreen extends Screen {
     if (this.briefing && !this.briefing.finished) return;
     // The stick aims the parallax; it is the gamepad's half of "moves with
     // pointer / stick / time" and costs nothing when the stick is at rest.
-    if (!this.reduceMotion) this.parallax?.setStick(input.axis.x, input.axis.y);
+    if (!this.reduceMotion) {
+      this.parallax?.setStick(input.axis.x, input.axis.y);
+      if (Math.abs(input.axis.x) > 0.05 || Math.abs(input.axis.y) > 0.05) {
+        this.backdrop3d?.setPointer(input.axis.x, input.axis.y);
+      }
+    }
     if (input.actions.includes('title:briefing')) return void this.replayBriefing();
+    if (!this.advancing && input.actions.includes('title:pilgrimage')) return void this.startPilgrimage();
     // The hint row's entries (a click or a tap on one resolves to its own action, never to the plate's confirm).
     if (!this.advancing && input.actions.includes(CHANGELOG_ACTION)) return void this.info?.open('changelog');
     if (BTS_LIVE && !this.advancing && input.actions.includes(BTS_ACTION)) return void this.info?.open('bts');
@@ -336,7 +444,18 @@ export class TitleScreen extends Screen {
     // A pad's Y does what T does (release 61, decision 169: every demo action by pad; the hint row names it). Only from a pad: Shift, Tab and Q are `triangle` on a keyboard too.
     if (!this.advancing && input.lastDevice === 'gamepad' && input.justPressed('triangle')) return void this.cycleArt();
     if (this.advancing) return;
-    if (input.justPressed('confirm') || input.justPressed('start')) return void this.advance();
+    if (this.root.querySelector('.spira-title__btn')) {
+      if (input.consume('up')) {
+        audio.playSfx('cursor-move');
+        this.setMenuIndex(this.menuIndex - 1);
+      } else if (input.consume('down')) {
+        audio.playSfx('cursor-move');
+        this.setMenuIndex(this.menuIndex + 1);
+      }
+      if (input.justPressed('confirm') || input.justPressed('start')) return void this.activateSelectedMenu();
+    } else if (input.justPressed('confirm') || input.justPressed('start')) {
+      return void this.advance();
+    }
     if (input.actions.includes('confirm')) void this.advance();
   }
 

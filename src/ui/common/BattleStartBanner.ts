@@ -30,6 +30,7 @@ import './proStage/proCard.css'; // lane "pro-staging": the card as a full-bleed
 import type { GameId } from '../../battle/common/types.ts';
 import { escapeHtml } from './html.ts';
 import { faceImgHtml, faceLayersHtml } from './portrait.ts';
+import { spira3dPortraitUrl } from '../ffx/portraits.ts';
 import { chapterLabel } from './roman.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { manifestKnowsAssetNow } from '../../engine/ArtManifest.ts';
@@ -110,6 +111,10 @@ export function splitBossName(name: string): string[] {
  * in which case the tile's initial is what shows.
  */
 function memberFaceHtml(m: BattleStartBannerMember): string {
+  const studio3d = spira3dPortraitUrl(m.id);
+  if (studio3d) {
+    return `<img src="${studio3d}" alt="${escapeHtml(m.name)}" draggable="false" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2" onerror="this.remove()" />`;
+  }
   if (!m.artId || m.artId === m.id) return faceImgHtml(m.id, m.name);
   return faceLayersHtml([m.artId, m.id], m.artId, m.name);
 }

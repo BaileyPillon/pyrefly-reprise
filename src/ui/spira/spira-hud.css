@@ -1,0 +1,483 @@
+/*
+ * SPIRA CRYSTAL & PYREFLY GLASS — Battle HUD Theme (Path A)
+ *
+ * Authentic Final Fantasy X (Sapphire Crystal & Pyrefly Gold) and
+ * Final Fantasy X-2 (Gullwings Iridescent Violet & Pearl-Rose) glass chrome,
+ * fused with Clair Obscur: Expedition 33 stage-breathing motion.
+ *
+ * Replaces stark paper slabs and torn-tape borders with crisp translucent
+ * crystalline glass, luminous filigree hairlines, and unobstructed 3D framing.
+ * Pass `?hud=classic` (sets `data-hud="classic"` on body) to compare with legacy chrome.
+ */
+
+@keyframes spiraOdShimmer {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(240, 200, 105, 0.42), inset 0 0 8px rgba(240, 200, 105, 0.16);
+    border-color: rgba(246, 214, 126, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 15px rgba(126, 232, 255, 0.58), inset 0 0 12px rgba(246, 214, 126, 0.28);
+    border-color: rgba(145, 236, 255, 0.95);
+  }
+}
+
+@keyframes spiraCrystalPulse {
+  0%, 100% { box-shadow: 0 0 0 0.89px rgba(4, 12, 26, 0.9), 0 0 10px rgba(126, 232, 255, 0.65); }
+  50% { box-shadow: 0 0 0 0.89px rgba(4, 12, 26, 0.9), 0 0 16px rgba(245, 210, 118, 0.85); }
+}
+
+/* ===================================================== Shared Crystal Tokens */
+
+body:not([data-hud='classic']) .ffxhud.ig,
+body:not([data-hud='classic']) .ffx2hud.ig {
+  --spira-glass: linear-gradient(152deg, rgba(10, 28, 58, 0.80) 0%, rgba(5, 14, 32, 0.88) 100%);
+  --spira-glass-acting: linear-gradient(152deg, rgba(16, 44, 88, 0.90) 0%, rgba(7, 19, 44, 0.94) 100%);
+  --spira-glass-pill: rgba(7, 20, 44, 0.72);
+  --spira-border: rgba(132, 224, 255, 0.34);
+  --spira-border-strong: rgba(242, 208, 122, 0.82);
+  --spira-cyan: #7ee8ff;
+  --spira-gold: #f0c96c;
+  --spira-ivory: #f4f8ff;
+  --spira-muted: #9dc2e0;
+  --spira-shadow: 0 4px 16px rgba(2, 8, 22, 0.58), inset 0 1px 0 rgba(210, 244, 255, 0.20);
+  --ig-ink-panel: rgba(8, 21, 45, 0.82);
+  --ig-ink-acting: rgba(12, 34, 68, 0.92);
+  --ig-ink-chip: rgba(7, 20, 42, 0.78);
+  --ig-accent: #f0c96c;
+  --ig-spira-sky: #84e4ff;
+  --ig-paper: #f4f8ff;
+  --ig-skew: -8deg;
+  --ig-skew-inverse: 8deg;
+}
+
+body:not([data-hud='classic']) .ffx2hud.ig.ig--ffx2 {
+  --spira-glass: linear-gradient(152deg, rgba(38, 15, 56, 0.80) 0%, rgba(16, 8, 29, 0.89) 100%);
+  --spira-glass-acting: linear-gradient(152deg, rgba(58, 22, 82, 0.90) 0%, rgba(24, 10, 40, 0.94) 100%);
+  --spira-glass-pill: rgba(28, 11, 42, 0.72);
+  --spira-border: rgba(247, 182, 217, 0.36);
+  --spira-border-strong: rgba(255, 194, 230, 0.88);
+  --spira-cyan: #d5b4ff;
+  --spira-gold: #ffadd9;
+  --spira-shadow: 0 4px 16px rgba(10, 3, 20, 0.62), inset 0 1px 0 rgba(255, 220, 242, 0.22);
+  --ig-ink-panel: rgba(29, 12, 44, 0.82);
+  --ig-ink-acting: rgba(46, 18, 68, 0.92);
+  --ig-ink-chip: rgba(24, 10, 36, 0.78);
+  --ig-accent: #ffadd9;
+  --ig-skew: 8deg;
+  --ig-skew-inverse: -8deg;
+}
+
+/* =================================================== Action / Ability Banner */
+
+body:not([data-hud='classic']) .ig .ig-banner {
+  background: var(--spira-glass-acting);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  border: 0.7px solid var(--spira-border);
+  border-bottom: 1.5px solid var(--spira-gold);
+  box-shadow: var(--spira-shadow), 0 0 18px rgba(126, 232, 255, 0.16);
+}
+
+body:not([data-hud='classic']) .ig .ig-banner__name {
+  color: var(--spira-ivory);
+  text-shadow: 0 1px 6px rgba(126, 232, 255, 0.35);
+}
+
+body:not([data-hud='classic']) .ig .ig-banner__chip {
+  background: linear-gradient(135deg, rgba(126, 232, 255, 0.2), rgba(240, 201, 108, 0.22));
+  border: 0.6px solid var(--spira-border-strong);
+  color: var(--spira-gold);
+}
+
+/* ====================================================== Crystal Command Deck */
+
+body:not([data-hud='classic']) .ig .ig-cmd {
+  background: var(--spira-glass);
+  backdrop-filter: blur(12px) saturate(1.25);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  color: var(--spira-ivory);
+  border: 0.65px solid var(--spira-border);
+  border-left: 1.8px solid rgba(126, 232, 255, 0.52);
+  box-shadow: var(--spira-shadow);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+body:not([data-hud='classic']) .ig--ffx2 .ig-cmd {
+  border-left-width: 0.65px;
+  border-right: 1.8px solid rgba(255, 173, 217, 0.62);
+}
+
+body:not([data-hud='classic']) .ig .ig-cmd--selected {
+  background: linear-gradient(110deg, rgba(244, 210, 122, 0.94) 0%, rgba(168, 238, 255, 0.92) 100%);
+  color: #071224;
+  border-color: rgba(255, 250, 230, 0.95);
+  border-left-color: #ffffff;
+  box-shadow: 0 0 14px rgba(126, 232, 255, 0.52), 0 4px 12px rgba(3, 10, 24, 0.5);
+  transform: skewX(var(--ig-skew)) translateX(3.5px);
+}
+
+body:not([data-hud='classic']) .ig--ffx2 .ig-cmd--selected {
+  background: linear-gradient(110deg, rgba(255, 184, 224, 0.95) 0%, rgba(212, 178, 255, 0.94) 100%);
+  color: #160722;
+  border-right-color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 168, 218, 0.56), 0 4px 12px rgba(10, 3, 20, 0.55);
+  transform: skewX(var(--ig-skew)) translateX(-3.5px);
+}
+
+body:not([data-hud='classic']) .ig .ig-cmd--overdrive {
+  background: linear-gradient(135deg, rgba(28, 20, 44, 0.92), rgba(52, 34, 14, 0.88));
+  color: #ffe8a6;
+  border: 0.9px solid rgba(246, 214, 126, 0.85);
+  animation: spiraOdShimmer 2.4s ease-in-out infinite;
+}
+
+body:not([data-hud='classic']) .ig .ig-cmd--overdrive.ig-cmd--selected {
+  background: linear-gradient(110deg, #ffe799 0%, #9ef2ff 100%);
+  color: #071224;
+}
+
+/* =================================================== CTB Turn Order Crystal */
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb__row {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb__name {
+  background: var(--spira-glass-pill);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 0.55px solid var(--spira-border);
+  color: var(--spira-ivory);
+  border-radius: 1.5px;
+}
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb__tile {
+  border-color: rgba(162, 232, 255, 0.72);
+  background: rgba(6, 16, 36, 0.9);
+  border-radius: 2px;
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.65);
+}
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb__tile--enemy {
+  border-color: rgba(255, 108, 120, 0.85);
+  background: rgba(42, 10, 18, 0.92);
+}
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb__tile--now {
+  border-color: var(--spira-gold);
+  animation: spiraCrystalPulse 2.4s ease-in-out infinite;
+}
+
+/* ================================================= Party Status Crystal Triad */
+
+body:not([data-hud='classic']) .ig .ig-stat {
+  background: var(--spira-glass);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  border-top: 0.65px solid var(--spira-border);
+  border-bottom: 0.65px solid rgba(126, 232, 255, 0.16);
+  box-shadow: var(--spira-shadow);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, border-color 200ms ease;
+}
+
+body:not([data-hud='classic']) .ig .ig-stat--acting {
+  background: var(--spira-glass-acting);
+  border-top-color: var(--spira-border-strong);
+  box-shadow: var(--spira-shadow), 0 0 14px rgba(126, 232, 255, 0.24);
+}
+
+body:not([data-hud='classic']) .ig--ffx2 .ig-stat--acting {
+  box-shadow: var(--spira-shadow), 0 0 14px rgba(255, 168, 218, 0.28);
+}
+
+body:not([data-hud='classic']) .ig .ig-stat__face {
+  border: 0.7px solid var(--spira-border);
+  background: rgba(6, 16, 36, 0.92);
+}
+
+body:not([data-hud='classic']) .ig .ig-stat--acting .ig-stat__face {
+  border-color: var(--spira-gold);
+  box-shadow: 0 0 8px rgba(240, 201, 108, 0.45);
+}
+
+body:not([data-hud='classic']) .ig .ig-stat__od {
+  background: rgba(14, 30, 58, 0.85);
+  border: 0.45px solid rgba(126, 232, 255, 0.24);
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+body:not([data-hud='classic']) .ig .ig-stat__od i {
+  background: linear-gradient(90deg, #64d8ff 0%, #f5d173 100%);
+  box-shadow: 0 0 6px rgba(245, 209, 115, 0.55);
+}
+
+body:not([data-hud='classic']) .ig--ffx2 .ig-stat__od i {
+  background: linear-gradient(90deg, #b87dff 0%, #ff9dd5 100%);
+  box-shadow: 0 0 6px rgba(255, 157, 213, 0.6);
+}
+
+/* ========================================= Boss Gauges & Target Reticle Chrome */
+
+body:not([data-hud='classic']) .ffx2boss__head {
+  background: var(--spira-glass);
+  backdrop-filter: blur(12px) saturate(1.25);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  border: 0.65px solid var(--spira-border);
+  border-right: 2px solid var(--spira-gold);
+  box-shadow: var(--spira-shadow);
+}
+
+body:not([data-hud='classic']) .ig .ig-reticle__name {
+  background: var(--spira-glass-acting);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 0.6px solid var(--spira-border);
+  border-bottom: 0.6px solid var(--spira-border);
+  box-shadow: var(--spira-shadow);
+}
+
+body:not([data-hud='classic']) .ffx-cmd-info,
+body:not([data-hud='classic']) .ffx-sensor {
+  background: var(--spira-glass) !important;
+  backdrop-filter: blur(12px) saturate(1.25);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  border-color: var(--spira-border) !important;
+  box-shadow: var(--spira-shadow);
+}
+
+/* ============================== Whisper-Quiet Collapsible Helper Chips & Cards */
+
+body:not([data-hud='classic']) .sgd__toggle,
+body:not([data-hud='classic']) .sgd__keys,
+body:not([data-hud='classic']) .mad__toggle,
+body:not([data-hud='classic']) .eint__toggle {
+  background: var(--spira-glass-pill) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 0.6px solid var(--spira-border) !important;
+  color: rgba(235, 245, 255, 0.86) !important;
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.45);
+  transition: opacity 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+body:not([data-hud='classic']) .sgd__toggle:hover,
+body:not([data-hud='classic']) .mad__toggle:hover,
+body:not([data-hud='classic']) .eint__toggle:hover {
+  border-color: var(--spira-gold) !important;
+  color: #ffffff !important;
+}
+
+body:not([data-hud='classic']) .sgd__panel,
+body:not([data-hud='classic']) .mad__card,
+body:not([data-hud='classic']) .eint__card {
+  background: var(--spira-glass-acting) !important;
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  border: 0.7px solid var(--spira-border) !important;
+  box-shadow: 0 8px 28px rgba(2, 8, 22, 0.68), inset 0 1px 0 rgba(210, 244, 255, 0.18);
+}
+
+/* ========================================= Expedition 33 Stage-Breathing Motion */
+
+body:not([data-hud='classic']) .ffxhud .ig-ctb,
+body:not([data-hud='classic']) .ffxhud .ffx-cmd-area,
+body:not([data-hud='classic']) .ffxhud .sgd,
+body:not([data-hud='classic']) .ffxhud .mad,
+body:not([data-hud='classic']) .ffx2hud .ffx2hud__command,
+body:not([data-hud='classic']) .ffx2hud .sgd,
+body:not([data-hud='classic']) .ffx2hud .mad {
+  transition: opacity 230ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body:not([data-hud='classic']) .ffxhud.ffxhud--acting .ig-ctb {
+  opacity: 0.24;
+  transform: translateX(10px);
+}
+
+body:not([data-hud='classic']) .ffxhud.ffxhud--acting .ffx-cmd-area {
+  opacity: 0.12;
+  transform: translateX(-14px);
+}
+
+body:not([data-hud='classic']) .ffxhud.ffxhud--acting .sgd,
+body:not([data-hud='classic']) .ffxhud.ffxhud--acting .mad {
+  opacity: 0.14;
+}
+
+/* =================================================== Clean Pause Corner Button */
+
+body:not([data-hud='classic']) .battle-pause-chip {
+  background: rgba(7, 20, 44, 0.72) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(132, 224, 255, 0.34) !important;
+  color: rgba(240, 248, 255, 0.9) !important;
+  box-shadow: 0 2px 10px rgba(2, 8, 22, 0.45);
+}
+
+/* =============================== F1 Brushed-Slab -> Spira Crystal Glass Override */
+/* Removes torn masking-tape edge masks & opaque gouache paper slabs from `.hud-f1.f1-finish`
+   so FFX (Seymour/Evrae/Yunalesca/BFA) and FFX-2 (Bahamut) share the exact translucent
+   crystal-glass visual language of Wendigo Lake Macalania with razor-sharp contrast! */
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd::before,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat::before,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-slab::before,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat::after,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-stripe,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ffx2stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-hero__tile {
+  -webkit-mask: none !important;
+  mask: none !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-slab {
+  filter: drop-shadow(0 3px 10px rgba(2, 8, 24, 0.55)) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1 .ig-cmd,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd {
+  color: #f4f9ff !important;
+  border: none !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd::before {
+  inset: 0 !important;
+  border-radius: 1.5px;
+  background: linear-gradient(142deg, rgba(10, 28, 58, 0.86) 0%, rgba(5, 13, 30, 0.93) 100%) !important;
+  background-blend-mode: normal !important;
+  backdrop-filter: blur(12px) saturate(1.25);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  border: 0.65px solid rgba(132, 224, 255, 0.36);
+  border-left: 2px solid rgba(126, 232, 255, 0.72);
+  box-shadow: inset 0 0.75px 0 rgba(210, 244, 255, 0.22), 0 2px 10px rgba(2, 8, 22, 0.5) !important;
+}
+
+body:not([data-hud='classic']) .ffx2hud.hud-f1.f1-finish .ig-cmd::before {
+  background: linear-gradient(142deg, rgba(38, 15, 58, 0.86) 0%, rgba(16, 7, 30, 0.93) 100%) !important;
+  border: 0.65px solid rgba(247, 182, 217, 0.40);
+  border-left: 0.65px solid rgba(247, 182, 217, 0.40);
+  border-right: 2px solid rgba(255, 173, 217, 0.82);
+}
+
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--overdrive,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--overdrive .ffx2cmd__label,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--overdrive .ffx2cmd__arrow,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ffx2cmd__arrow {
+  color: #f6eaff !important;
+}
+
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ffx2cmd__mp {
+  color: #9be8ff !important;
+}
+
+body:not([data-hud='classic']) .hud-f1 .ig-cmd--selected,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd--selected,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--selected .ffx2cmd__label,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--selected .ffx2cmd__arrow {
+  color: #061224 !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd--selected::before {
+  background: linear-gradient(112deg, rgba(246, 214, 124, 0.96) 0%, rgba(164, 238, 255, 0.94) 100%) !important;
+  border: 0.8px solid rgba(255, 252, 236, 0.96) !important;
+  border-left: 2.2px solid #ffffff !important;
+  box-shadow: 0 0 14px rgba(126, 232, 255, 0.55), inset 0 0.75px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+body:not([data-hud='classic']) .ffx2hud.hud-f1.f1-finish .ig-cmd--selected::before {
+  background: linear-gradient(112deg, rgba(255, 184, 224, 0.96) 0%, rgba(214, 178, 255, 0.95) 100%) !important;
+  border: 0.8px solid rgba(255, 240, 250, 0.96) !important;
+  border-right: 2.2px solid #ffffff !important;
+  box-shadow: 0 0 14px rgba(255, 168, 218, 0.58), inset 0 0.75px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+body:not([data-hud='classic']) .ffxhud.hud-f1 .ig-cmd--disabled,
+body:not([data-hud='classic']) .ffxhud.hud-f1 .ig-cmd--disabled .ffx-cmd__label,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--disabled,
+body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--disabled .ffx2cmd__label {
+  color: rgba(182, 206, 232, 0.56) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat::before,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-ink::before {
+  inset: 0 !important;
+  border-radius: 1.5px;
+  background: var(--spira-glass) !important;
+  background-blend-mode: normal !important;
+  opacity: 1 !important;
+  border: 0.65px solid var(--spira-border);
+  box-shadow: inset 0 0.75px 0 rgba(210, 244, 255, 0.20) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat--acting::before {
+  background: var(--spira-glass-acting) !important;
+  border-color: var(--spira-border-strong);
+  box-shadow: 0 0 12px rgba(126, 232, 255, 0.25), inset 0 0.75px 0 rgba(255, 244, 210, 0.32) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat::after {
+  width: 2.2px;
+  background: linear-gradient(180deg, #9ef0ff, #5bbce6);
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat--acting::after {
+  background: linear-gradient(180deg, #ffe99e, var(--spira-gold));
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ffx2stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-hero__tile {
+  border-radius: 2px;
+  background: rgba(6, 16, 36, 0.94) !important;
+  border: 1px solid rgba(140, 224, 255, 0.65) !important;
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.65) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat--acting .ig-stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-stat--acting .ffx2stat__face,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--now,
+body:not([data-hud='classic']) .hud-f1.f1-finish .f1-hero__tile {
+  border-color: var(--spira-gold) !important;
+  box-shadow: 0 0 10px rgba(240, 201, 108, 0.55) !important;
+}
+
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--enemy {
+  border-color: rgba(255, 108, 120, 0.85) !important;
+  background: rgba(42, 10, 18, 0.94) !important;
+}
+
+/* =================================== In-Battle Dialogue Box Spira Crystal Glass */
+
+body:not([data-hud='classic']) .dbox__slab {
+  background: linear-gradient(148deg, rgba(10, 26, 56, 0.92) 0%, rgba(5, 13, 30, 0.96) 100%) !important;
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid rgba(132, 224, 255, 0.38);
+  box-shadow: 0 12px 32px rgba(2, 8, 22, 0.68), inset 0 1px 0 rgba(210, 244, 255, 0.22) !important;
+}
+
+body:not([data-hud='classic']) .dbox__edge {
+  background: linear-gradient(180deg, #f3cd6e 0%, #7ee8ff 100%) !important;
+}
+
+body:not([data-hud='classic']) .dbox__speaker {
+  color: #f5d887 !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+body:not([data-hud='classic']) .dbox__role {
+  background: rgba(126, 232, 255, 0.16) !important;
+  border: 1px solid rgba(126, 232, 255, 0.45);
+  color: #9ef0ff !important;
+}
+
+body:not([data-hud='classic']) .dbox__text {
+  color: #eff6ff !important;
+}

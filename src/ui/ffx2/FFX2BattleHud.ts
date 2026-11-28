@@ -15,6 +15,7 @@ import '../common/cmd-od-selected.css';
 import { QueuedChips } from './QueuedChips.ts';
 import './theme.css';
 import './ffx2-hud.css';
+import '../spira/spira-hud.css';
 import { installInkGoldStyles } from '../inkgold/index.ts';
 import type { ActingSignal, HudPort, LayoutProjector, TargetingPort } from '../../engine/HudPort.ts';
 import { ActionFade } from './actionFade.ts';

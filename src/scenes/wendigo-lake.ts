@@ -1,9 +1,11 @@
-import { Group, Vector3 } from 'three';
+import { DirectionalLight, Group, Vector3 } from 'three';
 import { Backdrop } from '../engine/Backdrop.ts';
 import type { BattleCamera, CameraRig } from '../engine/BattleCamera.ts';
 import { LightRig } from '../engine/Lighting.ts';
 import { eyeCandy } from '../engine/fx/EyeCandy.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
+import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
+import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
 import type { SceneBuild, SceneBuildOptions, SceneFactory } from './types.ts';
 import type { SceneEntry, SceneSlots, Spot } from './index.ts';
 import { buildDemoScene } from './demo.ts';
@@ -152,6 +154,12 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   mark('backdrop');
   const stage = buildLakeStage({ ...(opts.quality ? { quality: opts.quality } : {}) });
   group.add(stage.group);
+  // Path A Spira 3D polish: luminous aurora pyreflies, world-space 3D battle VFX, and front hero fill so Wendigo & Guardians read crisply
+  const heroFill = new DirectionalLight(0xcbe8ff, 1.35);
+  heroFill.position.set(5, 9, 15);
+  const pyreflies = new SpiraPyreflies({ theme: 'macalania', count: opts.quality === 'low' ? 90 : 190, radius: 15, height: 9, center: [0.5, 0, -2.5] });
+  const vfx = new Spira3dVfx('ffx');
+  group.add(heroFill, pyreflies.points, vfx.group);
   const [models, props] = await Promise.all([loadLakeModels({ base: import.meta.env.BASE_URL, heights: LAKE_NATIVE_HEIGHT, warn: (m) => console.warn(m) }), loadProps({ base: import.meta.env.BASE_URL, warn: (m) => console.warn(m) })]);
   mark('models-and-props');
   group.add(props.group);
@@ -164,20 +172,19 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     const p = actor.getWorldPosition(new Vector3());
     return [p.x, p.y, p.z];
   };
-  // The win and the ice break (RE 2) are played here, in the battle: the story's post scene is a separate screen over a painted plate and owns no 3D scene. The director holds the beat after the last foe's fall until
-  // the break is over (`breakDone` is resolved by `update` when the epilogue's clock runs out), and the victory poses follow under the white.
   const FOES = [WENDIGO_ID, LAKE_GUARDIAN_A_ID, LAKE_GUARDIAN_B_ID];
   const isDown = (id: string): boolean => {
     const actor = group.parent?.children.find((c): c is PaintedActor => c instanceof PaintedActor && c.name === id);
     if (!actor) return true; // never staged
     const stone = (actor as unknown as { u?: { desaturate?: { value: number } } }).u?.desaturate?.value ?? 0;
-    return actor.lifeState === 'down' || !actor.visible || actor.alpha < 0.05 || stone > 0.5; // fallen, faded away or turned to stone: the engine counts all three defeated
+    return actor.lifeState === 'down' || !actor.visible || actor.alpha < 0.05 || stone > 0.5;
   };
   let breakDone: (() => void) | null = null;
   const director = new CameraDirector(where, {
     finished: () => FOES.every(isDown),
     start: () => {
-      skin.celebrating = true; // the party takes its victory poses on the cracking ice
+      skin.celebrating = true;
+      vfx.setActiveAnchor(null);
       epilogue.start();
       return new Promise<void>((resolve) => {
         breakDone = resolve;
@@ -185,10 +192,26 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     },
   });
   const epilogue = new Epilogue((n) => {
-    if (!eyeCandy.reduceMotion) cam?.shake(n === 0 ? 0.16 : 0.3, n === 0 ? 700 : 950); // the two shakes (RE 2); REDUCE MOTION keeps the picture still
+    if (!eyeCandy.reduceMotion) cam?.shake(n === 0 ? 0.16 : 0.3, n === 0 ? 700 : 950);
   });
-  const windupFor = new Set<string>(['wendigo', LAKE_GUARDIAN_A_ID, LAKE_GUARDIAN_B_ID, ...LAKE_AEONS]); // the aeons' blows are whole performances too (their attack is 1.3 to 3.5 s)
-  const directed = tapDirector(director.shotDirector, skin.listener, windupFor);
+  const windupFor = new Set<string>(['wendigo', LAKE_GUARDIAN_A_ID, LAKE_GUARDIAN_B_ID, ...LAKE_AEONS]);
+  const vfxListener = {
+    open: (actorId: string, kind: string, lead: number, abilityId?: string) => {
+      skin.listener.open?.(actorId, kind, lead, abilityId);
+      const pos = where(actorId);
+      if (pos) {
+        vfx.setActiveAnchor(pos);
+        const vKind = classifyAbilityVfx(abilityId, kind);
+        const isEnemy = (FOES as readonly string[]).includes(actorId);
+        const targetPos = isEnemy ? where('tidus') ?? pos : where(WENDIGO_ID) ?? pos;
+        window.setTimeout(() => vfx.spawn(vKind, targetPos, kind === 'overdrive' ? 1.4 : 1.05), 220);
+      }
+    },
+    windup: (actorId: string, kind: string, lead: number, abilityId?: string) => skin.listener.windup?.(actorId, kind, lead, abilityId) ?? 0,
+    impact: (actorId: string, targetId: string | undefined, heavy: boolean) => skin.listener.impact?.(actorId, targetId, heavy),
+    close: (actorId: string) => skin.listener.close?.(actorId),
+  };
+  const directed = tapDirector(director.shotDirector, vfxListener, windupFor);
   let layersNow: readonly number[] = [];
   const none = { down: 0, tilt: 0 };
   skin.sinkOf = (id) => {
@@ -227,6 +250,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       clock += dt;
       lights.update(dt);
       stage.update(clock);
+      pyreflies.update(clock);
+      vfx.update(dt);
       director.update(dt);
       const frame = epilogue.update(dt);
       if (breakDone && epilogue.time >= EPILOGUE.length) {
@@ -242,6 +267,9 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
       skin.dispose(); // frees the models
+      vfx.dispose();
+      pyreflies.dispose();
+      heroFill.dispose();
       props.dispose();
       stage.dispose();
       lights.dispose();

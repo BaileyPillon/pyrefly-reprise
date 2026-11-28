@@ -18,7 +18,8 @@
 
 import type { GameId } from '../../../battle/common/types.ts';
 import type { FfxFamilyGame } from '../../../battle/common/game.ts';
-import { CHAPTERS, type Chapter } from '../../../data/encounters.ts';
+import { CHAPTERS, getChapter, type Chapter } from '../../../data/encounters.ts';
+import { WENDIGO_CHAPTER_ID } from '../../../data/ffx/wendigo-ids.ts';
 import { artNamespaceOfScene, backdropFileOf, inArtNamespace } from '../../../data/art/artNamespace.ts';
 import { experimentRecord } from '../../experiments/experimentRecords.ts';
 import { chapterNumeral, romanNumeral } from '../../../ui/common/roman.ts';
@@ -157,6 +158,28 @@ export interface ChapterRegistries {
   readonly locked?: ReadonlySet<string>;
   /** Experiments with a card after the numbered ones. Defaults to none: the Leblanc preview is hidden, reached by its word (`./leblancDoor.ts`), never by a card; a test hands it in. */
   readonly experiments?: readonly Chapter[];
+}
+
+/** The 6 curated Flagship True-3D Encounters featured on the default Spira 3D Atlas (Path A). */
+export const FLAGSHIP_3D_IDS: readonly string[] = [
+  WENDIGO_CHAPTER_ID,
+  'evrae-airship',
+  'seymour-flux',
+  'yunalesca',
+  'braskas-final-aeon',
+  'ffx2-bahamut',
+];
+
+export const FLAGSHIP_3D_SET: ReadonlySet<string> = new Set(FLAGSHIP_3D_IDS);
+
+/** Build the curated Flagship 3D Showcase tile list (5 FFX 3D battles + FFX-2 3D Bahamut). */
+export function buildFlagship3dTiles(save: ClearedLookup): ChapterTile[] {
+  const tiles: ChapterTile[] = [];
+  for (const id of FLAGSHIP_3D_IDS) {
+    const ch = getChapter(id as Chapter['id']);
+    if (ch) tiles.push(tileForChapter(ch, save));
+  }
+  return tiles;
 }
 
 /**

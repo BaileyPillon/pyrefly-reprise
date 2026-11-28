@@ -64,10 +64,19 @@ export interface PartyFaceMember {
  * letter tile — the exact ladder `ui/ffx2/PartyRows.ts`'s `faceStackHtml`
  * climbs for the in-battle rows.
  */
+const STUDIO_PARTY_IDS: ReadonlySet<string> = new Set(['tidus', 'yuna', 'auron', 'wakka', 'lulu', 'rikku', 'kimahri', 'paine']);
+
 export function partyFaceHtml(m: PartyFaceMember, opts: FaceOptions = {}): string {
-  if (!m.dressphere) return faceImgHtml(m.id, m.name, opts);
-  const { art, portraits } = faceLadder(m.id, m.dressphere, m.artNamespace);
-  return faceLayersHtml(m.bodyOnly ? [] : portraits, art, m.name, opts);
+  const baseLayers = !m.dressphere
+    ? faceImgHtml(m.id, m.name, opts)
+    : (() => {
+        const { art, portraits } = faceLadder(m.id, m.dressphere, m.artNamespace);
+        return faceLayersHtml(m.bodyOnly ? [] : portraits, art, m.name, opts);
+      })();
+  if (!STUDIO_PARTY_IDS.has(m.id)) return baseLayers;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const studio = `<img src="${base}models-exp/portraits/${m.id}.webp" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:5" onerror="this.remove()" />`;
+  return `${baseLayers}${studio}`;
 }
 
 /**

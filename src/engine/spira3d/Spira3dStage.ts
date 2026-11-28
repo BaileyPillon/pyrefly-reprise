@@ -1,0 +1,817 @@
+/**
+ * Unified 3D Spira Battle Arena & Actor Skinner (`src/engine/spira3d/Spira3dStage.ts`).
+ *
+ * Powers the 4 newly upgraded FFX Flagship 3D battles (Seymour Flux on Mt. Gagazet,
+ * Evrae aboard the Fahrenheit, Lady Yunalesca in Zanarkand Dome, and Braska's Final
+ * Aeon at Dream's End) using:
+ *  - Real FFX HD battle arenas (`models-exp/spira/stage-*.glb` & `evrae/stage.glb`)
+ *  - Real FFX HD animated bosses & summons (`models-exp/spira/*.glb`, `evrae/evrae-anims.glb`)
+ *  - Accurate posed-skin bounding boxes (`computePosedBox` via `SkinnedMesh.applyBoneTransform`)
+ *    so every boss stands at exact target height with feet flush on `y = 0`
+ *  - All 7 PBR 3D FFX party heroes + 4 3D Aeons (`models-exp/lake/*.glb`) + 3D Bahamut & Anima
+ *  - Custom procedural Spira atmospheric sky domes, calibrated 3-point hero lighting,
+ *    ambient Spira Pyreflies, world-space 3D VFX, and Expedition 33 dynamic cameras.
+ */
+
+import {
+  AdditiveBlending,
+  AnimationAction,
+  AnimationClip,
+  AnimationMixer,
+  BackSide,
+  Box3,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  LoopOnce,
+  LoopRepeat,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PointLight,
+  Raycaster,
+  ShaderMaterial,
+  SkinnedMesh,
+  SphereGeometry,
+  Vector3,
+} from 'three';
+import { Backdrop } from '../Backdrop.ts';
+import type { BattleCamera, CameraRig } from '../BattleCamera.ts';
+import { LightRig } from '../Lighting.ts';
+import { PaintedActor } from '../PaintedActor.ts';
+import type { ScenePalette } from '../Renderer.ts';
+import { disposeSkeletonsUnder } from '../skeletons.ts';
+import { LAKE_NATIVE_HEIGHT, type LakeId } from '../../data/ffx/lake-models.ts';
+import { fetchGlb, loadLakeModels, type LakeModels } from '../lake3d/load.ts';
+import { hidePaintedFigure, internalsOf, LakeSkin } from '../lake3d/skin.ts';
+import { tapDirector, type BeatListener } from '../lake3d/beats.ts';
+import { patchRim } from '../yrp3d/rim.ts';
+import { shapeStage } from '../ffx3d/models.ts';
+import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
+import type { Spot } from '../../scenes/index.ts';
+import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
+import { Spira3dVfx } from './Spira3dVfx.ts';
+import { SpiraCameraDirector, type SpiraCamKey, type V3 } from './SpiraCameraDirector.ts';
+
+export interface SpiraBossSpec {
+  readonly id: string;
+  readonly file: string | null;
+  readonly height: number;
+  readonly yaw?: number;
+  readonly liftY?: number;
+  readonly emissiveLift?: number;
+  readonly spiritCoreColor?: number;
+}
+
+export interface SpiraArenaSpec {
+  readonly key: string;
+  readonly theme: PyreflyTheme;
+  readonly stageFile: string;
+  readonly stageScale: number;
+  readonly stageOffset: readonly [number, number, number];
+  readonly stageYaw?: number;
+  readonly stageEmissiveLift?: number;
+  /** Optional post-grade overrides (e.g., daylight bloom threshold for sunlit Evrae aboard the Fahrenheit). */
+  readonly paletteOverrides?: Partial<ScenePalette>;
+  /** When true, keeps & mirrors the Fahrenheit open deck hull meshes (`polySurfaceShape5*`, `FBXASC048_Shape0*`). */
+  readonly isFahrenheitDeck?: boolean;
+  /** When true, raycasts down onto visible stage geometry at the battle center to align the walkable platform flush with `y = 0`. */
+  readonly autoGroundFloor?: boolean;
+  readonly skyTop: number;
+  readonly skyMid: number;
+  readonly skyHorizon: number;
+  readonly skyGlow: number;
+  readonly fogColor: number;
+  readonly fogNear: number;
+  readonly fogFar: number;
+  readonly keyLight: { color: number; intensity: number; pos: V3 };
+  readonly rimLight: { color: number; intensity: number; pos: V3 };
+  readonly fillLight: { color: number; intensity: number; pos: V3 };
+  readonly hemi: { sky: number; ground: number; intensity: number };
+  readonly partySlots: readonly Spot[];
+  readonly enemySlots: readonly Spot[];
+  readonly enemySpots?: Readonly<Record<string, Spot>>;
+  readonly figureHeights?: Readonly<Record<string, number>>;
+  readonly bosses: readonly SpiraBossSpec[];
+  readonly extraAeons?: readonly { id: string; file: string; height: number }[];
+  readonly rigs: Readonly<Record<string, CameraRig>>;
+  readonly openingFlight: readonly [SpiraCamKey, SpiraCamKey, SpiraCamKey];
+  readonly idleKey: SpiraCamKey;
+  readonly eagerParty?: readonly LakeId[];
+}
+
+const SKY_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SKY_FRAG = /* glsl */ `
+  uniform vec3 uTop;
+  uniform vec3 uMid;
+  uniform vec3 uHorizon;
+  uniform vec3 uGlow;
+  uniform float uTime;
+  varying vec3 vDir;
+
+  void main() {
+    vec3 d = normalize(vDir);
+    float y = clamp(d.y, -0.25, 1.0);
+    vec3 col = mix(uHorizon, uMid, smoothstep(-0.04, 0.34, y));
+    col = mix(col, uTop, smoothstep(0.28, 0.92, y));
+
+    vec3 glowDir = normalize(vec3(0.32, 0.16, -0.92));
+    float g = pow(max(0.0, dot(d, glowDir)), 5.0);
+    float band = (1.0 - smoothstep(0.0, 0.42, abs(y))) * (0.65 + 0.35 * sin(d.x * 3.0 + uTime * 0.2));
+    col += uGlow * (g * 0.48 + band * 0.12);
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+export const SPIRA_3D_PALETTE: ScenePalette = {
+  name: 'spira-3d-pbr',
+  lift: [0, 0, 0],
+  gamma: [2.15, 2.15, 2.15],
+  gain: [1.05, 1.05, 1.05],
+  saturation: 1.12,
+  vignette: 0.16,
+  vignetteRadius: 0.88,
+  shadowTintAmount: 0,
+  grain: 0.007,
+  exposure: 1.08,
+  bloomThreshold: 0.88,
+  bloomStrength: 0.36,
+  bloomRadius: 0.65,
+  tiltMaxBlur: 0,
+  figureBloomMask: 0,
+};
+
+function flatBg(hex: string): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 9;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = hex;
+    ctx.fillRect(0, 0, 16, 9);
+  }
+  return c;
+}
+
+/**
+ * Compute the ACTUAL posed world bounding box of a skinned or static GLB scene.
+ *
+ * `Box3.setFromObject()` reads the unskinned bind-pose buffer (where FFX bosses like
+ * Seymour Flux & Braska's Final Aeon store meshes horizontally along X or in local bone
+ * coordinates!). Evaluating `SkinnedMesh.applyBoneTransform()` on sampled vertices
+ * after advancing the `idle` clip gives the exact live silhouette height & foot level.
+ */
+export function computePosedBox(root: Object3D): Box3 {
+  root.updateMatrixWorld(true);
+  const box = new Box3();
+  const v = new Vector3();
+
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos || pos.count === 0) return;
+
+    const skinned = (mesh as SkinnedMesh).isSkinnedMesh ? (mesh as SkinnedMesh) : null;
+    if (skinned?.skeleton) {
+      skinned.skeleton.update();
+    }
+
+    const stride = pos.count > 1200 ? Math.max(1, Math.floor(pos.count / 900)) : 1;
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i);
+      if (skinned?.skeleton) {
+        skinned.applyBoneTransform(i, v);
+      }
+      v.applyMatrix4(mesh.matrixWorld);
+      if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
+        box.expandByPoint(v);
+      }
+    }
+  });
+  return box;
+}
+
+function isEffectivelyVisible(o: Object3D | null): boolean {
+  let cur = o;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+/** Raycast down onto VISIBLE geometry of `stageRoot` around the battle area and shift Y so the walkable floor lands cleanly at `y = 0`. */
+function alignStageFloorToZero(stageRoot: Object3D): void {
+  stageRoot.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  const down = new Vector3(0, -1, 0);
+  const samples: readonly [number, number][] = [
+    [0, 0],
+    [-2.2, 1.0],
+    [-1.6, 0.2],
+    [2.2, -2.0],
+    [0, -1.5],
+  ];
+  const hitsY: number[] = [];
+  for (const [x, z] of samples) {
+    ray.set(new Vector3(x, 60, z), down);
+    const hits = ray.intersectObject(stageRoot, true);
+    for (const h of hits) {
+      if (!isEffectivelyVisible(h.object)) continue;
+      if (h.point.y < 18 && h.point.y > -20) {
+        hitsY.push(h.point.y);
+        break;
+      }
+    }
+  }
+  if (hitsY.length > 0) {
+    hitsY.sort((a, b) => a - b);
+    const floorY = hitsY[Math.floor(hitsY.length / 2)]!;
+    stageRoot.position.y -= floorY + 0.04;
+    stageRoot.updateMatrixWorld(true);
+  }
+}
+
+/** Skeletal animated 3D boss / summon wrapper that binds to a `PaintedActor.inner`. */
+class SpiraAnimatedModel {
+  readonly root = new Group();
+  private readonly yawGroup = new Group();
+  private readonly fitGroup = new Group();
+  private readonly mixer: AnimationMixer | null;
+  private readonly clips = new Map<string, AnimationClip>();
+  private readonly actions = new Map<string, AnimationAction>();
+  private readonly materials: Array<{ mat: MeshStandardMaterial; baseColor: Color; baseEmissive: Color; baseEmissiveI: number }> = [];
+  private current: AnimationAction | null = null;
+  private busy = false;
+  private down = false;
+  private lastPose = 'idle';
+  private disposed = false;
+
+  constructor(
+    readonly id: string,
+    scene: Object3D,
+    clips: readonly AnimationClip[],
+    targetHeight: number,
+    yaw: number,
+    liftY = 0,
+    emissiveLift = 0.22,
+  ) {
+    this.root.name = `spira-model:${id}`;
+
+    // Prepare materials first
+    scene.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.frustumCulled = false;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const cloned = mats.map((m) => {
+        const cm = m.clone();
+        const std = cm as MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.62));
+          std.metalness = Math.min(0.24, std.metalness || 0.08);
+          std.side = DoubleSide;
+          if (std.map) {
+            std.map.anisotropy = 8;
+            // Self-lift calibrated per boss so intricate FFX HD textures read crisply under dramatic arena lighting
+            std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
+            std.emissiveMap = std.map;
+            std.emissiveIntensity = 1.0;
+          }
+          patchRim(std);
+          this.materials.push({
+            mat: std,
+            baseColor: std.color.clone(),
+            baseEmissive: std.emissive.clone(),
+            baseEmissiveI: std.emissiveIntensity,
+          });
+        }
+        return cm;
+      });
+      mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
+    });
+
+    // Start the idle clip BEFORE measuring the skinned bounding box!
+    if (clips.length > 0) {
+      this.mixer = new AnimationMixer(scene);
+      for (const c of clips) this.clips.set(c.name, c);
+      this.mixer.addEventListener('finished', () => {
+        if (!this.down) {
+          this.busy = false;
+          this.playClip(this.pickIdle(), true, 0.22);
+        }
+      });
+      this.playClip(this.pickIdle(), true, 0);
+      this.mixer.update(0.08);
+    } else {
+      this.mixer = null;
+    }
+
+    // Now measure exact live posed silhouette so scale & foot grounding are 100% accurate!
+    const box = computePosedBox(scene);
+    if (!box.isEmpty()) {
+      const size = box.getSize(new Vector3());
+      const center = box.getCenter(new Vector3());
+      // Use height, clamped gently against huge horizontal weapons/wings so nobody scales to 20m wide
+      const effectiveSpan = Math.max(size.y, size.x * 0.45, size.z * 0.45, 0.1);
+      const scale = targetHeight / effectiveSpan;
+      scene.position.set(-center.x, -box.min.y, -center.z);
+      this.fitGroup.scale.setScalar(scale);
+    }
+
+    this.fitGroup.add(scene);
+    this.fitGroup.position.y = liftY;
+    this.yawGroup.rotation.y = yaw;
+    this.yawGroup.add(this.fitGroup);
+    this.root.add(this.yawGroup);
+  }
+
+  private pickIdle(): string | null {
+    if (this.clips.has('idle')) return 'idle';
+    for (const k of this.clips.keys()) {
+      if (k.toLowerCase().includes('idle1') || k.toLowerCase().includes('idle')) return k;
+    }
+    return this.clips.keys().next().value ?? null;
+  }
+
+  private pickClip(candidates: readonly string[]): string | null {
+    for (const c of candidates) {
+      if (this.clips.has(c)) return c;
+    }
+    for (const c of candidates) {
+      const low = c.toLowerCase();
+      for (const k of this.clips.keys()) {
+        if (k.toLowerCase().includes(low)) return k;
+      }
+    }
+    return null;
+  }
+
+  private playClip(name: string | null, loop: boolean, fade = 0.16): boolean {
+    if (!this.mixer || !name) return false;
+    const clip = this.clips.get(name);
+    if (!clip) return false;
+    let action = this.actions.get(name);
+    if (!action) {
+      action = this.mixer.clipAction(clip);
+      this.actions.set(name, action);
+    }
+    if (this.current === action && loop) return true;
+    action.reset();
+    action.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.setEffectiveWeight(1);
+    action.setEffectiveTimeScale(1);
+    if (this.current && this.current !== action && fade > 0) {
+      this.current.fadeOut(fade);
+      action.fadeIn(fade);
+    } else if (this.current && this.current !== action) {
+      this.current.stop();
+    }
+    action.play();
+    this.current = action;
+    return true;
+  }
+
+  noteAction(kind: string): void {
+    if (this.down) return;
+    const isCast = kind === 'cast' || kind === 'overdrive';
+    const picked = isCast
+      ? this.pickClip(['cast', 'cast2', 'magic2_02', 'magic1_02', 'sp1', 'sp2', 'attack'])
+      : this.pickClip(['attack', 'attack1_00', 'sp1', 'cast', 'cast2']);
+    if (picked) {
+      this.busy = this.playClip(picked, false, 0.14);
+    }
+  }
+
+  notePose(pose: string, down: boolean): void {
+    if (down !== this.down) {
+      this.down = down;
+      this.busy = false;
+      if (down) {
+        const ko = this.pickClip(['ko', 'dead_00', 'dead']);
+        if (ko) this.playClip(ko, false, 0.16);
+      } else {
+        this.playClip(this.pickIdle(), true, 0.25);
+      }
+    }
+    if (!this.down && !this.busy && pose === 'hurt' && this.lastPose !== 'hurt') {
+      const hurt = this.pickClip(['hurt', 'dmg1', 'dmg']);
+      if (hurt) this.busy = this.playClip(hurt, false, 0.08);
+    }
+    this.lastPose = pose;
+  }
+
+  applyChannels(tint: Color, brightness: number, flashColor: Color, flashAmt: number, opacity: number): void {
+    const fading = opacity < 0.99;
+    for (const s of this.materials) {
+      s.mat.color.copy(s.baseColor).multiply(tint).multiplyScalar(brightness);
+      s.mat.emissive.copy(flashAmt > 0.02 ? flashColor : s.baseEmissive);
+      s.mat.emissiveIntensity = flashAmt > 0.02 ? Math.min(0.95, flashAmt * 0.85) : s.baseEmissiveI;
+      s.mat.opacity = opacity;
+      if (s.mat.transparent !== fading) {
+        s.mat.transparent = fading;
+        s.mat.needsUpdate = true;
+      }
+    }
+  }
+
+  update(dt: number, frozen = false): void {
+    if (this.mixer && !frozen) this.mixer.update(dt);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mixer?.stopAllAction();
+    disposeSkeletonsUnder(this.root);
+    for (const s of this.materials) s.mat.dispose();
+    this.root.removeFromParent();
+  }
+}
+
+function makeSpiritCore(colorHex: number, height: number): { root: Group; update(t: number): void; dispose(): void } {
+  const root = new Group();
+  const geo = new SphereGeometry(0.24, 16, 16);
+  const mat = new MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.72,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const orb = new Mesh(geo, mat);
+  orb.position.y = Math.max(1.2, height * 0.62);
+  const light = new PointLight(colorHex, 2.2, 6);
+  light.position.copy(orb.position);
+  root.add(orb, light);
+  return {
+    root,
+    update(t: number): void {
+      const s = 0.85 + Math.sin(t * 3.8) * 0.18;
+      orb.scale.setScalar(s);
+      orb.position.y = Math.max(1.2, height * 0.62) + Math.sin(t * 2.2) * 0.12;
+      light.position.copy(orb.position);
+    },
+    dispose(): void {
+      geo.dispose();
+      mat.dispose();
+      root.removeFromParent();
+    },
+  };
+}
+
+export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuildOptions = {}): Promise<SceneBuild> {
+  const base = import.meta.env.BASE_URL;
+  const group = new Group();
+  group.name = `spira3d:${spec.key}`;
+
+  const bgHex = `#${spec.fogColor.toString(16).padStart(6, '0')}`;
+  const backdrop = await Backdrop.create({
+    placeholder: () => flatBg(bgHex),
+    ground: false,
+    layers: [],
+    fogPlanes: false,
+    fog: { near: spec.fogNear, far: spec.fogFar, colorMix: 0 },
+    background: bgHex,
+  });
+  backdrop.fog?.color.setHex(spec.fogColor);
+  backdrop.group.visible = false;
+  group.add(backdrop.group);
+
+  const lights = new LightRig({ palette: backdrop.palette, shadows: false });
+  for (const l of [lights.key, lights.fill, lights.rim, lights.ambient, lights.practical]) l.visible = false;
+  group.add(lights.group);
+
+  // 1. Procedural Spira Atmospheric Sky Dome
+  const skyGeo = new SphereGeometry(220, 32, 20);
+  const skyMat = new ShaderMaterial({
+    vertexShader: SKY_VERT,
+    fragmentShader: SKY_FRAG,
+    side: BackSide,
+    depthWrite: false,
+    uniforms: {
+      uTop: { value: new Color(spec.skyTop) },
+      uMid: { value: new Color(spec.skyMid) },
+      uHorizon: { value: new Color(spec.skyHorizon) },
+      uGlow: { value: new Color(spec.skyGlow) },
+      uTime: { value: 0 },
+    },
+  });
+  const skyMesh = new Mesh(skyGeo, skyMat);
+  skyMesh.name = 'spira3d-sky';
+  skyMesh.frustumCulled = false;
+  group.add(skyMesh);
+
+  // 2. Calibrated 3-Point Hero PBR Lighting + Warm Rim + Character Fill
+  const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity);
+  key.position.set(...spec.keyLight.pos);
+  const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity);
+  rim.position.set(...spec.rimLight.pos);
+  const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity);
+  fill.position.set(...spec.fillLight.pos);
+  const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity);
+  group.add(key, rim, fill, hemi);
+
+  // 3. Ambient Spira Pyreflies + World-Space 3D VFX
+  const pyreflies = new SpiraPyreflies({
+    theme: spec.theme,
+    count: opts.quality === 'low' ? 95 : 200,
+    radius: 16,
+    height: 10,
+    minY: 0.08,
+    center: [0.5, 0, -2.5],
+  });
+  group.add(pyreflies.points);
+
+  const vfx = new Spira3dVfx('ffx');
+  group.add(vfx.group);
+
+  // 4. Load Real FFX HD Arena Stage + 7 PBR 3D Heroes + 4 Aeons + Bosses + Extra Aeons
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+
+  const loadGlb = async (rel: string): Promise<{ scene: Object3D; animations: AnimationClip[] } | null> => {
+    const bytes = await fetchGlb(`${base}${rel}`);
+    if (!bytes) return null;
+    try {
+      const gltf = await loader.parseAsync(bytes, '');
+      return { scene: gltf.scene, animations: gltf.animations };
+    } catch (e) {
+      console.warn(`[spira3d] failed to parse ${rel}:`, e);
+      return null;
+    }
+  };
+
+  const eagerParty: readonly LakeId[] = spec.eagerParty ?? ['tidus', 'yuna', 'auron'];
+  const [stageParsed, partyModels, bossParsedList, extraAeonList] = await Promise.all([
+    loadGlb(spec.stageFile),
+    loadLakeModels({
+      base,
+      heights: LAKE_NATIVE_HEIGHT,
+      eager: eagerParty,
+      skip: ['wendigo', 'lake-guardian-a', 'lake-guardian-b'],
+      warn: (m) => console.warn(m),
+    }),
+    Promise.all(spec.bosses.map(async (b) => ({ spec: b, parsed: b.file ? await loadGlb(b.file) : null }))),
+    Promise.all((spec.extraAeons ?? []).map(async (a) => ({ spec: a, parsed: await loadGlb(a.file) }))),
+  ]);
+
+  let stageRoot: Object3D | null = null;
+  if (stageParsed) {
+    stageRoot = stageParsed.scene;
+    stageRoot.name = `spira-arena:${spec.key}`;
+    if (spec.isFahrenheitDeck) {
+      // Keep the full Fahrenheit foredeck hull (including primitive 0 `polySurfaceShape5` & `FBXASC048_Shape0*`),
+      // flipped upright in Y, and hide superstructure + FFX's old flat sky bowl so our sunlit Spira sky dome shines cleanly.
+      shapeStage(stageRoot, {
+        flipped: [/^polySurfaceShape5(_\d+)?$/, /^FBXASC048_Shape0(_\d+)?$/],
+        sky: [],
+      });
+    }
+    const ffxSky = stageRoot.getObjectByName('sky');
+    if (ffxSky) ffxSky.visible = false;
+
+    const lift = spec.stageEmissiveLift ?? 0.22;
+    stageRoot.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.frustumCulled = false;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          std.roughness = 0.85;
+          std.metalness = 0.05;
+          std.side = DoubleSide;
+          if (std.map) {
+            std.map.anisotropy = 8;
+            std.emissive.setRGB(lift, lift, lift);
+            std.emissiveMap = std.map;
+            std.emissiveIntensity = 1.0;
+          }
+        }
+      }
+    });
+
+    stageRoot.scale.setScalar(spec.stageScale);
+    if (spec.stageYaw) stageRoot.rotation.y = spec.stageYaw;
+    stageRoot.position.set(...spec.stageOffset);
+    if (spec.autoGroundFloor) {
+      alignStageFloorToZero(stageRoot);
+    }
+    group.add(stageRoot);
+  }
+
+  // 5. Party & 4 Lake Aeons skin
+  const partySkin: LakeSkin = new LakeSkin({ host: group, models: partyModels as LakeModels });
+
+  // 6. Boss & Extra Aeon (Bahamut / Anima) models
+  const customModels = new Map<string, SpiraAnimatedModel>();
+  const spiritCores = new Map<string, ReturnType<typeof makeSpiritCore>>();
+  const hiddenOnlyIds = new Set<string>();
+
+  for (const item of bossParsedList) {
+    if (item.parsed) {
+      const yaw = item.spec.yaw ?? -Math.PI / 2 + 0.65;
+      customModels.set(
+        item.spec.id,
+        new SpiraAnimatedModel(
+          item.spec.id,
+          item.parsed.scene,
+          item.parsed.animations,
+          item.spec.height,
+          yaw,
+          item.spec.liftY ?? 0,
+          item.spec.emissiveLift ?? 0.24,
+        ),
+      );
+    } else if (item.spec.file === null) {
+      hiddenOnlyIds.add(item.spec.id);
+      if (item.spec.spiritCoreColor !== undefined) {
+        spiritCores.set(item.spec.id, makeSpiritCore(item.spec.spiritCoreColor, item.spec.height));
+      }
+    }
+  }
+  for (const item of extraAeonList) {
+    if (item.parsed) {
+      customModels.set(
+        item.spec.id,
+        new SpiraAnimatedModel(item.spec.id, item.parsed.scene, item.parsed.animations, item.spec.height, Math.PI / 2 - 0.45, 0),
+      );
+    }
+  }
+
+  const boundCustom = new Map<string, { actor: PaintedActor; model: SpiraAnimatedModel; parts: NonNullable<ReturnType<typeof internalsOf>> }>();
+  const boundCores = new Map<string, { actor: PaintedActor; core: ReturnType<typeof makeSpiritCore> }>();
+
+  const where = (id: string): V3 | null => {
+    const actor = group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
+    if (!actor) return null;
+    const p = actor.getWorldPosition(new Vector3());
+    return [p.x, p.y, p.z];
+  };
+
+  // 7. Expedition 33 Dynamic 3D Camera Director + Beat Tap
+  const camDirector = new SpiraCameraDirector({
+    opening: spec.openingFlight,
+    idle: spec.idleKey,
+    partySign: -1,
+    vfx,
+    where,
+    onVictoryStart: () => {
+      partySkin.celebrating = true;
+    },
+  });
+
+  const combinedListener: BeatListener = {
+    open: (actorId, kind, lead, abilityId) => {
+      partySkin.listener.open?.(actorId, kind, lead, abilityId);
+      customModels.get(actorId)?.noteAction(kind);
+    },
+    windup: (actorId, kind, lead, abilityId) => partySkin.listener.windup?.(actorId, kind, lead, abilityId) ?? 0,
+    impact: (actorId, targetId, heavy) => {
+      partySkin.listener.impact?.(actorId, targetId, heavy);
+    },
+    close: (actorId) => {
+      partySkin.listener.close?.(actorId);
+    },
+  };
+
+  const windupIds = new Set<string>([...spec.bosses.map((b) => b.id), 'valefor', 'ifrit', 'ixion', 'shiva', 'bahamut', 'anima']);
+  const shotDirector = tapDirector(camDirector.shotDirector, combinedListener, windupIds);
+
+  const colorTmp = new Color();
+  let clock = 0;
+
+  const updateCustomActors = (dt: number): void => {
+    const scene = group.parent;
+    if (!scene) return;
+    for (const child of scene.children) {
+      if (!(child instanceof PaintedActor)) continue;
+      const id = child.name;
+
+      if (hiddenOnlyIds.has(id)) {
+        hidePaintedFigure(child);
+        const core = spiritCores.get(id);
+        if (core) {
+          const existing = boundCores.get(id);
+          if (!existing || existing.actor !== child) {
+            const parts = internalsOf(child);
+            if (parts) {
+              parts.inner.add(core.root);
+              boundCores.set(id, { actor: child, core });
+            }
+          }
+          core.root.visible = child.visible && child.lifeState !== 'down' && child.alpha > 0.05;
+          core.update(clock);
+        }
+        continue;
+      }
+
+      const model = customModels.get(id);
+      if (!model) continue;
+      const existing = boundCustom.get(id);
+      if (!existing || existing.actor !== child) {
+        const parts = internalsOf(child);
+        if (!parts) continue;
+        child.setInterimYaw(0);
+        hidePaintedFigure(child);
+        model.root.removeFromParent();
+        parts.inner.add(model.root);
+        boundCustom.set(id, { actor: child, model, parts });
+      }
+      const b = boundCustom.get(id);
+      if (!b) continue;
+      const dissolve = Number.isFinite(child.dissolveLevel) ? Math.min(1, Math.max(0, child.dissolveLevel)) : 0;
+      const alpha = child.visible ? child.alpha * (1 - dissolve) : 0;
+      b.model.root.visible = alpha > 0.002;
+      const u = b.parts.u;
+      colorTmp.copy(u.tint.value);
+      b.model.applyChannels(colorTmp, u.brightness.value, u.flashColor.value, u.flashAmount.value, alpha);
+      const down = child.lifeState === 'down';
+      const pose = child.lifeState === 'hurt' ? 'hurt' : child.pose;
+      b.model.notePose(pose, down);
+      const still = (child as unknown as { still?: () => boolean }).still?.() === true;
+      b.model.update(dt, still);
+    }
+  };
+
+  const benchSlots: Spot[] = [
+    [-11.8, 0, 2.2],
+    [-12.8, 0, 0.8],
+    [-13.8, 0, -0.6],
+    [-14.8, 0, -2.0],
+  ];
+
+  const rigs = Object.fromEntries(
+    Object.entries(spec.rigs).map(([k, r]) => [k, { position: [...(r.position as number[])] as [number, number, number], lookAt: [...(r.lookAt as number[])] as [number, number, number], ...(r.fov !== undefined ? { fov: r.fov } : {}), ...(r.sway !== undefined ? { sway: r.sway } : {}) }]),
+  ) as SceneBuild['rigs'];
+
+  return {
+    group,
+    backdrop,
+    lights,
+    particles: [],
+    rigs,
+    partySlots: [...spec.partySlots, ...benchSlots].map((s) => new Vector3(s[0], s[1], s[2])),
+    enemySlots: spec.enemySlots.map((s) => new Vector3(s[0], s[1], s[2])),
+    partyHeight: 1.75,
+    enemyHeight: spec.bosses[0]?.height ?? 4.2,
+    holdParty: true,
+    noRigs: true,
+    ...(spec.enemySpots ? { enemySpots: { ...spec.enemySpots } } : {}),
+    ...(spec.figureHeights ? { figureHeights: { ...spec.figureHeights } } : {}),
+    shotDirector,
+    palette: spec.paletteOverrides ? { ...SPIRA_3D_PALETTE, ...spec.paletteOverrides } : SPIRA_3D_PALETTE,
+    ownGrade: true,
+    bindCamera(c: BattleCamera | null): void {
+      camDirector.bind(c);
+    },
+    update(dt: number): void {
+      clock += dt;
+      skyMat.uniforms['uTime']!.value = clock;
+      lights.update(dt);
+      pyreflies.update(clock);
+      vfx.update(dt);
+      camDirector.update(dt);
+      partySkin.update(dt);
+      updateCustomActors(dt);
+    },
+    dispose(): void {
+      camDirector.dispose();
+      partySkin.dispose();
+      for (const m of customModels.values()) m.dispose();
+      customModels.clear();
+      for (const c of spiritCores.values()) c.dispose();
+      spiritCores.clear();
+      boundCustom.clear();
+      boundCores.clear();
+      vfx.dispose();
+      pyreflies.dispose();
+      skyGeo.dispose();
+      skyMat.dispose();
+      key.dispose();
+      rim.dispose();
+      fill.dispose();
+      hemi.dispose();
+      lights.dispose();
+      backdrop.dispose();
+      stageRoot?.removeFromParent();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}

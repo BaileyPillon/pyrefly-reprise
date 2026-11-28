@@ -121,6 +121,46 @@ export function initialFor(name: string): string {
  * by the body crop above it. The sibling screens that got this right
  * (`results.css`, `party-prep.css`) both pin their `<img>` down the same way.
  */
+/**
+ * Unified 3D studio-rendered portraits for the flagship 3D cast (`public/models-exp/portraits/<key>.webp`).
+ * Placed on top (z-index: 3) so 3D heroes, aeons & bosses match their 3D battle models seamlessly;
+ * if any file is absent, `onerror` removes the layer cleanly so the existing portrait/body layers show.
+ */
+const STUDIO_3D_PORTRAITS: Readonly<Record<string, string>> = {
+  tidus: 'tidus',
+  yuna: 'yuna',
+  auron: 'auron',
+  wakka: 'wakka',
+  lulu: 'lulu',
+  rikku: 'rikku',
+  kimahri: 'kimahri',
+  paine: 'paine',
+  valefor: 'valefor',
+  ifrit: 'ifrit',
+  ixion: 'ixion',
+  shiva: 'shiva',
+  bahamut: 'bahamut',
+  anima: 'anima',
+  wendigo: 'wendigo',
+  'lake-guardian-a': 'guardian',
+  'lake-guardian-b': 'guardian',
+  seymour: 'seymour-flux',
+  'seymour-flux': 'seymour-flux',
+  mortiorchis: 'seymour-flux',
+  evrae: 'evrae',
+  yunalesca: 'yunalesca',
+  'braskas-final-aeon': 'bfa',
+  'yu-pagoda-left': 'pagoda',
+  'yu-pagoda-right': 'pagoda',
+};
+
+export function spira3dPortraitUrl(key: string): string | null {
+  const mapped = STUDIO_3D_PORTRAITS[key];
+  if (!mapped) return null;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return `${base}models-exp/portraits/${mapped}.webp`;
+}
+
 export function portraitChipHtml(
   portraitKey: string | undefined,
   name: string,
@@ -133,14 +173,14 @@ export function portraitChipHtml(
     bodyId && !knownAbsent(`art/characters/${bodyId}/idle.png`)
       ? `<img src="${artUrl(`art/characters/${bodyId}/idle.png`)}" alt="" data-role="portrait-img" data-body-id="${bodyId}" style="${bodyHeadCropStyle()};z-index:1" />`
       : '';
-  if (!portraitKey || knownAbsent(`art/portraits/${portraitKey}.png`)) return `${fallback}${body}`;
-  // The measured head crop (`common/portrait.ts`'s `CROPS`), not the frame
-  // CSS's `object-fit: cover`: at a 46px tile a cover crop of a full-length
-  // 832x1216 painting is mostly hair and sky, and the crop table is there so
-  // every face in a square frame lands at one head scale with its eyes on one
-  // line — the whole roster's tiles, not just the party-prep ones.
+  const studioKey = (portraitKey && STUDIO_3D_PORTRAITS[portraitKey] ? portraitKey : undefined) ?? (bodyId && STUDIO_3D_PORTRAITS[bodyId] ? bodyId : undefined);
+  const studioSrc = studioKey ? spira3dPortraitUrl(studioKey) : null;
+  const studioImg = studioSrc
+    ? `<img src="${studioSrc}" alt="" data-role="portrait-img" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:3" />`
+    : '';
+  if (!portraitKey || knownAbsent(`art/portraits/${portraitKey}.png`)) return `${fallback}${body}${studioImg}`;
   const img = `<img src="${portraitUrl(portraitKey)}" alt="" data-role="portrait-img" style="${faceCropStyle(portraitKey)};z-index:2" />`;
-  return `${fallback}${body}${img}`;
+  return `${fallback}${body}${img}${studioImg}`;
 }
 
 /** `characters/<id>/idle.json` width/height, once fetched — keyed by `id`, shared by every chip. */

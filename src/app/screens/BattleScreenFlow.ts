@@ -49,6 +49,7 @@ import type { ResultsScreenOptions, RunChapterOptions } from './BattleScreenFlow
 import { factories } from './BattleScreenFlowRegistry.ts';
 import { clearTimeToRecord } from './BattleScreenFlowRules.ts';
 import { GameFlowBase } from './BattleScreenFlowBase.ts';
+import { PILGRIM_FIRST_CHAPTER } from '../pilgrim/route.ts';
 
 // Split out by a pure move (2026-10-28): every name that used to be exported from this file still is.
 export type { CutsceneScreenOptions, FlowScreen, FlowScreenFactories, ResultsScreenOptions, RunChapterOptions } from './BattleScreenFlowTypes.ts';
@@ -92,6 +93,24 @@ export class GameFlow extends GameFlowBase {
         // is to hand the player back the board with the chapter marked cleared,
         // not to loop into another fight.
       }
+    } finally {
+      this.running = false;
+      this.owned = null;
+      this.step = 'idle';
+    }
+  }
+
+  /** Launch the promoted Pilgrimage Mode directly from Title Screen or Chapter Select. */
+  async startPilgrimage(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    this.handedOver = false;
+    try {
+      this.armPilgrimage(PILGRIM_FIRST_CHAPTER);
+      await this.runChapter(PILGRIM_FIRST_CHAPTER, {});
+      if (this.handedOver) return;
+      this.step = 'title';
+      await this.app.goto('title');
     } finally {
       this.running = false;
       this.owned = null;

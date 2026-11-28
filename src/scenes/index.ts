@@ -38,6 +38,8 @@ import { DJOSE_CHAMBER_PLATE } from '../data/ixion-plates.ts';
 import { buildHighbridgeScene, HIGHBRIDGE_SLOTS } from './highbridge.ts';
 import { buildViaPurificoScene, VIA_PURIFICO_SLOTS } from './via-purifico.ts';
 import { buildSector1ReactorScene, SECTOR1_SLOTS } from './sector1-reactor.ts';
+import { buildExpYrp3dStageScene } from './exp-yrp-3d-stage.ts';
+import { classic2dForced, makeFlagship3dFactory, SPIRA_FLAGSHIP_SPECS } from './spira-flagship-scenes.ts';
 import { mountScene, stagingOf, type SceneBuild, type SceneFactory, type SceneStaging } from './types.ts';
 import { attachArrivals } from '../engine/StageArrivals.ts';
 
@@ -259,15 +261,15 @@ export function registerScene(entry: SceneEntry): void {
  * One line per location; each scene agent adds its own.
  */
 export const SCENE_FACTORIES: Record<string, SceneFactory> = {
-  gagazet: buildGagazetScene,
+  gagazet: makeFlagship3dFactory(SPIRA_FLAGSHIP_SPECS.gagazet, buildGagazetScene),
   farplane: buildFarplaneScene,
-  'zanarkand-dome': buildZanarkandDomeScene,
-  'dreams-end': buildDreamsEndScene,
-  'bevelle-underground': buildBevelleUndergroundScene,
+  'zanarkand-dome': makeFlagship3dFactory(SPIRA_FLAGSHIP_SPECS.zanarkand, buildZanarkandDomeScene),
+  'dreams-end': makeFlagship3dFactory(SPIRA_FLAGSHIP_SPECS.dreamsEnd, buildDreamsEndScene),
+  'bevelle-underground': (opts) => (classic2dForced() ? buildBevelleUndergroundScene(opts) : buildExpYrp3dStageScene(opts)),
   'leblanc-last-room': buildLeblancLastRoomScene,
   ...EXPERIMENT_SCENE_FACTORIES, // the hidden chapters' scenes (`./experiment-scenes.ts`)
   'macalania-temple': buildMacalaniaTempleScene,
-  'evrae-airship-deck': buildEvraeAirshipDeckScene,
+  'evrae-airship-deck': makeFlagship3dFactory(SPIRA_FLAGSHIP_SPECS.evrae, buildEvraeAirshipDeckScene),
   ...SIN_SCENE_FACTORIES, // Chapters XVII and XVIII (FFX only): the deck over Sin's plates
   'cavern-stolen-fayth': buildCavernStolenFaythScene,
   'via-infinito': buildCloister100Scene,

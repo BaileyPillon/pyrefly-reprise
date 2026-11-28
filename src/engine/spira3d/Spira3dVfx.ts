@@ -1,0 +1,622 @@
+/**
+ * True world-space 3D Battle VFX for Echoes of Spira.
+ *
+ * Replaces flat 2D screen overlays with real 3D meshes, ribbons, lightning arcs,
+ * ice shards, fire vortices, pyrefly heal spirals, barrier domes, dynamic
+ * PointLights (so spells illuminate 3D characters and floors), and subtle active/target
+ * floor rings anchored directly to 3D combatant positions.
+ */
+
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  IcosahedronGeometry,
+  Line,
+  LineBasicMaterial,
+  Mesh,
+  MeshBasicMaterial,
+  OctahedronGeometry,
+  PointLight,
+  RingGeometry,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+
+export type VfxKind =
+  | 'slash'
+  | 'fire'
+  | 'ice'
+  | 'thunder'
+  | 'water'
+  | 'heal'
+  | 'buff'
+  | 'holy'
+  | 'dark'
+  | 'overdrive';
+
+interface ActiveBurst {
+  readonly group: Group;
+  readonly light: PointLight | null;
+  age: number;
+  readonly duration: number;
+  readonly update: (progress: number, dt: number) => void;
+  readonly dispose: () => void;
+}
+
+/** Infer a 3D VFX kind from an ability id / action kind so every move gets authentic Spira flair. */
+export function classifyAbilityVfx(abilityId: string | undefined, kind: string): VfxKind {
+  const id = (abilityId ?? '').toLowerCase();
+  if (kind === 'overdrive' || id.includes('flare') || id.includes('annihilation') || id.includes('jecht') || id.includes('blitz') || id.includes('spiral') || id.includes('energy') || id.includes('overdrive') || id.includes('mega-death')) {
+    return 'overdrive';
+  }
+  if (id.includes('fire') || id.includes('fira') || id.includes('firaga') || id.includes('hellfire') || id.includes('flame') || id.includes('meteor')) return 'fire';
+  if (id.includes('blizz') || id.includes('ice') || id.includes('diamond') || id.includes('frost')) return 'ice';
+  if (id.includes('thund') || id.includes('bolt') || id.includes('thor') || id.includes('lightning')) return 'thunder';
+  if (id.includes('water') || id.includes('aqua') || id.includes('tidal') || id.includes('breath')) return 'water';
+  if (id.includes('cure') || id.includes('cura') || id.includes('curaga') || id.includes('regen') || id.includes('life') || id.includes('potion') || id.includes('elixir') || id.includes('pray') || id.includes('esuna')) return 'heal';
+  if (id.includes('haste') || id.includes('protect') || id.includes('shell') || id.includes('reflect') || id.includes('cheer') || id.includes('focus') || id.includes('null') || id.includes('defend') || id.includes('guard') || id.includes('sentinel')) return 'buff';
+  if (id.includes('holy') || id.includes('ultima') || id.includes('banish') || id.includes('ray')) return 'holy';
+  if (id.includes('bio') || id.includes('drain') || id.includes('osmose') || id.includes('zombie') || id.includes('atrophy') || id.includes('hellbiter') || id.includes('dark') || id.includes('gravity') || id.includes('demi') || id.includes('death') || id.includes('poison')) return 'dark';
+  if (kind === 'cast') return 'holy';
+  if (kind === 'item') return 'heal';
+  return 'slash';
+}
+
+export class Spira3dVfx {
+  readonly group = new Group();
+  private readonly bursts: ActiveBurst[] = [];
+  private readonly activeRing: Mesh;
+  private readonly activeRingMat: MeshBasicMaterial;
+  private readonly activeOuter: Mesh;
+  private readonly activeOuterMat: MeshBasicMaterial;
+  private clock = 0;
+
+  // Shared geometries reused across bursts to avoid GPU buffer churn
+  private readonly shardGeo = new OctahedronGeometry(0.18, 0);
+  private readonly orbGeo = new SphereGeometry(0.55, 18, 14);
+  private readonly domeGeo = new IcosahedronGeometry(1.15, 1);
+  private readonly slashArcGeo = new TorusGeometry(1.05, 0.065, 8, 28, Math.PI * 0.85);
+  private readonly shockRingGeo = new RingGeometry(0.55, 0.85, 32);
+
+  constructor(private readonly game: 'ffx' | 'ffx2' = 'ffx') {
+    this.group.name = 'spira3d-vfx';
+
+    const ringColor = game === 'ffx2' ? 0xf7b6d9 : 0x6bdcff;
+    const outerColor = game === 'ffx2' ? 0xc084fc : 0xf0c967;
+
+    this.activeRingMat = new MeshBasicMaterial({
+      color: ringColor,
+      transparent: true,
+      opacity: 0.65,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    this.activeRing = new Mesh(new RingGeometry(0.52, 0.62, 40), this.activeRingMat);
+    this.activeRing.rotation.x = -Math.PI / 2;
+    this.activeRing.position.y = 0.04;
+    this.activeRing.visible = false;
+
+    this.activeOuterMat = new MeshBasicMaterial({
+      color: outerColor,
+      transparent: true,
+      opacity: 0.42,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    this.activeOuter = new Mesh(new RingGeometry(0.72, 0.77, 40), this.activeOuterMat);
+    this.activeOuter.rotation.x = -Math.PI / 2;
+    this.activeOuter.position.y = 0.035;
+    this.activeOuter.visible = false;
+
+    this.group.add(this.activeRing, this.activeOuter);
+  }
+
+  /** Place a gentle luminous ground glyph beneath the currently active fighter. */
+  setActiveAnchor(pos: readonly [number, number, number] | null): void {
+    if (!pos) {
+      this.activeRing.visible = false;
+      this.activeOuter.visible = false;
+      return;
+    }
+    this.activeRing.visible = true;
+    this.activeOuter.visible = true;
+    this.activeRing.position.set(pos[0], pos[1] + 0.045, pos[2]);
+    this.activeOuter.position.set(pos[0], pos[1] + 0.038, pos[2]);
+  }
+
+  /** Spawn a dramatic 3D burst at world position `at` (feet position — raised automatically to body center). */
+  spawn(kind: VfxKind, at: readonly [number, number, number], scale = 1.0): void {
+    const center = new Vector3(at[0], at[1] + 1.05 * Math.min(1.8, Math.max(0.8, scale)), at[2]);
+    const floor = new Vector3(at[0], at[1] + 0.06, at[2]);
+    switch (kind) {
+      case 'slash':
+        this.spawnSlash(center, floor, scale);
+        break;
+      case 'fire':
+        this.spawnFire(center, floor, scale);
+        break;
+      case 'ice':
+        this.spawnIce(center, floor, scale);
+        break;
+      case 'thunder':
+        this.spawnThunder(center, floor, scale);
+        break;
+      case 'water':
+        this.spawnWater(center, floor, scale);
+        break;
+      case 'heal':
+        this.spawnHeal(floor, scale);
+        break;
+      case 'buff':
+        this.spawnBuff(center, scale);
+        break;
+      case 'dark':
+        this.spawnElementOrb(center, floor, 0x9b30ff, 0x45ff98, scale, 0.85);
+        break;
+      case 'overdrive':
+        this.spawnOverdrive(center, floor, scale);
+        break;
+      case 'holy':
+      default:
+        this.spawnElementOrb(center, floor, 0xfff1b0, 0x8be9ff, scale, 0.9);
+        break;
+    }
+  }
+
+  private addBurst(burst: ActiveBurst): void {
+    this.group.add(burst.group);
+    this.bursts.push(burst);
+  }
+
+  private spawnSlash(center: Vector3, floor: Vector3, scale: number): void {
+    const g = new Group();
+    const arcMat = new MeshBasicMaterial({
+      color: this.game === 'ffx2' ? 0xffd0ea : 0xc8f4ff,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const arc = new Mesh(this.slashArcGeo, arcMat);
+    arc.position.copy(center);
+    arc.rotation.set(0.35, -0.4 + (Math.random() - 0.5) * 0.5, -0.55);
+    arc.scale.setScalar(0.75 * scale);
+    g.add(arc);
+
+    const ringMat = new MeshBasicMaterial({
+      color: 0xffe8a6,
+      transparent: true,
+      opacity: 0.8,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    // Metallic radial sparks
+    const sparks: Array<{ mesh: Mesh; vel: Vector3 }> = [];
+    const sparkMat = new MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < 12; i++) {
+      const m = new Mesh(this.shardGeo, sparkMat);
+      m.position.copy(center);
+      m.scale.set(0.18, 0.55, 0.18);
+      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 2.6 + Math.random() * 3.0;
+      sparks.push({ mesh: m, vel: new Vector3(Math.cos(ang) * spd, 1.2 + Math.random() * 2.5, Math.sin(ang) * spd) });
+      g.add(m);
+    }
+
+    const light = new PointLight(0xdbf6ff, 5.5, 9 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.48,
+      update: (p, dt) => {
+        arc.rotation.z = -0.7 + p * 2.4;
+        arc.scale.setScalar((0.6 + p * 0.75) * scale);
+        arcMat.opacity = Math.max(0, 1 - p * 1.15);
+        ring.scale.setScalar((0.5 + p * 2.2) * scale);
+        ringMat.opacity = Math.max(0, 0.75 * (1 - p));
+        sparkMat.opacity = Math.max(0, 1 - p * 1.25);
+        for (const s of sparks) {
+          s.mesh.position.addScaledVector(s.vel, dt);
+          s.vel.y -= 6.5 * dt;
+          s.mesh.rotation.x += dt * 10;
+        }
+        light.intensity = 5.5 * Math.pow(1 - p, 2);
+      },
+      dispose: () => {
+        arcMat.dispose();
+        ringMat.dispose();
+        sparkMat.dispose();
+      },
+    });
+  }
+
+  private spawnFire(center: Vector3, floor: Vector3, scale: number): void {
+    const g = new Group();
+    const coreMat = new MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false });
+    const core = new Mesh(this.orbGeo, coreMat);
+    core.position.copy(center);
+    g.add(core);
+
+    const ringMat = new MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    const emberMat = new MeshBasicMaterial({ color: 0xffd269, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false });
+    const embers: Array<{ mesh: Mesh; ang: number; rad: number; speed: number }> = [];
+    for (let i = 0; i < 18; i++) {
+      const m = new Mesh(this.shardGeo, emberMat);
+      m.scale.setScalar(0.35 + (i % 3) * 0.18);
+      embers.push({ mesh: m, ang: (i / 18) * Math.PI * 2, rad: (0.45 + (i % 4) * 0.25) * scale, speed: 3.4 + (i % 5) * 0.5 });
+      g.add(m);
+    }
+
+    const light = new PointLight(0xff7722, 8.0, 14 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.82,
+      update: (p) => {
+        const s = (0.4 + Math.sin(p * Math.PI) * 1.35) * scale;
+        core.scale.set(s, s * 1.25, s);
+        coreMat.opacity = Math.sin(p * Math.PI) * 0.82;
+        ring.scale.setScalar((0.5 + p * 3.1) * scale);
+        ringMat.opacity = Math.max(0, 0.8 * (1 - p));
+        emberMat.opacity = Math.max(0, 1 - Math.pow(p, 1.5));
+        for (const e of embers) {
+          const a = e.ang + p * e.speed;
+          const r = e.rad * (0.65 + p * 1.15);
+          e.mesh.position.set(floor.x + Math.cos(a) * r, floor.y + p * 3.4 * scale, floor.z + Math.sin(a) * r);
+          e.mesh.rotation.y = a;
+        }
+        light.intensity = 8.0 * Math.sin(p * Math.PI);
+      },
+      dispose: () => {
+        coreMat.dispose();
+        ringMat.dispose();
+        emberMat.dispose();
+      },
+    });
+  }
+
+  private spawnIce(center: Vector3, floor: Vector3, scale: number): void {
+    const g = new Group();
+    const crystalMat = new MeshBasicMaterial({ color: 0x9ef0ff, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false });
+    const shards: Array<{ mesh: Mesh; dir: Vector3; targetY: number }> = [];
+    for (let i = 0; i < 14; i++) {
+      const m = new Mesh(this.shardGeo, crystalMat);
+      const ang = (i / 14) * Math.PI * 2;
+      const dist = (0.35 + (i % 3) * 0.4) * scale;
+      m.position.set(floor.x + Math.cos(ang) * dist, floor.y, floor.z + Math.sin(ang) * dist);
+      m.scale.set(0.5 * scale, (1.4 + (i % 3) * 0.7) * scale, 0.5 * scale);
+      m.rotation.set((Math.random() - 0.5) * 0.45, ang, (Math.random() - 0.5) * 0.45);
+      shards.push({ mesh: m, dir: new Vector3(Math.cos(ang), 0.7, Math.sin(ang)), targetY: floor.y + (0.65 + (i % 3) * 0.35) * scale });
+      g.add(m);
+    }
+
+    const ringMat = new MeshBasicMaterial({ color: 0xc2f7ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    const light = new PointLight(0x7be8ff, 7.0, 13 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.85,
+      update: (p, dt) => {
+        const rise = Math.min(1, p / 0.35);
+        const shatter = Math.max(0, (p - 0.55) / 0.45);
+        for (const s of shards) {
+          if (shatter <= 0) {
+            s.mesh.position.y = floor.y + (s.targetY - floor.y) * rise;
+          } else {
+            s.mesh.position.addScaledVector(s.dir, dt * 3.8 * scale);
+            s.mesh.rotation.x += dt * 7;
+          }
+        }
+        crystalMat.opacity = Math.max(0, 1 - shatter * 1.15);
+        ring.scale.setScalar((0.4 + p * 2.8) * scale);
+        ringMat.opacity = Math.max(0, 0.8 * (1 - p));
+        light.intensity = 7.0 * (1 - p);
+      },
+      dispose: () => {
+        crystalMat.dispose();
+        ringMat.dispose();
+      },
+    });
+  }
+
+  private spawnThunder(center: Vector3, floor: Vector3, scale: number): void {
+    const g = new Group();
+    const bolts: Array<{ line: Line; geo: BufferGeometry }> = [];
+    const boltMat = new LineBasicMaterial({ color: 0x99d6ff, transparent: true, opacity: 1, blending: AdditiveBlending });
+
+    for (let b = 0; b < 4; b++) {
+      const pts: number[] = [];
+      const steps = 10;
+      const topOffsetX = (b - 1.5) * 0.5 * scale;
+      const topOffsetZ = ((b % 2) - 0.5) * 0.4 * scale;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const jitter = i === 0 || i === steps ? 0 : 0.45 * scale;
+        pts.push(
+          floor.x + topOffsetX * (1 - t) + (Math.random() - 0.5) * jitter,
+          floor.y + (1 - t) * 7.5 * scale,
+          floor.z + topOffsetZ * (1 - t) + (Math.random() - 0.5) * jitter,
+        );
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(pts, 3));
+      const line = new Line(geo, boltMat);
+      bolts.push({ line, geo });
+      g.add(line);
+    }
+
+    const ringMat = new MeshBasicMaterial({ color: 0xaadfff, transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    const light = new PointLight(0x88bfff, 10.0, 16 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.62,
+      update: (p) => {
+        const flicker = Math.sin(p * Math.PI * 12) > -0.25 ? 1 : 0.25;
+        boltMat.opacity = Math.max(0, (1 - p) * flicker);
+        ring.scale.setScalar((0.5 + p * 3.4) * scale);
+        ringMat.opacity = Math.max(0, 0.9 * (1 - p));
+        light.intensity = 10.0 * (1 - p) * flicker;
+      },
+      dispose: () => {
+        for (const b of bolts) b.geo.dispose();
+        boltMat.dispose();
+        ringMat.dispose();
+      },
+    });
+  }
+
+  private spawnWater(center: Vector3, floor: Vector3, scale: number): void {
+    this.spawnElementOrb(center, floor, 0x3fd2ff, 0x99f6ff, scale, 0.85);
+  }
+
+  private spawnHeal(floor: Vector3, scale: number): void {
+    const g = new Group();
+    const moteMat = new MeshBasicMaterial({ color: 0x7bffbd, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false });
+    const goldMat = new MeshBasicMaterial({ color: 0xffe88c, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false });
+    const motes: Array<{ mesh: Mesh; ang: number; strand: number }> = [];
+    for (let i = 0; i < 20; i++) {
+      const strand = i % 2;
+      const m = new Mesh(this.shardGeo, strand === 0 ? moteMat : goldMat);
+      m.scale.setScalar(0.32 * scale);
+      motes.push({ mesh: m, ang: (i / 20) * Math.PI * 4, strand });
+      g.add(m);
+    }
+    const light = new PointLight(0x6effb8, 5.5, 10 * scale);
+    light.position.set(floor.x, floor.y + 1.2 * scale, floor.z);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.95,
+      update: (p) => {
+        const alpha = Math.sin(p * Math.PI);
+        moteMat.opacity = alpha * 0.95;
+        goldMat.opacity = alpha * 0.95;
+        for (let i = 0; i < motes.length; i++) {
+          const item = motes[i]!;
+          const t = (p + i * 0.03) % 1;
+          const a = item.ang + p * 6.5 + item.strand * Math.PI;
+          const r = (0.78 - t * 0.32) * scale;
+          item.mesh.position.set(floor.x + Math.cos(a) * r, floor.y + t * 2.6 * scale, floor.z + Math.sin(a) * r);
+        }
+        light.intensity = 5.5 * alpha;
+      },
+      dispose: () => {
+        moteMat.dispose();
+        goldMat.dispose();
+      },
+    });
+  }
+
+  private spawnBuff(center: Vector3, scale: number): void {
+    const g = new Group();
+    const domeMat = new MeshBasicMaterial({
+      color: 0x8be9ff,
+      transparent: true,
+      opacity: 0.52,
+      wireframe: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const dome = new Mesh(this.domeGeo, domeMat);
+    dome.position.copy(center);
+    g.add(dome);
+
+    const light = new PointLight(0x8be9ff, 4.5, 9 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 0.78,
+      update: (p) => {
+        const s = (0.75 + Math.sin(p * Math.PI * 0.5) * 0.55) * scale;
+        dome.scale.setScalar(s);
+        dome.rotation.y = p * 2.2;
+        domeMat.opacity = Math.sin(p * Math.PI) * 0.65;
+        light.intensity = 4.5 * Math.sin(p * Math.PI);
+      },
+      dispose: () => {
+        domeMat.dispose();
+      },
+    });
+  }
+
+  private spawnElementOrb(center: Vector3, floor: Vector3, mainHex: number, rimHex: number, scale: number, duration: number): void {
+    const g = new Group();
+    const orbMat = new MeshBasicMaterial({ color: mainHex, transparent: true, opacity: 0.8, blending: AdditiveBlending, depthWrite: false });
+    const orb = new Mesh(this.orbGeo, orbMat);
+    orb.position.copy(center);
+    g.add(orb);
+
+    const ringMat = new MeshBasicMaterial({ color: rimHex, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    const light = new PointLight(mainHex, 7.5, 14 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration,
+      update: (p) => {
+        const s = (0.35 + Math.sin(p * Math.PI) * 1.6) * scale;
+        orb.scale.setScalar(s);
+        orbMat.opacity = Math.sin(p * Math.PI) * 0.72;
+        ring.scale.setScalar((0.5 + p * 3.2) * scale);
+        ringMat.opacity = Math.max(0, 0.85 * (1 - p));
+        light.intensity = 7.5 * Math.sin(p * Math.PI);
+      },
+      dispose: () => {
+        orbMat.dispose();
+        ringMat.dispose();
+      },
+    });
+  }
+
+  private spawnOverdrive(center: Vector3, floor: Vector3, scale: number): void {
+    const g = new Group();
+    const primary = this.game === 'ffx2' ? 0xf7a8e0 : 0xffdf78;
+    const secondary = this.game === 'ffx2' ? 0x99f2ff : 0x70e4ff;
+
+    const orbMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false });
+    const orb = new Mesh(this.orbGeo, orbMat);
+    orb.position.copy(center);
+    g.add(orb);
+
+    const domeMat = new MeshBasicMaterial({ color: secondary, transparent: true, opacity: 0.7, wireframe: true, blending: AdditiveBlending, depthWrite: false });
+    const dome = new Mesh(this.domeGeo, domeMat);
+    dome.position.copy(center);
+    g.add(dome);
+
+    const ringMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const ring = new Mesh(this.shockRingGeo, ringMat);
+    ring.position.copy(floor);
+    ring.rotation.x = -Math.PI / 2;
+    g.add(ring);
+
+    const light = new PointLight(new Color(primary).getHex(), 12.0, 22 * scale);
+    light.position.copy(center);
+    g.add(light);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 1.25,
+      update: (p) => {
+        const pulse = Math.sin(p * Math.PI);
+        orb.scale.setScalar((0.6 + p * 2.6) * scale);
+        orbMat.opacity = pulse * 0.75;
+        dome.scale.setScalar((0.8 + p * 3.1) * scale);
+        dome.rotation.y = p * 4.5;
+        dome.rotation.x = p * 2.2;
+        domeMat.opacity = pulse * 0.65;
+        ring.scale.setScalar((0.8 + p * 5.2) * scale);
+        ringMat.opacity = Math.max(0, 0.92 * (1 - p));
+        light.intensity = 12.0 * pulse;
+      },
+      dispose: () => {
+        orbMat.dispose();
+        domeMat.dispose();
+        ringMat.dispose();
+      },
+    });
+  }
+
+  update(dt: number): void {
+    this.clock += dt;
+    if (this.activeRing.visible) {
+      const pulse = 1 + Math.sin(this.clock * 3.4) * 0.055;
+      this.activeRing.scale.setScalar(pulse);
+      this.activeRing.rotation.z = this.clock * 0.55;
+      this.activeOuter.rotation.z = -this.clock * 0.35;
+      this.activeRingMat.opacity = 0.52 + Math.sin(this.clock * 3.4) * 0.16;
+    }
+
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i]!;
+      b.age += dt;
+      const p = Math.min(1, b.age / b.duration);
+      b.update(p, dt);
+      if (b.age >= b.duration) {
+        b.group.removeFromParent();
+        b.dispose();
+        this.bursts.splice(i, 1);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const b of this.bursts) {
+      b.group.removeFromParent();
+      b.dispose();
+    }
+    this.bursts.length = 0;
+    this.activeRing.geometry.dispose();
+    this.activeRingMat.dispose();
+    this.activeOuter.geometry.dispose();
+    this.activeOuterMat.dispose();
+    this.shardGeo.dispose();
+    this.orbGeo.dispose();
+    this.domeGeo.dispose();
+    this.slashArcGeo.dispose();
+    this.shockRingGeo.dispose();
+    this.group.removeFromParent();
+  }
+}
