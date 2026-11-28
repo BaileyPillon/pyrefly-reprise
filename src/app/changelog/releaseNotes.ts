@@ -82,6 +82,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       { tag: 'Both', text: 'Chapter select now opens as the Spira 3D Atlas with real in-engine 3D vistas, a live sky backdrop, and unified 3D cutscenes across all six flagship battles.' },
       { tag: 'FFX', text: 'Mt. Gagazet, the Fahrenheit, Zanarkand Dome, and Dream’s End now run on bespoke 3D arenas with planar water and obsidian reflections, skies, and Fayth glyphs.' },
       { tag: 'FFX', text: 'Melee heroes sprint across the 3D stage to strike with impact recoil and vault back to formation, while spells and status effects project live 3D projectiles and rings.' },
+      { tag: 'FFX', text: 'Braska’s Final Aeon and Lady Yunalesca are rebuilt with new high-detail 3D models and animations, and every boss and hero gains painterly PBR lighting and refreshed 3D portraits.' },
       { tag: 'FFX-2', text: 'Bevelle Underground now surrounds dressphere swaps with swirling Garment Grid ribbons and Spiran casting glyphs alongside the 3D Gullwings and Bahamut.' },
     ],
   },
