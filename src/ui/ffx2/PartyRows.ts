@@ -18,6 +18,8 @@ import { dressphereAbbr, dressphereColour, dressphereLabel } from './dressphereI
 import { captionHtml, ffx2RowTagsHtml } from '../common/statusRows.ts';
 import { faceLadder } from '../common/partyFace.ts';
 import { faceLayersHtml } from '../common/portrait.ts';
+import { spira3dPortraitUrl } from '../ffx/portraits.ts';
+import { spira3dRuntimeEnabled } from '../../engine/spira3d/SpiraAssetUrl.ts';
 import '../common/pro-markers.css';
 import { scaleStyle, shimmerDelay } from './AtbLive.ts'; // MF-07 (`?atbbars=smooth`): the bars are scaled in place and the shimmer keeps its phase
 import { proMarkersOn, rowMark, rowMarkClass, rowMarkHtml, rowMarkStyle, type RowMark } from '../common/proMarkers.ts'; // lane pro-look: the low-HP pulse, the KO pill
@@ -116,9 +118,14 @@ function faceStackHtml(c: FFX2Combatant, dressphere: string, monogram: string, n
   const layers = faceLayersHtml(portraits, art, c.name, {
     className: 'ffx2stat__face-img',
   });
+  const studioSrc = !ns && spira3dRuntimeEnabled() ? spira3dPortraitUrl(c.id) : null;
+  const studioImg = studioSrc
+    ? `<img class="ffx2stat__face-img" src="${studioSrc}" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:3" onerror="this.remove()" />`
+    : '';
   return `<div class="ffx2stat__face" title="${dressphereLabel(dressphere)}" style="--ffx2-job:${dressphereColour(dressphere)}">
       <span class="ffx2stat__mono">${monogram}</span>
       ${layers}
+      ${studioImg}
       <i class="ffx2stat__job">${monogram}</i>${rowMarkHtml(proMark)}
     </div>`;
 }

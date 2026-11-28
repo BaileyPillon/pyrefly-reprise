@@ -8,17 +8,23 @@
  */
 
 import {
+  AdditiveBlending,
   AnimationMixer,
+  BufferGeometry,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   Fog,
   Group,
   HemisphereLight,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
+  PointLight,
   Scene,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { LAKE_NATIVE_HEIGHT, type LakeId } from '../../data/ffx/lake-models.ts';
@@ -28,8 +34,11 @@ import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { patchRim } from '../yrp3d/rim.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
+import { makeStonePbrMaps } from './arenas/types.ts';
+import { SpiraContactShadows } from './SpiraContactShadows.ts';
+import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
-import { candidateAssetPaths } from './SpiraPbrManifest.ts';
+import { candidateAssetPaths, loadSpiraPbrIndex } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
@@ -149,10 +158,15 @@ export class Spira3dCutsceneStage {
   private readonly lakeStage: LakeStage | null = null;
   private readonly bevelleFloor: SpiraReflectiveFloor | null = null;
   private readonly bevelleShafts: VolumetricShaftsHandle | null = null;
+  private readonly bevelleVaultGeos: BufferGeometry[] = [];
+  private readonly bevelleVaultMats: Array<{ dispose(): void }> = [];
+  private readonly bevelleVaultGroup: Group | null = null;
   private readonly pyreflies: SpiraPyreflies;
   private readonly glyphs: SpiraFaythGlyphs;
+  private readonly shadows: SpiraContactShadows;
   private readonly lights: Array<{ dispose(): void }> = [];
   private readonly mixers: AnimationMixer[] = [];
+  private readonly extraPartyRoots: Object3D[] = [];
   private readonly focusMap = new Map<string, ActorFocus>();
   private lakeProps: Props | null = null;
   private partyModels: LakeModels | null = null;
@@ -182,21 +196,61 @@ export class Spira3dCutsceneStage {
         { pos: [2.4, 0, -3.5], radius: 3.6, height: 18, tiltZ: -0.2, opacity: 0.14 },
         { pos: [-2.8, 0, -4.5], radius: 3.2, height: 17, tiltZ: 0.18, opacity: 0.11 },
       ]);
-      this.scene.add(this.sky.mesh, this.bevelleFloor.mesh, this.bevelleShafts.group);
+      // Sculpted Bevelle Underground Machina Cathedral Vault Columns, Arches & Lanterns
+      const vGroup = new Group();
+      const vMaps = makeStonePbrMaps('#2e284c', '#5b4e8a', '#131026', 3, 818);
+      const colMat = new MeshStandardMaterial({ color: 0x52487a, map: vMaps.map, bumpMap: vMaps.bumpMap, bumpScale: 0.14, roughness: 0.65, metalness: 0.25 });
+      const glowMat = new MeshBasicMaterial({ color: 0x8be8ff, transparent: true, opacity: 0.68, blending: AdditiveBlending, depthWrite: false });
+      const goldMat = new MeshStandardMaterial({ color: 0xc29e68, roughness: 0.4, metalness: 0.55 });
+      this.bevelleVaultMats.push(colMat, glowMat, goldMat, vMaps);
+      const colGeo = new CylinderGeometry(0.62, 0.78, 12.5, 12);
+      const ringGeo = new TorusGeometry(0.84, 0.08, 8, 20);
+      const archGeo = new TorusGeometry(13.5, 0.48, 8, 36, Math.PI * 0.55);
+      this.bevelleVaultGeos.push(colGeo, ringGeo, archGeo);
+      for (const deg of [-152, -124, -96, -68, -40, -14]) {
+        const rad = (deg * Math.PI) / 180;
+        const cx = Math.cos(rad) * 14.2;
+        const cz = Math.sin(rad) * 14.2;
+        const pillar = new Mesh(colGeo, colMat);
+        pillar.position.set(cx, 6.2, cz);
+        const trim = new Mesh(ringGeo, goldMat);
+        trim.rotation.x = Math.PI / 2;
+        trim.position.set(cx, 2.2, cz);
+        const lamp = new Mesh(ringGeo, glowMat);
+        lamp.rotation.x = Math.PI / 2;
+        lamp.position.set(cx, 4.8, cz);
+        vGroup.add(pillar, trim, lamp);
+      }
+      for (const ry of [-0.55, 0.15, 0.85]) {
+        const arch = new Mesh(archGeo, colMat);
+        arch.position.set(0, 10.2, -2);
+        arch.rotation.y = ry;
+        arch.rotation.z = 0.22;
+        vGroup.add(arch);
+      }
+      const vaultGlow = new PointLight(0xb88cff, 4.2, 16);
+      vaultGlow.position.set(0, 5.5, -5.5);
+      vGroup.add(vaultGlow);
+      this.lights.push(vaultGlow);
+      this.bevelleVaultGroup = vGroup;
+      this.scene.add(this.sky.mesh, this.bevelleFloor.mesh, this.bevelleShafts.group, vGroup);
     } else {
       this.sky = createSpiraSkyDome(this.cfg.sky, 220);
+      if (this.cfg.sky === 'gagazet-squall') this.sky.mesh.rotation.y = 1.65;
+      if (this.cfg.sky === 'fahrenheit-daylight') this.sky.mesh.rotation.y = 1.95;
       this.modular = buildModularSpiraArena(this.cfg.arena, { quality });
       this.scene.add(this.sky.mesh, this.modular.group);
     }
 
-    // Calibrated 3-point hero cutscene lighting
-    const key = new DirectionalLight(this.cfg.keyColor, 2.85);
+    // Calibrated 3-point hero cutscene lighting (softer exposure on snowy Gagazet to prevent mane/tunic blowout)
+    const snowSoft = this.cfg.sky === 'gagazet-squall' ? 0.68 : 1.0;
+    const key = new DirectionalLight(this.cfg.keyColor, 2.65 * snowSoft);
     key.position.set(-10, 18, 14);
-    const rim = new DirectionalLight(this.cfg.rimColor, 2.2);
+    const rim = new DirectionalLight(this.cfg.rimColor, 2.0 * snowSoft);
     rim.position.set(14, 12, -14);
-    const fill = new DirectionalLight(0xb6dcff, 1.45);
+    const fill = new DirectionalLight(0xb6dcff, 1.35 * snowSoft);
     fill.position.set(4, 8, 14);
-    const hemi = new HemisphereLight(this.cfg.keyColor, 0x262a42, 1.25);
+    const hemi = new HemisphereLight(this.cfg.keyColor, 0x262a42, 1.15 * snowSoft);
     this.scene.add(key, rim, fill, hemi);
     this.lights.push(key, rim, fill, hemi);
 
@@ -208,14 +262,24 @@ export class Spira3dCutsceneStage {
       center: [0, 0, -2],
     });
     this.glyphs = new SpiraFaythGlyphs();
-    this.scene.add(this.pyreflies.points, this.glyphs.group);
+    this.shadows = new SpiraContactShadows(0.015, 0.85);
+    this.scene.add(this.pyreflies.points, this.glyphs.group, this.shadows.group);
 
     // Pre-register actor spatial anchors so speaker cuts work immediately even while GLBs stream in
+    this.shadows.beginFrame();
     this.cfg.party.forEach((id, i) => {
       const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
       this.focusMap.set(id, { pos: new Vector3(...sp), height: 1.72, side: 'party' });
+      this.shadows.sync(`party:${id}`, sp[0], sp[1], sp[2], 0.68, 1);
     });
+    if (this.cfg.arena === 'bevelle-3d') {
+      const pSpot = PARTY_SPOTS[2]!;
+      this.focusMap.set('paine', { pos: new Vector3(...pSpot), height: 1.78, side: 'party' });
+      this.shadows.sync('party:paine', pSpot[0], pSpot[1], pSpot[2], 0.68, 1);
+    }
     this.focusMap.set(this.cfg.bossId, { pos: new Vector3(...BOSS_SPOT), height: this.cfg.bossHeight, side: 'boss' });
+    this.shadows.sync(`boss:${this.cfg.bossId}`, BOSS_SPOT[0], BOSS_SPOT[1] + (this.cfg.bossLiftY ?? 0), BOSS_SPOT[2], Math.min(2.0, this.cfg.bossHeight * 0.4), 1);
+    this.shadows.endFrame();
     // Common dialogue aliases (e.g. 'seymour' -> 'seymour-flux', 'jecht' -> 'braskas-final-aeon')
     if (this.cfg.bossId === 'seymour-flux') this.focusMap.set('seymour', this.focusMap.get('seymour-flux')!);
     if (this.cfg.bossId === 'braskas-final-aeon') this.focusMap.set('jecht', this.focusMap.get('braskas-final-aeon')!);
@@ -227,52 +291,121 @@ export class Spira3dCutsceneStage {
   }
 
   private async loadCast(): Promise<void> {
-    const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-    const loadParty = loadLakeModels({
-      base,
-      heights: LAKE_NATIVE_HEIGHT,
-      eager: this.cfg.party,
-      skip: ['valefor', 'ifrit', 'ixion', 'shiva', 'wendigo', 'lake-guardian-a', 'lake-guardian-b'],
-      warn: () => {},
-    });
+    const base = spiraBaseUrl();
+    const [{ GLTFLoader }, pbrIndex] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      loadSpiraPbrIndex(base),
+    ]);
+    const loader = new GLTFLoader();
 
-    if (this.cfg.arena === 'lake-macalania') {
-      void loadProps({ base }).then((p) => {
-        if (this.disposed) return p.dispose();
-        this.lakeProps = p;
-        this.scene.add(p.group);
+    if (this.cfg.arena === 'bevelle-3d') {
+      // Load ALL THREE real animated FFX-2 Gullwings (Yuna, Rikku, Paine) playing their live idle clips (ZERO T-pose!)
+      const yrpCast: readonly { id: string; file: string; spot: readonly [number, number, number]; height: number }[] = [
+        { id: 'yuna', file: 'models-exp/yrp/yuna-anims.glb', spot: PARTY_SPOTS[0]!, height: 1.72 },
+        { id: 'rikku', file: 'models-exp/yrp/rikku-anims.glb', spot: PARTY_SPOTS[1]!, height: 1.66 },
+        { id: 'paine', file: 'models-exp/yrp/paine-anims.glb', spot: PARTY_SPOTS[2]!, height: 1.78 },
+      ];
+      await Promise.all(
+        yrpCast.map(async (member) => {
+          const bytes = await fetchGlb(`${base}${member.file}`);
+          if (!bytes || this.disposed) return;
+          try {
+            const gltf = await loader.parseAsync(bytes, '');
+            if (this.disposed) return;
+            const root = gltf.scene;
+            root.traverse((o) => {
+              const m = o as Mesh;
+              if (!m.isMesh) return;
+              m.frustumCulled = false;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mat of mats) {
+                const std = mat as MeshStandardMaterial;
+                if (std?.isMeshStandardMaterial) {
+                  std.roughness = 0.78;
+                  std.metalness = 0.04;
+                  if (std.map) {
+                    std.emissive.setRGB(0.2, 0.2, 0.2);
+                    std.emissiveMap = std.map;
+                    std.emissiveIntensity = 1.0;
+                  }
+                }
+              }
+            });
+            if (gltf.animations.length > 0) {
+              const mixer = new AnimationMixer(root);
+              const idleClip = gltf.animations.find((a) => /idle|wait|stand/i.test(a.name)) ?? gltf.animations[0]!;
+              mixer.clipAction(idleClip).play();
+              mixer.update(0.12);
+              this.mixers.push(mixer);
+            }
+            const box = computePosedBox(root);
+            const fit = new Group();
+            if (!box.isEmpty()) {
+              const sz = box.getSize(new Vector3());
+              const ctr = box.getCenter(new Vector3());
+              root.position.set(-ctr.x, -box.min.y, -ctr.z);
+              fit.scale.setScalar(member.height / Math.max(sz.y, 0.1));
+            }
+            fit.add(root);
+            fit.position.set(member.spot[0], member.spot[1], member.spot[2]);
+            fit.rotation.y = Math.PI / 2 - 0.45;
+            this.scene.add(fit);
+            this.extraPartyRoots.push(fit);
+          } catch {
+            // Optional Gullwing animation load
+          }
+        }),
+      );
+    } else {
+      const loadParty = loadLakeModels({
+        base,
+        heights: LAKE_NATIVE_HEIGHT,
+        eager: this.cfg.party,
+        skip: ['valefor', 'ifrit', 'ixion', 'shiva', 'wendigo', 'lake-guardian-a', 'lake-guardian-b'],
+        warn: () => {},
+      });
+
+      if (this.cfg.arena === 'lake-macalania') {
+        void loadProps({ base }).then((p) => {
+          if (this.disposed) return p.dispose();
+          this.lakeProps = p;
+          this.scene.add(p.group);
+        });
+      }
+
+      const party = await loadParty;
+      if (this.disposed) {
+        party.dispose();
+        return;
+      }
+      this.partyModels = party;
+      this.cfg.party.forEach((id, i) => {
+        const m = party.models.get(id);
+        const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
+        if (!m) return;
+        m.setYaw(Math.PI / 2 - 0.52);
+        m.fitTo(LAKE_NATIVE_HEIGHT[id]);
+        m.root.position.set(sp[0], sp[1], sp[2]);
+        this.scene.add(m.root);
       });
     }
 
-    const party = await loadParty;
-    if (this.disposed) {
-      party.dispose();
-      return;
-    }
-    this.partyModels = party;
-    this.cfg.party.forEach((id, i) => {
-      const m = party.models.get(id);
-      const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
-      if (!m) return;
-      m.setYaw(Math.PI / 2 - 0.52);
-      m.fitTo(LAKE_NATIVE_HEIGHT[id]);
-      m.root.position.set(sp[0], sp[1], sp[2]);
-      this.scene.add(m.root);
-    });
-
-    // Load boss via SpiraPbrManifest (or Wendigo from lake/ for Lake Macalania)
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    const loader = new GLTFLoader();
-    const candidates =
+    // Load boss via SpiraPbrManifest (skipping unindexed spira-pbr drop-ins for ZERO 404s!)
+    const rawCandidates =
       this.cfg.bossId === 'wendigo'
-        ? [{ relPath: 'models-exp/lake/wendigo.glb', emissiveLift: 0.08 }]
+        ? [{ relPath: 'models-exp/lake/wendigo.glb', emissiveLift: 0.08, dropin: false }]
         : this.cfg.bossId === 'bahamut'
           ? [
-              { relPath: 'models-exp/spira-pbr/bahamut.glb', emissiveLift: 0.06 },
-              { relPath: 'models-exp/yrp/bahamut-ai-rigged.glb', emissiveLift: 0.08 },
-              { relPath: 'models-exp/spira/bahamut-ffx.glb', emissiveLift: 0.24 },
+              { relPath: 'models-exp/spira-pbr/bahamut.glb', emissiveLift: 0.06, dropin: true },
+              { relPath: 'models-exp/yrp-hd/bahamut.glb', emissiveLift: 0.22, dropin: false },
+              { relPath: 'models-exp/spira/bahamut-ffx.glb', emissiveLift: 0.24, dropin: false },
             ]
-          : candidateAssetPaths(this.cfg.bossId);
+          : candidateAssetPaths(this.cfg.bossId).map((c) => ({ relPath: c.relPath, emissiveLift: c.emissiveLift, dropin: c.source === 'pbr-dropin' }));
+    const candidates = rawCandidates.filter((c) => {
+      if (!c.dropin) return true;
+      const fn = c.relPath.split('/').pop() ?? '';
+      return pbrIndex.has(fn) || pbrIndex.has(c.relPath);
+    });
 
     for (const c of candidates) {
       const bytes = await fetchGlb(`${base}${c.relPath}`);
@@ -426,6 +559,8 @@ export class Spira3dCutsceneStage {
     this.mixers.length = 0;
     this.bossRoot?.removeFromParent();
     this.bossRoot = null;
+    for (const r of this.extraPartyRoots) r.removeFromParent();
+    this.extraPartyRoots.length = 0;
     this.partyModels?.dispose();
     this.partyModels = null;
     this.lakeProps?.dispose();
@@ -434,7 +569,11 @@ export class Spira3dCutsceneStage {
     this.lakeStage?.dispose();
     this.bevelleFloor?.dispose();
     this.bevelleShafts?.dispose();
+    this.bevelleVaultGroup?.removeFromParent();
+    for (const g of this.bevelleVaultGeos) g.dispose();
+    for (const m of this.bevelleVaultMats) m.dispose();
     this.sky?.dispose();
+    this.shadows.dispose();
     this.pyreflies.dispose();
     this.glyphs.dispose();
     for (const l of this.lights) l.dispose();

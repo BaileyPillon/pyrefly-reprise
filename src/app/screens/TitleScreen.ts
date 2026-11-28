@@ -20,8 +20,10 @@ import { DEFAULT_TITLE_ART, TITLE_ARTS, cycle, titleArtOf, titleArtPick, type Ti
 import { beginFrontEndWarm, holdForNextScreen, prefetchModeFrom, startFrontEndWarm } from './frontendWarm.ts';
 import { briefingDue } from './raiseBriefing.ts';
 import { BTS_KEY, BTS_LIVE } from '../changelog/behindTheScenes.ts';
+import { buildTagText, readBuildInfo } from '../changelog/buildInfo.ts';
 import { TitleInfo } from './frontend/titleInfo.ts';
 import { BTS_ACTION, CHANGELOG_ACTION, CHANGELOG_KEY, TITLE_ART_ACTION, TITLE_ART_KEY } from './frontend/titleInfoHtml.ts';
+import { escapeHtml } from '../../ui/common/html.ts';
 
 /** The cross-fade between two title pictures (release 61): the old screen leaves over this long. About 300 ms (Bailey's pick: "A key in the bottom row", with a cross-fade). */
 export const TITLE_CROSSFADE_MS = 300;
@@ -311,6 +313,10 @@ export class TitleScreen extends Screen {
       ? `<button type="button" class="spira-title__btn" data-menu-idx="2" data-action="title:briefing"><span>Briefing</span><span class="spira-title__btn-sub">Auron</span></button>`
       : '';
     const chronIdx = onboardingLive() ? 3 : 2;
+    const buildLabel = buildTagText(readBuildInfo());
+    const footRight = buildLabel
+      ? `<span data-build-tag>${escapeHtml(buildLabel)} · 3D Spira</span>`
+      : '<span>Painterly PBR 3D Spira</span>';
     const overlay = document.createElement('div');
     overlay.className = 'spira-title';
     overlay.innerHTML = `
@@ -334,7 +340,7 @@ export class TitleScreen extends Screen {
       </div>
       <div class="spira-title__foot">
         <span><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>T</b> Vista · <b>L</b> Chronicle</span>
-        <span>Painterly PBR 3D Spira</span>
+        ${footRight}
       </div>
     `;
     this.root.appendChild(overlay);
@@ -454,7 +460,7 @@ export class TitleScreen extends Screen {
     // A pad's Y does what T does (release 61, decision 169: every demo action by pad; the hint row names it). Only from a pad: Shift, Tab and Q are `triangle` on a keyboard too.
     if (!this.advancing && input.lastDevice === 'gamepad' && input.justPressed('triangle')) return void this.cycleArt();
     if (this.advancing) return;
-    if (this.root.querySelector('.spira-title__btn')) {
+    if (this.root?.querySelector?.('.spira-title__btn')) {
       if (input.consume('up')) {
         audio.playSfx('cursor-move');
         this.setMenuIndex(this.menuIndex - 1);

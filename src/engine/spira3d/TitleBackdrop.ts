@@ -17,6 +17,7 @@ import { buildFahrenheitArena } from './arenas/buildFahrenheitArena.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
+import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 
 export type TitleVistaId = 'zanarkand' | 'macalania' | 'fahrenheit';
 
@@ -32,7 +33,7 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
   stage.crystals.mesh.visible = false;
   group.add(stage.group);
 
-  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const base = spiraBaseUrl();
   void loadProps({
     base,
     placements: [
@@ -96,8 +97,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
   group.name = 'title-vista:fahrenheit';
 
   const sky = createSpiraSkyDome('fahrenheit-daylight', 230);
-  // Offset solar corona out of direct right-edge camera glare so azure sky & high-altitude clouds read crisply.
-  sky.mesh.rotation.y = 0.75;
+  // Rotate solar corona out of frame glare so azure sky, Al Bhed bridge & spinning rotors read crisply.
+  sky.mesh.rotation.y = 1.95;
   const deck = buildFahrenheitArena({ quality: lowEffects ? 'low' : 'high' });
   const key = new DirectionalLight(0xfff3d8, 2.35);
   key.position.set(-12, 24, 16);
@@ -110,7 +111,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     radius: 18,
     height: 9,
     minY: 0.2,
-    center: [3, 0, -4],
+    center: [-2, 0, -2],
     sizeScale: 1.05,
   });
   group.add(sky.mesh, deck.group, key, rim, hemi, pyreflies.points);
@@ -122,8 +123,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     fogColor: 0x5c96cc,
     fogNear: 46,
     fogFar: 165,
-    baseCam: new Vector3(-7.4, 4.15, 11.4),
-    baseLook: new Vector3(1.5, 0.15, -3.0),
+    baseCam: new Vector3(5.6, 4.5, 11.8),
+    baseLook: new Vector3(-4.2, 1.35, -1.2),
     update(clock: number, dt: number): void {
       sky.update(clock);
       deck.update(clock, dt);
@@ -198,7 +199,10 @@ export class TitleBackdrop {
 
   resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
-    this.camera.aspect = width / height;
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    // Widen FOV gracefully on portrait mobile (390x844) so campfire, Brotherhood & Blitzball Stadium stay framed!
+    this.camera.fov = aspect < 0.85 ? 48 : 36;
     this.camera.updateProjectionMatrix();
   }
 
@@ -211,15 +215,16 @@ export class TitleBackdrop {
     }
     this.vista.update(this.clock, reducedMotion ? 0 : step);
 
+    const portraitShift = this.camera.aspect < 0.85 && this.vista.id === 'zanarkand' ? 1.05 : 0;
     const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.22) * 0.42;
     const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.17) * 0.14;
     this.camera.position.set(
-      this.vista.baseCam.x + driftX + this.smoothPointer.x * 0.85,
+      this.vista.baseCam.x + driftX + this.smoothPointer.x * 0.85 + portraitShift * 0.6,
       this.vista.baseCam.y + driftY - this.smoothPointer.y * 0.26,
-      this.vista.baseCam.z,
+      this.vista.baseCam.z + portraitShift * 0.9,
     );
     this.camera.lookAt(
-      this.vista.baseLook.x + this.smoothPointer.x * 1.4,
+      this.vista.baseLook.x + this.smoothPointer.x * 1.4 + portraitShift,
       this.vista.baseLook.y - this.smoothPointer.y * 0.55,
       this.vista.baseLook.z,
     );

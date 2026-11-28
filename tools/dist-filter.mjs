@@ -113,12 +113,14 @@ export const SPIRA_SHIPPED_FILES = Object.freeze([
 const SHIPPED_SPIRA = new Set(SPIRA_SHIPPED_FILES);
 const SPIRA_PBR_PREFIX = 'models-exp/spira-pbr/';
 const SPIRA_PORTRAITS_PREFIX = 'models-exp/portraits/';
+const SPIRA_VISTAS_PREFIX = 'models-exp/vistas/';
 
-/** Is this path one of the shipped Flagship Spira 3D boss/summon models, 3D studio portraits, or a custom drop-in PBR sculpt? */
+/** Is this path one of the shipped Flagship Spira 3D boss/summon models, 3D studio portraits, 3D vistas, or a custom drop-in PBR sculpt? */
 export function isSpiraModelFile(p) {
   return (
     SHIPPED_SPIRA.has(p) ||
     (p.startsWith(SPIRA_PORTRAITS_PREFIX) && p.endsWith('.webp')) ||
+    (p.startsWith(SPIRA_VISTAS_PREFIX) && p.endsWith('.webp')) ||
     (p.startsWith(SPIRA_PBR_PREFIX) && p.endsWith('.glb'))
   );
 }

@@ -4,6 +4,7 @@ import type { BattleCamera, CameraRig } from '../engine/BattleCamera.ts';
 import { LightRig } from '../engine/Lighting.ts';
 import { eyeCandy } from '../engine/fx/EyeCandy.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
+import { SpiraContactShadows } from '../engine/spira3d/SpiraContactShadows.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
@@ -161,7 +162,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   const pyreflies = new SpiraPyreflies({ theme: 'macalania', count: opts.quality === 'low' ? 90 : 190, radius: 15, height: 9, center: [0.5, 0, -2.5] });
   const vfx = new Spira3dVfx('ffx');
   const glyphs = new SpiraFaythGlyphs();
-  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group);
+  const shadows = new SpiraContactShadows(0.014, 0.68);
+  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group);
   const [models, props] = await Promise.all([loadLakeModels({ base: import.meta.env.BASE_URL, heights: LAKE_NATIVE_HEIGHT, warn: (m) => console.warn(m) }), loadProps({ base: import.meta.env.BASE_URL, warn: (m) => console.warn(m) })]);
   mark('models-and-props');
   group.add(props.group);
@@ -274,12 +276,25 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       layersNow = frame.ice.layers;
       stage.epilogue(frame);
       skin.update(dt);
+      shadows.beginFrame();
+      const parentScene = group.parent;
+      if (parentScene && layersNow.length === 0) {
+        const tmpPos = new Vector3();
+        for (const child of parentScene.children) {
+          if (!(child instanceof PaintedActor) || !child.visible || child.lifeState === 'down' || child.alpha < 0.05) continue;
+          child.getWorldPosition(tmpPos);
+          const r = child.name === WENDIGO_ID ? 1.25 : child.name === LAKE_GUARDIAN_A_ID || child.name === LAKE_GUARDIAN_B_ID ? 0.8 : 0.66;
+          shadows.sync(child.name, tmpPos.x, tmpPos.y, tmpPos.z, r, child.alpha);
+        }
+      }
+      shadows.endFrame();
     },
     dispose(): void {
       const g = globalThis as { __lake3d?: { skin?: unknown } };
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
       skin.dispose(); // frees the models
+      shadows.dispose();
       glyphs.dispose();
       vfx.dispose();
       pyreflies.dispose();

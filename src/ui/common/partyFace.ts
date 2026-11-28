@@ -22,6 +22,7 @@
  */
 
 import { inArtNamespace } from '../../data/art/artNamespace.ts';
+import { spira3dRuntimeEnabled, spiraAssetUrl } from '../../engine/spira3d/SpiraAssetUrl.ts';
 import { faceImgHtml, faceLayersHtml, type FaceOptions } from './portrait.ts';
 
 export interface PartyFaceMember {
@@ -73,9 +74,8 @@ export function partyFaceHtml(m: PartyFaceMember, opts: FaceOptions = {}): strin
         const { art, portraits } = faceLadder(m.id, m.dressphere, m.artNamespace);
         return faceLayersHtml(m.bodyOnly ? [] : portraits, art, m.name, opts);
       })();
-  if (!STUDIO_PARTY_IDS.has(m.id)) return baseLayers;
-  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  const studio = `<img src="${base}models-exp/portraits/${m.id}.webp" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:5" onerror="this.remove()" />`;
+  if (!spira3dRuntimeEnabled() || !STUDIO_PARTY_IDS.has(m.id)) return baseLayers;
+  const studio = `<img src="${spiraAssetUrl(`models-exp/portraits/${m.id}.webp`)}" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:5" onerror="this.remove()" />`;
   return `${baseLayers}${studio}`;
 }
 

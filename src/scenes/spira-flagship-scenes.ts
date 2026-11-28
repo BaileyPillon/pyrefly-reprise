@@ -1,7 +1,7 @@
 /**
  * The 4 newly-built 3D Flagship FFX Battle Scenes (Path A — True 3D Spira):
  *  1. Seymour Flux & Mortiorchis — Mt. Gagazet (`gagazet`)
- *  2. Evrae — The Fahrenheit Airship (`evrae-airship-deck`)
+ *  2. Evrae — The Fahrenheit Airship (`fahrenheit-deck`)
  *  3. Lady Yunalesca — Zanarkand Dome (`zanarkand-dome`)
  *  4. Braska's Final Aeon & Yu Pagodas — Dream's End (`dreams-end`)
  *
@@ -11,10 +11,10 @@
 
 import type { SceneBuildOptions, SceneFactory } from './types.ts';
 import { buildSpiraArenaScene, type SpiraArenaSpec } from '../engine/spira3d/Spira3dStage.ts';
+import { spira3dRuntimeEnabled } from '../engine/spira3d/SpiraAssetUrl.ts';
 
 export function classic2dForced(search = typeof location === 'undefined' ? '' : location.search): boolean {
-  const q = new URLSearchParams(search);
-  return q.get('mode') === '2d' || q.get('spira') === 'classic';
+  return !spira3dRuntimeEnabled(search);
 }
 
 const SHARED_AEONS = [
@@ -38,6 +38,11 @@ const GAGAZET_3D_SPEC: SpiraArenaSpec = {
   stageYaw: 0,
   autoGroundFloor: true,
   stageEmissiveLift: 0.26,
+  paletteOverrides: {
+    exposure: 0.96,
+    bloomThreshold: 1.06,
+    bloomStrength: 0.18,
+  },
   skyTop: 0x050d24,
   skyMid: 0x10274c,
   skyHorizon: 0x2e5e85,
@@ -45,10 +50,10 @@ const GAGAZET_3D_SPEC: SpiraArenaSpec = {
   fogColor: 0x18314f,
   fogNear: 28,
   fogFar: 98,
-  keyLight: { color: 0xd8ecff, intensity: 3.1, pos: [-14, 22, 16] },
-  rimLight: { color: 0xffd089, intensity: 2.35, pos: [16, 12, -16] },
-  fillLight: { color: 0xa6cfff, intensity: 1.75, pos: [6, 9, 16] },
-  hemi: { sky: 0x72a8e4, ground: 0x2c4764, intensity: 1.35 },
+  keyLight: { color: 0xd8ecff, intensity: 2.55, pos: [-14, 22, 16] },
+  rimLight: { color: 0xffd089, intensity: 2.0, pos: [16, 12, -16] },
+  fillLight: { color: 0xa6cfff, intensity: 1.3, pos: [6, 9, 16] },
+  hemi: { sky: 0x72a8e4, ground: 0x2c4764, intensity: 1.08 },
   partySlots: [
     [-2.5, 0, 1.55],
     [-1.4, 0, 0.35],
@@ -236,17 +241,22 @@ const DREAMS_END_3D_SPEC: SpiraArenaSpec = {
   stageOffset: [0, -0.44, -0.8],
   autoGroundFloor: false,
   stageEmissiveLift: 0.28,
+  paletteOverrides: {
+    exposure: 0.95,
+    bloomThreshold: 1.06,
+    bloomStrength: 0.19,
+  },
   skyTop: 0x16070c,
   skyMid: 0x451214,
   skyHorizon: 0x8f341b,
-  skyGlow: 0xffb347,
-  fogColor: 0x3b1312,
-  fogNear: 36,
-  fogFar: 130,
-  keyLight: { color: 0xffd2a1, intensity: 3.4, pos: [-12, 22, 16] },
-  rimLight: { color: 0x7bdfff, intensity: 2.6, pos: [16, 13, -15] },
-  fillLight: { color: 0xa8c6f2, intensity: 1.85, pos: [6, 9, 16] },
-  hemi: { sky: 0xd97d54, ground: 0x2c243a, intensity: 1.5 },
+  skyGlow: 0xd96828,
+  fogColor: 0x2d0e11,
+  fogNear: 38,
+  fogFar: 135,
+  keyLight: { color: 0xffd2a1, intensity: 2.85, pos: [-12, 22, 16] },
+  rimLight: { color: 0x7bdfff, intensity: 2.3, pos: [16, 13, -15] },
+  fillLight: { color: 0xa8c6f2, intensity: 1.4, pos: [6, 9, 16] },
+  hemi: { sky: 0xb86644, ground: 0x2a2036, intensity: 1.2 },
   partySlots: [
     [-2.55, 0, 1.5],
     [-1.45, 0, 0.35],

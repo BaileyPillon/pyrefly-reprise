@@ -1,0 +1,78 @@
+/**
+ * Path A — Pure 3D Spira Atlas shell helpers extracted from `ChapterSelectScreen.ts`
+ * so the board screen stays well under the repo's 400-line house rule.
+ */
+
+import { Atlas3dBackdrop } from '../../../engine/spira3d/Atlas3dBackdrop.ts';
+import { vault2dEnabled } from '../../../engine/spira3d/SpiraPbrManifest.ts';
+import { readSetting } from '../../SaveData.ts';
+import type { App } from '../../App.ts';
+import { FLAGSHIP_3D_SET } from './chapterGrid.ts';
+
+export type AtlasBoardMode = 'flagship' | 'archive';
+
+export function resolveInitialAtlasMode(
+  hasCustomTiles: boolean,
+  hasRenderer: boolean,
+  search = typeof location === 'undefined' ? '' : location.search,
+): AtlasBoardMode {
+  const board = new URLSearchParams(search).get('board');
+  const classicRequested = board === 'classic' || (!hasRenderer && board !== 'flagship');
+  return hasCustomTiles || classicRequested ? 'archive' : 'flagship';
+}
+
+export function mountAtlasBackdrop(
+  app: App,
+  firstId: string,
+  hasCustomTiles: boolean,
+  onResize: () => void,
+): Atlas3dBackdrop | null {
+  const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
+  if (!hasRenderer || typeof document === 'undefined' || hasCustomTiles) return null;
+  try {
+    const backdrop = new Atlas3dBackdrop(firstId, readSetting('lowEffects') === true);
+    backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
+    app.renderer.applyPalette({
+      name: 'spira-atlas-3d',
+      exposure: 1.0,
+      bloomThreshold: 0.85,
+      bloomStrength: 0.34,
+      bloomRadius: 0.65,
+      vignette: 0.24,
+      grain: 0.006,
+      tiltMaxBlur: 0,
+    });
+    window.addEventListener('resize', onResize, { passive: true });
+    return backdrop;
+  } catch {
+    return null;
+  }
+}
+
+export function atlasHeaderBarHtml(mode: AtlasBoardMode, hasCustomTiles: boolean, search = typeof location === 'undefined' ? '' : location.search): string {
+  if (hasCustomTiles) return '';
+  const archiveTab = vault2dEnabled(search)
+    ? `<button type="button" class="spira-atlas-tab${mode === 'archive' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:archive">Classic Vault (19)</button>`
+    : '';
+  return `<div class="spira-atlas-bar" role="tablist" aria-label="Encounter roster">
+    <button type="button" class="spira-atlas-tab${mode === 'flagship' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:flagship">Spira 3D Atlas (6)</button>
+    ${archiveTab}
+    <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ 3D Pilgrimage</button>
+  </div>`;
+}
+
+export function atlasEyebrowLabel(mode: AtlasBoardMode): string {
+  return mode === 'flagship' ? 'Spira 3D Atlas' : 'Chapter select';
+}
+
+export function decorateFlagship3dTags(rail: HTMLElement): void {
+  for (const card of rail.querySelectorAll<HTMLElement>('.fe-card[data-card]')) {
+    const cid = card.dataset['card'] ?? '';
+    if (FLAGSHIP_3D_SET.has(cid)) {
+      const tag = document.createElement('span');
+      tag.className = 'spira-3d-tag';
+      tag.textContent = '3D';
+      card.appendChild(tag);
+    }
+  }
+}

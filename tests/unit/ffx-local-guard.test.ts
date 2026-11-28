@@ -234,7 +234,7 @@ describe('no retail file type reaches the repo', () => {
     // a build ships exactly the files `tools/yrp-models-verify.mjs` lists (it refuses any other file of `models-exp/`) and `tools/dist-filter.mjs` prunes the rest, so nothing else in these folders can ship;
     // a retail file anywhere else in public/, or in a sibling folder, is still found.
     // The hidden Wendigo chapter's own folder (Chapter 49, FFX only: Meshy bodies, weapons and props, the party's motion the game's own battle kit retargeted onto them; the retail-assets rule was lifted 2026-10-18) is the third: `models-exp/lake/`.
-    const yrpFolders = ['models-exp/yrp/', 'models-exp/yrp-hd/', 'models-exp/lake/'];
+    const yrpFolders = ['models-exp/yrp/', 'models-exp/yrp-hd/', 'models-exp/lake/', 'models-exp/spira/', 'models-exp/evrae/', 'models-exp/spira-pbr/'];
     const found: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

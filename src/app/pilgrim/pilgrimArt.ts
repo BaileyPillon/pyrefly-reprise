@@ -7,7 +7,8 @@
 
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { buildChapterTiles, type ChapterTile } from '../screens/frontend/chapterGrid.ts';
-import { plateArtHtml } from '../screens/frontend/chapterPlates.ts';
+import { plateArtHtml, spira3dVistaUrl } from '../screens/frontend/chapterPlates.ts';
+import { spira3dPortraitUrl } from '../../ui/ffx/portraits.ts';
 import type { ChapterId } from '../../data/encounters.ts';
 
 let tiles: Map<string, ChapterTile> | null = null;
@@ -17,20 +18,22 @@ function tileOf(id: ChapterId): ChapterTile | undefined {
   return tiles.get(id);
 }
 
-/** The painted plate of a chapter (empty when the board has no tile for it). `data-lazy-src` becomes `src`: the images load when the screen is up. */
+/** The 3D vista plate of a flagship chapter (or painted fallback for archive chapters). */
 export function plateHtml(id: ChapterId): string {
   const tile = tileOf(id);
   if (!tile) return '';
-  return plateArtHtml(tile, 'hero').replace(/data-lazy-src=/g, 'src=').replace(/ data-lazy-full="[^"]*"/g, '').replace(/<img class="[^"]*cs-art__ph"[^>]*>/g, '');
+  return plateArtHtml(tile, 'hero', true).replace(/data-lazy-src=/g, 'src=').replace(/ data-lazy-full="[^"]*"/g, '').replace(/<img class="[^"]*cs-art__ph"[^>]*>/g, '');
 }
 
-/** The chapter's scene as a full-screen wash (the board's own wash). */
+/** The chapter's 3D vista (or painted scene) as a full-screen wash. */
 export function washUrl(id: ChapterId): string | null {
+  const vista = spira3dVistaUrl(id);
+  if (vista) return vista;
   const key = tileOf(id)?.sceneKey;
   return key ? artUrl(`art/backdrops/${key}.png`) : null;
 }
 
-/** A character's face, as the party-prep column draws it. */
+/** A character's 3D studio portrait (falling back to painted portrait). */
 export function portraitUrl(id: string): string {
-  return artUrl(`art/portraits/${id}.png`);
+  return spira3dPortraitUrl(id) ?? artUrl(`art/portraits/${id}.png`);
 }

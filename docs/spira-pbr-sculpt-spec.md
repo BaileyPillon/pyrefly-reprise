@@ -1,6 +1,6 @@
 # Spira 3D Drop-In Meshy PBR Sculpt Specification
 
-Drop any custom stylized PBR `.glb` file into `public/models-exp/spira-pbr/` using the exact filenames below. `SpiraPbrManifest.ts` automatically detects and loads them ahead of local dev fallbacks with zero code edits!
+Drop any custom stylized PBR `.glb` file into `public/models-exp/spira-pbr/` using the exact filenames below and add its filename stem to `public/spira-pbr-index.json` (e.g. `["seymour-flux", "yunalesca"]`). `SpiraPbrManifest.ts` reads the index once at boot (keeping network requests 404-free) and automatically loads listed sculpts ahead of local fallbacks with zero code edits!
 
 ## Global Export Contract (All Models)
 - **Format:** Binary glTF 2.0 (`.glb`) with embedded PBR textures (`baseColor`, `normal`, `metallicRoughness`), WebP/PNG up to `2048×2048` (target `3–8 MB` per boss).

@@ -3,8 +3,7 @@ import { ProFieldMarks } from '../common/ProFieldMarks.ts'; // lane pro-look: th
 import { HudF1 } from '../hudf1/HudF1.ts'; // lane hud-f1: the Clear Stage layer (inert unless ?hud=f1 / ?pack=demo in Chapter I)
 import '../common/cmd-od-selected.css';
 import '../common/hud-floor.css';
-import './ffx-hud.css';
-import '../spira/spira-hud.css';
+import './ffx-hud.css'; import '../spira/spira-hud.css';
 import { grownFromTopLeft } from '../common/hudTextSize.ts';
 import type {
   AtbSnapshot, AvailableCommand,

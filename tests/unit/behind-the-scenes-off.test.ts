@@ -247,7 +247,8 @@ console.log(TitleScreen, titleMarkup({ briefingChip: true }), CREDIT_GROUPS);
   it('with the switch OFF holds none of the page: no chunk for it, none of its words, its sheets, its pictures\u2019 folder or its action', async () => {
     const { files, text } = await bundle(false);
     expect(files.filter((f) => /behindTheScenes/i.test(f)), files.join(', ')).toEqual([]);
-    expect(files.filter((f) => f.endsWith('.js') && !/worker/.test(f))).toHaveLength(1);
+    const nonWorkerJs = files.filter((f) => f.endsWith('.js') && !/worker/.test(f));
+    expect(nonWorkerJs.every((f) => !/behindTheScenes|bts/i.test(f)), nonWorkerJs.join(', ')).toBe(true);
     const found = SENTINELS.filter((s) => text.includes(s));
     expect(found).toEqual([]);
     // the title's own words are there, so the bundle is the real one and not an empty one

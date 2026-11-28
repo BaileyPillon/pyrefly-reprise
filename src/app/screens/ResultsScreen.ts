@@ -30,6 +30,9 @@ import { DEFEAT_ACTIONS, DEMO_DEFEAT_ACTIONS, desktopPageHtml, pageHeading, resu
 import { isPhoneResults, phoneHeroFigure, phoneHeroHtml, phonePageHtml, phoneShellHtml, RESULTS_PHONE_QUERY } from '../../ui/common/resultsPhone.ts';
 import { victoryLine, victoryTurn, wedgeFallenArt, wedgeFigureId, wedgePortraitId, type VictoryLine } from '../../ui/common/victoryLine.ts';
 import { quietResultsOf } from '../../ui/common/quietResults.ts'; // release 61: FFX-2 Chapter IV's quieter results
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { spira3dPortraitUrl } from '../../ui/ffx/portraits.ts';
 
 export type { ResultsChoice } from '../../ui/common/resultsPage.ts';
 
@@ -224,6 +227,9 @@ export class ResultsScreen extends Screen {
     this.stage.el.classList.add('ig');
     const chapter = getChapter(this.opts.chapterId);
     if (chapter?.game === 'ffx2') this.stage.el.classList.add('ig--ffx2');
+    if (FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced()) {
+      this.stage.el.classList.add('rres--spira3d');
+    }
     if (this.silent) this.stage.el.classList.add('rres--silent');
     if (!this.victory) this.stage.el.classList.add('rres--defeat');
     const withdrew = this.opts.result.outcome === 'escape'; // PR-0215: WITHDREW, not FELL
@@ -359,7 +365,15 @@ export class ResultsScreen extends Screen {
     const chapter = getChapter(this.opts.chapterId);
     const figure = wedgeFigureId(this.victory, this.quip, leaderId(chapter));
     if (!figure) return '';
-    if (this.victory) return victoryHeroHtml(wedgePortraitId(figure, chapter));
+    if (this.victory) {
+      if (FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced()) {
+        const studio = spira3dPortraitUrl(figure);
+        if (studio) {
+          return `<div class="rres__hero-frame rres__hero-frame--3d"><img class="rres__hero rres__hero--3d" src="${studio}" alt="" draggable="false" data-studio3d="1" data-face-crop-manual="1" /></div>`;
+        }
+      }
+      return victoryHeroHtml(wedgePortraitId(figure, chapter));
+    }
     const [hurt, ko] = wedgeFallenArt(chapter, figure).map((p) => (p ? artUrl(p) : '')); // r29 PR-0224: manifest-filtered
     if (!hurt) return '';
     return `<img class="rres__hero rres__hero--fallen" src="${hurt}" data-fallback="${ko}" alt=""

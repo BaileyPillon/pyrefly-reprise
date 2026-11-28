@@ -343,6 +343,8 @@ export class SpiraCameraDirector {
 
         if (flies && actorPos && targetPos) {
           this.cfg.vfx.spawnProjectile(vfxKind, actorPos, targetPos, travelMs / 1000, 1.0);
+        } else if (actorPos && targetPos && vfxKind === 'slash' && ctx.actor.side === 'party') {
+          this.cfg.vfx.spawnDashWisp(actorPos, targetPos, 1.0);
         }
 
         if (at && vfxKind !== 'blitzball') {
@@ -362,6 +364,29 @@ export class SpiraCameraDirector {
       }
 
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
+
+      // Dramatic ascending Sending-Pillar crane shot for Aeon Summons!
+      if (isSummon) {
+        const a = new Vector3(...actorPos);
+        const toPos = new Vector3(a.x + this.cfg.partySign * 2.8, a.y + 3.4, a.z + 5.2);
+        const toLook = new Vector3(a.x, a.y + 2.2, a.z);
+        return this.launch({
+          kind: 'action',
+          duration: 1.45,
+          awaitAt: 0.55,
+          fromPos: this.eye(),
+          fromLook: this.curLook.clone(),
+          fromFov: this.cam.camera.fov,
+          midPos: this.eye().lerp(toPos, 0.55).add(new Vector3(0, 0.45, 0)),
+          midLook: this.curLook.clone().lerp(toLook, 0.6),
+          midFov: this.cfg.idle.fov - 3.5,
+          toPos,
+          toLook,
+          toFov: this.cfg.idle.fov - 5.5,
+          rollPeak: -0.028,
+          rate: this.rateOf(ctx),
+        }).then(() => true);
+      }
 
       // Expedition 33 dynamic action shot: smooth push-in framing attacker & target
       const a = new Vector3(...actorPos);

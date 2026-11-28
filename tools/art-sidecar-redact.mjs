@@ -140,7 +140,20 @@ function writeReplacing(file, data) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, data);
-  renameSync(tmp, file);
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(tmp, file);
+      return;
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : '';
+      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 8) {
+        Atomics.wait(pause, 0, 0, 25 * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 /**

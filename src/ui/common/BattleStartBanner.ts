@@ -31,6 +31,7 @@ import type { GameId } from '../../battle/common/types.ts';
 import { escapeHtml } from './html.ts';
 import { faceImgHtml, faceLayersHtml } from './portrait.ts';
 import { spira3dPortraitUrl } from '../ffx/portraits.ts';
+import { spiraAssetUrl } from '../../engine/spira3d/SpiraAssetUrl.ts';
 import { chapterLabel } from './roman.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { manifestKnowsAssetNow } from '../../engine/ArtManifest.ts';
@@ -207,8 +208,7 @@ export class BattleStartBanner {
 
     if (opts.spira3d && opts.chapterId) {
       const wash = el.querySelector('.bstart__wash') as HTMLElement | null;
-      const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-      if (wash) wash.style.backgroundImage = `url(${base}vistas/${opts.chapterId}.webp)`;
+      if (wash) wash.style.backgroundImage = `url(${spiraAssetUrl(`vistas/${opts.chapterId}.webp`)})`;
     } else {
       if (opts.artKey) {
         const art = el.querySelector('.bstart__art') as HTMLElement | null;

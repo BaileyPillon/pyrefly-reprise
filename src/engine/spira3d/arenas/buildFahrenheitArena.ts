@@ -2,12 +2,11 @@
  * Bespoke Modular 3D Arena — Aboard the Fahrenheit Airship (Evrae).
  *
  * Sunlit high-altitude Al Bhed machina foredeck gliding over racing Spira clouds:
- *  - Riveted steel deck hull flush at `y = 0` with a sleek, LOW tapered prow nose (flush below
- *    `y = 0` so Evrae and the open sky lane are 100% unobstructed!)
- *  - Brushed steel & brass deck paneling, subtle recessed Al Bhed turbine vents, far-side brass rail
- *  - Twin outboard Al Bhed wing-nacelles with actively spinning brass turbine rotors
+ *  - Riveted steel deck hull flush at `y = 0` with sleek low tapered prow & brass edge coaming
+ *  - Sculpted sloped Al Bhed armored bridge superstructure with glowing cyan canopy mullions &
+ *    twin raked brass turbine exhaust funnels (ZERO blocky boxes!)
+ *  - Swept-back tapered Al Bhed airship wings with actively spinning twin-ring brass turbine rotors
  *  - Multi-layered scrolling GLSL volumetric cloud sea rushing beneath the airship
- *  - Soft distant sunlit horizon cloud banks (ZERO primitive cones!)
  */
 
 import {
@@ -121,16 +120,16 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
   const hullDarkMat = trackMat(
     new MeshStandardMaterial({
       color: 0x36495e,
-      roughness: 0.52,
-      metalness: 0.58,
+      roughness: 0.48,
+      metalness: 0.62,
     }),
   );
 
   const brassMat = trackMat(
     new MeshStandardMaterial({
-      color: 0xd6a65c,
-      roughness: 0.34,
-      metalness: 0.74,
+      color: 0xdca95d,
+      roughness: 0.32,
+      metalness: 0.78,
     }),
   );
 
@@ -148,21 +147,21 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
     new MeshBasicMaterial({
       color: 0x7ceaff,
       transparent: true,
-      opacity: 0.64,
+      opacity: 0.72,
       blending: AdditiveBlending,
       depthWrite: false,
     }),
   );
 
-  // 1. Sleek Tapered Al Bhed Airship Foredeck Hull FLUSH at y = 0 (open prow nose pointing +X toward Evrae!)
+  // 1. Sleek Tapered Al Bhed Airship Foredeck Hull FLUSH at y = 0
   const hullShape = new Shape();
-  hullShape.moveTo(-11.0, -5.2);
+  hullShape.moveTo(-11.4, -5.2);
   hullShape.lineTo(3.2, -5.0);
   hullShape.lineTo(8.8, -1.6);
   hullShape.lineTo(10.6, 0.0);
   hullShape.lineTo(8.8, 1.6);
   hullShape.lineTo(3.2, 5.0);
-  hullShape.lineTo(-11.0, 5.2);
+  hullShape.lineTo(-11.4, 5.2);
   hullShape.closePath();
 
   const deckGeo = trackGeo(
@@ -176,16 +175,26 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
   );
   deckGeo.rotateX(Math.PI / 2);
   const deckMesh = new Mesh(deckGeo, steelMat);
-  // Extrude goes downward from y = 0 so walkable top is flush at y = 0.0!
   deckMesh.position.set(0, -0.02, -0.4);
   group.add(deckMesh);
 
-  // Deep lower keel hull strictly underneath the deck (y < -0.8)
-  const keel = new Mesh(trackGeo(new BoxGeometry(16.0, 2.8, 7.6)), hullDarkMat);
-  keel.position.set(-2.5, -2.35, -0.4);
+  // Tapered armored lower keel hull strictly underneath the deck (y < -0.8)
+  const keelShape = new Shape();
+  keelShape.moveTo(-10.8, -4.2);
+  keelShape.lineTo(2.4, -4.0);
+  keelShape.lineTo(7.4, -1.1);
+  keelShape.lineTo(8.6, 0.0);
+  keelShape.lineTo(7.4, 1.1);
+  keelShape.lineTo(2.4, 4.0);
+  keelShape.lineTo(-10.8, 4.2);
+  keelShape.closePath();
+  const keelGeo = trackGeo(new ExtrudeGeometry(keelShape, { depth: 2.4, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.3, bevelSegments: 2 }));
+  keelGeo.rotateX(Math.PI / 2);
+  const keel = new Mesh(keelGeo, hullDarkMat);
+  keel.position.set(0, -0.95, -0.4);
   group.add(keel);
 
-  // Subtle brass prow trim & centerline machina seam
+  // Centerline machina spine plate & glowing recessed energy vents + brass deck cleats
   const centerPlate = new Mesh(trackGeo(new BoxGeometry(15.2, 0.04, 1.25)), hullDarkMat);
   centerPlate.position.set(-1.8, 0.01, -0.4);
   group.add(centerPlate);
@@ -198,48 +207,123 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
     group.add(vent);
   }
 
-  // Far-side safety stanchions & brass rail (-Z side only so camera +Z stays open!)
-  const postGeo = trackGeo(new CylinderGeometry(0.05, 0.06, 0.95, 8));
-  for (let x = -9.2; x <= 2.8; x += 2.4) {
+  // Far-side safety stanchions, angled prow rail & brass deck bollards (-Z side only so camera +Z stays open!)
+  const postGeo = trackGeo(new CylinderGeometry(0.048, 0.064, 0.96, 8));
+  const bollardGeo = trackGeo(new CylinderGeometry(0.14, 0.18, 0.34, 10));
+  for (let x = -9.4; x <= 2.8; x += 2.4) {
     const post = new Mesh(postGeo, brassMat);
     post.position.set(x, 0.48, -5.25);
     group.add(post);
   }
-  const rail = new Mesh(trackGeo(new BoxGeometry(12.6, 0.065, 0.075)), brassMat);
-  rail.position.set(-3.2, 0.92, -5.25);
-  group.add(rail);
+  const rail = new Mesh(trackGeo(new BoxGeometry(12.8, 0.068, 0.075)), brassMat);
+  rail.position.set(-3.3, 0.92, -5.25);
+  const lowerRail = new Mesh(trackGeo(new BoxGeometry(12.8, 0.04, 0.05)), brassMat);
+  lowerRail.position.set(-3.3, 0.48, -5.25);
+  group.add(rail, lowerRail);
 
-  // Aft Al Bhed Bridge Silhouette far behind the party (x = -13.2)
-  const bridgeBase = new Mesh(trackGeo(new BoxGeometry(4.0, 4.4, 8.2)), hullDarkMat);
-  bridgeBase.position.set(-13.0, 1.9, -0.4);
-  const bridgeGlass = new Mesh(trackGeo(new BoxGeometry(0.26, 1.1, 5.0)), cyanGlowMat);
-  bridgeGlass.position.set(-10.95, 2.95, -0.4);
-  const mast = new Mesh(trackGeo(new CylinderGeometry(0.07, 0.14, 5.6, 8)), brassMat);
-  mast.position.set(-12.6, 6.4, -0.4);
-  group.add(bridgeBase, bridgeGlass, mast);
+  for (const [bx, bz] of [
+    [4.4, -4.1],
+    [7.2, -2.35],
+    [4.4, 3.3],
+  ] as const) {
+    const bol = new Mesh(bollardGeo, brassMat);
+    bol.position.set(bx, 0.16, bz);
+    group.add(bol);
+  }
 
-  // 2. Twin Outboard Al Bhed Wing Pylons & Actively Spinning Brass Turbine Rotors
-  const wingGeo = trackGeo(new BoxGeometry(4.2, 0.38, 6.8));
-  const nacelleGeo = trackGeo(new CylinderGeometry(1.05, 1.25, 4.4, 18));
-  const bladeGeo = trackGeo(new BoxGeometry(0.11, 1.88, 0.32));
+  // 2. Sculpted Sloped Al Bhed Armored Bridge Superstructure (replaces boxy cube far aft!)
+  const bridgeGroup = new Group();
+  bridgeGroup.position.set(-11.4, 0, -0.4);
+  const bridgeProfile = new Shape();
+  bridgeProfile.moveTo(-2.6, 0);
+  bridgeProfile.lineTo(2.4, 0);
+  bridgeProfile.lineTo(1.5, 2.6);
+  bridgeProfile.lineTo(0.2, 3.85);
+  bridgeProfile.lineTo(-2.4, 3.6);
+  bridgeProfile.closePath();
+  const bridgeHullGeo = trackGeo(
+    new ExtrudeGeometry(bridgeProfile, {
+      depth: 6.8,
+      bevelEnabled: true,
+      bevelThickness: 0.25,
+      bevelSize: 0.22,
+      bevelSegments: 2,
+    }),
+  );
+  bridgeHullGeo.translate(0, 0, -3.4);
+  const bridgeHull = new Mesh(bridgeHullGeo, hullDarkMat);
+  bridgeGroup.add(bridgeHull);
+
+  // Sloped glowing Al Bhed bridge visor with vertical brass window mullions
+  const visor = new Mesh(trackGeo(new BoxGeometry(0.18, 0.92, 4.8)), cyanGlowMat);
+  visor.position.set(1.62, 2.25, 0);
+  visor.rotation.z = 0.34;
+  bridgeGroup.add(visor);
+  const mullionGeo = trackGeo(new BoxGeometry(0.24, 1.02, 0.11));
+  for (let mz = -1.8; mz <= 1.8; mz += 1.2) {
+    const mul = new Mesh(mullionGeo, brassMat);
+    mul.position.set(1.64, 2.25, mz);
+    mul.rotation.z = 0.34;
+    bridgeGroup.add(mul);
+  }
+
+  // Twin raked brass machina exhaust funnels & comms antenna mast
+  const funnelGeo = trackGeo(new CylinderGeometry(0.32, 0.48, 3.1, 12));
+  for (const fz of [-2.0, 2.0]) {
+    const funnel = new Mesh(funnelGeo, brassMat);
+    funnel.position.set(-0.85, 4.4, fz);
+    funnel.rotation.z = 0.26;
+    bridgeGroup.add(funnel);
+  }
+  const mast = new Mesh(trackGeo(new CylinderGeometry(0.06, 0.13, 5.2, 8)), brassMat);
+  mast.position.set(-0.2, 6.2, 0);
+  const spar = new Mesh(trackGeo(new CylinderGeometry(0.04, 0.04, 2.8, 6)), brassMat);
+  spar.rotation.x = Math.PI / 2;
+  spar.position.set(-0.2, 7.6, 0);
+  bridgeGroup.add(mast, spar);
+  group.add(bridgeGroup);
+
+  // 3. Swept-Back Tapered Al Bhed Airship Wings & Actively Spinning Brass Turbine Rotors
+  const wingShape = new Shape();
+  wingShape.moveTo(-2.4, 0);
+  wingShape.lineTo(1.8, 0);
+  wingShape.lineTo(0.2, 6.8);
+  wingShape.lineTo(-2.8, 6.4);
+  wingShape.closePath();
+  const sweptWingGeo = trackGeo(new ExtrudeGeometry(wingShape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.1, bevelSegments: 2 }));
+  sweptWingGeo.rotateX(Math.PI / 2);
+
+  const nacelleGeo = trackGeo(new CylinderGeometry(1.02, 1.28, 4.6, 20));
+  const cowlingRingGeo = trackGeo(new CylinderGeometry(1.16, 1.16, 0.34, 20, 1, true));
+  const spinnerGeo = trackGeo(new CylinderGeometry(0.18, 0.42, 0.75, 12));
+  const bladeGeo = trackGeo(new BoxGeometry(0.1, 1.92, 0.3));
+
   for (const side of [-1, 1]) {
-    const wing = new Mesh(wingGeo, hullDarkMat);
-    wing.position.set(-3.2, -0.75, side * 8.2 - 0.4);
-    wing.rotation.x = side * 0.08;
+    const wing = new Mesh(sweptWingGeo, hullDarkMat);
+    wing.position.set(-2.2, -0.42, side * 4.5 - 0.4);
+    wing.scale.set(1, 1, side);
+    wing.rotation.x = side * 0.06;
     group.add(wing);
 
     const nacelle = new Mesh(nacelleGeo, steelMat);
     nacelle.rotation.z = Math.PI / 2;
-    nacelle.position.set(-1.6, -0.85, side * 10.3 - 0.4);
+    nacelle.position.set(-1.5, -0.46, side * 8.6 - 0.4);
     group.add(nacelle);
 
-    const ring = new Mesh(trackGeo(new CylinderGeometry(1.12, 1.12, 0.28, 18, 1, true)), brassMat);
-    ring.rotation.z = Math.PI / 2;
-    ring.position.set(0.65, -0.85, side * 10.3 - 0.4);
-    group.add(ring);
+    const ringFront = new Mesh(cowlingRingGeo, brassMat);
+    ringFront.rotation.z = Math.PI / 2;
+    ringFront.position.set(0.8, -0.46, side * 8.6 - 0.4);
+    const ringMid = new Mesh(cowlingRingGeo, brassMat);
+    ringMid.rotation.z = Math.PI / 2;
+    ringMid.position.set(-1.5, -0.46, side * 8.6 - 0.4);
+    group.add(ringFront, ringMid);
 
     const rotor = new Group();
-    rotor.position.set(0.75, -0.85, side * 10.3 - 0.4);
+    rotor.position.set(0.92, -0.46, side * 8.6 - 0.4);
+    const spinner = new Mesh(spinnerGeo, brassMat);
+    spinner.rotation.z = -Math.PI / 2;
+    spinner.position.x = 0.22;
+    rotor.add(spinner);
     for (let b = 0; b < 4; b++) {
       const blade = new Mesh(bladeGeo, brassMat);
       blade.rotation.x = (b / 4) * Math.PI;
@@ -249,7 +333,7 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
     turbines.push(rotor);
   }
 
-  // 3. Multi-Layered Scrolling Volumetric Cloud Sea rushing beneath the hull
+  // 4. Multi-Layered Scrolling Volumetric Cloud Sea rushing beneath the hull
   const cloudPlaneGeo = trackGeo(new PlaneGeometry(280, 240));
   const cloudLayers: readonly { y: number; speed: number; lit: number; shade: number; opacity: number }[] = [
     { y: -6.2, speed: 0.24, lit: 0xffffff, shade: 0xa2cbed, opacity: 0.72 },
@@ -281,7 +365,7 @@ export function buildFahrenheitArena(_opts: ModularArenaOptions = {}): ModularAr
     group.add(mesh);
   }
 
-  // 4. Soft Golden High-Altitude Sunlight Shafts (clean, zero cone spires!)
+  // 5. Soft Golden High-Altitude Sunlight Shafts
   const shafts = createVolumetricShafts(0xfff1c4, [
     { pos: [6.0, -1.5, -8.5], radius: 4.0, height: 22, tiltZ: -0.32, opacity: 0.09 },
     { pos: [-2.0, -1.5, -10.0], radius: 3.4, height: 20, tiltZ: -0.32, opacity: 0.07 },

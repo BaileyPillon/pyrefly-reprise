@@ -227,9 +227,9 @@ export function defaultSettings(): Settings {
     lowEffects: false, ...defaultFxLooks(), ...defaultFxParts(), // eye-candy D's looks and D-317's parts, all ON
     textSize: 1,
     ...ACCESS_DEFAULTS, // REDUCE FLASHES and COLOUR VISION, both off: today's look
-    guideVisible: false,
-    advisorVisible: false,
-    intentVisible: false,
+    guideVisible: true,
+    advisorVisible: true,
+    intentVisible: true,
     ffx2Atb: 'wait',
     ffx2AtbMigrated: true,
     pausePanelsHidden: false,

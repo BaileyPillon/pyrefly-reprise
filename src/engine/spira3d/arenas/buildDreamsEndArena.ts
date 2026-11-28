@@ -4,20 +4,21 @@
  * Climactic FFX finale platform floating in Sin's fiery amber-crimson core:
  *  - Shattered circular obsidian-crystal Blitzball battle platform flush at `y = 0` with
  *    wet planar reflections & glowing golden-cyan pyrefly fissures (`SpiraReflectiveFloor('obsidian-wet')`)
- *  - Sculpted beveled fractured obsidian rim ring (ZERO uniform pentagon rim rocks!)
- *  - Distant hovering ruined Zanarkand Blitzball towers & glowing sphere-ring arches in the Sin abyss
- *  - Balanced atmospheric pyrefly light curtains (rich amber-crimson contrast, ZERO whiteout bloom!)
+ *  - Sculpted fractured obsidian crags jutting around the shattered rim strictly below `y = 0`
+ *  - Floating multi-tiered Art-Deco ruined Zanarkand skyscrapers, broken highway viaducts &
+ *    twin-ring glowing Blitzball stadium hoops suspended in the Sin abyss (ZERO plain boxes!)
+ *  - Balanced atmospheric pyrefly light curtains & rising Sin-core embers
  */
 
 import {
   AdditiveBlending,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
   Group,
+  IcosahedronGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -29,6 +30,26 @@ import {
 import { SpiraReflectiveFloor } from '../SpiraReflectiveFloor.ts';
 import { createVolumetricShafts } from '../SpiraSkyDomes.ts';
 import { makeStonePbrMaps, type ModularArenaBuild, type ModularArenaOptions } from './types.ts';
+
+function buildCragGeometry(radius: number, height: number, seed: number): BufferGeometry {
+  const geo = new IcosahedronGeometry(radius, 2);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const n = Math.sin(x * 2.4 + seed) * Math.cos(z * 2.7 - seed) * 0.25 + Math.sin(y * 3.1 + seed * 2) * 0.18;
+    const s = 0.84 + n;
+    x *= s;
+    y *= height * s;
+    z *= s;
+    // Keep top edge cleanly sheared below arena deck level
+    if (y > 0.18) y = 0.18;
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 const WATERFALL_VERT = /* glsl */ `
   varying vec2 vUv;
@@ -93,7 +114,7 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
   group.name = 'modular-arena:dreams-end';
 
   const obsidianMaps = makeStonePbrMaps('#261d2b', '#4d3138', '#120a14', 4, 611);
-  const ruinMaps = makeStonePbrMaps('#3a2732', '#704440', '#180d14', 3, 612);
+  const ruinMaps = makeStonePbrMaps('#3e2833', '#784842', '#180d14', 3, 612);
 
   const geometries: BufferGeometry[] = [];
   const materials: Array<{ dispose(): void }> = [];
@@ -110,23 +131,23 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
 
   const obsidianMat = trackMat(
     new MeshStandardMaterial({
-      color: 0x342638,
+      color: 0x35263a,
       map: obsidianMaps.map,
       bumpMap: obsidianMaps.bumpMap,
-      bumpScale: 0.16,
-      roughness: 0.52,
-      metalness: 0.28,
+      bumpScale: 0.18,
+      roughness: 0.48,
+      metalness: 0.3,
     }),
   );
 
   const ruinMat = trackMat(
     new MeshStandardMaterial({
-      color: 0x4b333a,
+      color: 0x52363e,
       map: ruinMaps.map,
       bumpMap: ruinMaps.bumpMap,
-      bumpScale: 0.14,
-      roughness: 0.76,
-      metalness: 0.16,
+      bumpScale: 0.15,
+      roughness: 0.74,
+      metalness: 0.18,
     }),
   );
 
@@ -150,7 +171,7 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
     }),
   );
 
-  // 1. Shattered Obsidian-Crystal Blitzball Battle Platform at y = 0 + Clean Beveled Stone Rim
+  // 1. Shattered Obsidian-Crystal Blitzball Battle Platform at y = 0 + Fractured Obsidian Crag Rim
   const floor = new SpiraReflectiveFloor({
     preset: 'obsidian-wet',
     radius: 14.8,
@@ -159,24 +180,37 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
   });
   group.add(floor.mesh);
 
-  const underRock = new Mesh(trackGeo(new CylinderGeometry(15.2, 8.2, 5.2, 32)), obsidianMat);
-  underRock.position.y = -2.64;
+  const underRock = new Mesh(trackGeo(new CylinderGeometry(15.1, 7.6, 5.6, 36)), obsidianMat);
+  underRock.position.y = -2.84;
   group.add(underRock);
 
-  const rimCollar = new Mesh(trackGeo(new TorusGeometry(14.95, 0.42, 10, 64)), obsidianMat);
+  const rimCollar = new Mesh(trackGeo(new TorusGeometry(14.95, 0.36, 10, 64)), obsidianMat);
   rimCollar.rotation.x = Math.PI / 2;
-  rimCollar.position.y = -0.08;
-  group.add(rimCollar);
-
-  const rimGlow = new Mesh(trackGeo(new TorusGeometry(14.75, 0.08, 8, 64)), amberGlowMat);
+  rimCollar.position.y = -0.1;
+  const rimGlow = new Mesh(trackGeo(new TorusGeometry(14.78, 0.075, 8, 64)), amberGlowMat);
   rimGlow.rotation.x = Math.PI / 2;
-  rimGlow.position.y = 0.05;
-  group.add(rimGlow);
+  rimGlow.position.y = 0.04;
+  group.add(rimCollar, rimGlow);
 
-  // 2. Iconic Floating Ruined Zanarkand Blitzball Stadium Spires & Glowing Goal Rings (pushed back cleanly!)
-  const towerGeo = trackGeo(new BoxGeometry(3.2, 18, 3.2));
-  const blitzRingGeo = trackGeo(new TorusGeometry(7.2, 0.34, 10, 48));
-  const spireTopGeo = trackGeo(new CylinderGeometry(0.45, 2.2, 6.8, 6));
+  // Organic fractured obsidian crags clinging to the shattered platform underside (strictly <= 0.05m so sightlines stay open!)
+  const cragCount = 16;
+  for (let i = 0; i < cragCount; i++) {
+    const a = (i / cragCount) * Math.PI * 2 + 0.15;
+    // Skip direct foreground camera gap (+Z)
+    if (Math.sin(a) > 0.65) continue;
+    const crag = new Mesh(trackGeo(buildCragGeometry(1.4 + (i % 3) * 0.45, 1.35 + (i % 2) * 0.5, i * 2.7 + 1)), obsidianMat);
+    crag.position.set(Math.cos(a) * 15.1, -0.55 - (i % 3) * 0.25, Math.sin(a) * 15.1);
+    crag.rotation.y = a;
+    group.add(crag);
+  }
+
+  // 2. Floating Multi-Tiered Ruined Zanarkand Skyscrapers with Jagged Torn Rock Roots & Blitzball Hoops
+  const tierBaseGeo = trackGeo(new CylinderGeometry(1.75, 2.35, 9.5, 8));
+  const tierRootGeo = trackGeo(new CylinderGeometry(2.3, 0.25, 6.8, 7));
+  const tierMidGeo = trackGeo(new CylinderGeometry(1.25, 1.72, 7.8, 8));
+  const spireTopGeo = trackGeo(new CylinderGeometry(0.35, 1.2, 5.4, 6));
+  const blitzOuterGeo = trackGeo(new TorusGeometry(7.6, 0.36, 10, 52));
+  const blitzInnerGeo = trackGeo(new TorusGeometry(6.5, 0.14, 8, 48));
 
   const towerSpecs: readonly [number, number, number, number, number][] = [
     [-28, 3.5, -38, 0.22, 1.05],
@@ -193,23 +227,36 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
     tGroup.rotation.set(tilt * 0.4, i * 0.7, tilt);
     tGroup.scale.setScalar(scale);
 
-    const shaft = new Mesh(towerGeo, ruinMat);
+    const b1 = new Mesh(tierBaseGeo, ruinMat);
+    const rootCone = new Mesh(tierRootGeo, obsidianMat);
+    rootCone.position.y = -7.8;
+    const b2 = new Mesh(tierMidGeo, ruinMat);
+    b2.position.y = 8.4;
     const cap = new Mesh(spireTopGeo, obsidianMat);
-    cap.position.y = 12.2;
-    tGroup.add(shaft, cap);
+    cap.position.y = 14.6;
+    tGroup.add(b1, rootCone, b2, cap);
 
     if (i < 3) {
-      const ring = new Mesh(blitzRingGeo, i === 2 ? cyanGlowMat : amberGlowMat);
-      ring.position.set(0, 5.5, 0);
+      const ring = new Mesh(blitzOuterGeo, i === 2 ? cyanGlowMat : amberGlowMat);
+      ring.position.set(0, 6.2, 0);
       ring.rotation.set(0.42, i * 0.9, 0.28);
-      tGroup.add(ring);
+      const inner = new Mesh(blitzInnerGeo, i === 2 ? amberGlowMat : cyanGlowMat);
+      inner.position.copy(ring.position);
+      inner.rotation.set(0.42, i * 0.9 + 0.3, 0.28);
+      tGroup.add(ring, inner);
     }
 
     group.add(tGroup);
     orbiters.push({ obj: tGroup, baseY: y, phase: i * 1.4, bobSpeed: 0.32 + (i % 3) * 0.1, spinSpeed: (i % 2 === 0 ? 1 : -1) * 0.03 });
   }
 
-  // 3. Subtle Golden-Amber Pyrefly Waterfalls in the Deep Sin Core (balanced opacity so bloom stays crisp!)
+  // Shattered floating Zanarkand highway viaduct arcs curving through the Sin abyss
+  const viaductArc = new Mesh(trackGeo(new TorusGeometry(34, 0.9, 8, 42, Math.PI * 0.45)), ruinMat);
+  viaductArc.position.set(4, -6, -42);
+  viaductArc.rotation.set(0.24, -0.18, 0.38);
+  group.add(viaductArc);
+
+  // 3. Subtle Golden-Amber Pyrefly Waterfalls in the Deep Sin Core
   const fallGeo = trackGeo(new PlaneGeometry(14, 34));
   const fallMat = trackMat(
     new ShaderMaterial({
@@ -238,7 +285,7 @@ export function buildDreamsEndArena(opts: ModularArenaOptions = {}): ModularAren
   }
 
   // 4. Rising Molten Sin-Core Ember & Pyrefly Sparks
-  const emberCount = opts.quality === 'low' ? 110 : 240;
+  const emberCount = opts.quality === 'low' ? 110 : 250;
   const ePos = new Float32Array(emberCount * 3);
   const eSeed = new Float32Array(emberCount * 3);
   for (let i = 0; i < emberCount; i++) {

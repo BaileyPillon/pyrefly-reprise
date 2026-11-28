@@ -28,6 +28,7 @@ export interface StudioPortraitConfig {
   readonly bg: string;
   readonly rim: number;
   readonly yaw?: number;
+  readonly offsetX?: number;
 }
 
 export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<string> {
@@ -95,10 +96,11 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
 
   const cam = new PerspectiveCamera(28, 1, 0.02, 500);
   const targetY = h * cfg.focusY;
+  const targetX = h * (cfg.offsetX ?? 0);
   const span = Math.max(h * cfg.zoom, Math.min(size.x, h) * 0.34);
   const dist = (span / Math.tan((14 * Math.PI) / 180)) * 0.88;
-  cam.position.set(dist * 0.14, targetY + h * 0.025, dist);
-  cam.lookAt(0, targetY, 0);
+  cam.position.set(targetX + dist * 0.14, targetY + h * 0.025, dist);
+  cam.lookAt(targetX, targetY, 0);
 
   renderer.render(scene, cam);
   const url = canvas.toDataURL('image/webp', 0.92);

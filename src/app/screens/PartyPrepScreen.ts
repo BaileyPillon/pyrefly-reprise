@@ -31,6 +31,7 @@ import { createStage, type Stage } from '../../ui/common/LetterboxStage.ts';
 import { escapeHtml } from '../../ui/common/html.ts'; import { keyHint } from '../../ui/common/padGlyphs.ts'; import { chapterNumeral } from '../../ui/common/roman.ts';
 import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
 import { rosterHtml, slotsHtml, statSheetHtml } from './PartyPrepContent.ts';
+import { spira3dVistaUrl } from './frontend/chapterPlates.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { installPhonePrep, type PhonePrep } from './party-prep/phonePrep.ts';
 import { labelPrepPanel, prepTabsHtml, PREP_PANEL_ID } from './party-prep/prepTabs.ts'; // the strip as a real tab list (release 68)
@@ -158,9 +159,12 @@ export class PartyPrepScreen extends Screen implements FlowScreen<boolean> {
     this.stage = createStage(this.root, 'prep');
     this.stage.el.classList.add('ig');
     if (this.chapter.game === 'ffx2') this.stage.el.classList.add('ig--ffx2');
+    const vista3d = spira3dVistaUrl(this.chapter.id);
+    if (vista3d) this.stage.el.classList.add('prep--spira3d');
+    const washBg = vista3d ?? artUrl(`art/backdrops/${backdropFileOf(this.chapter.sceneKey)}.png`);
 
     this.stage.stage.innerHTML = `
-      <div class="prep__wash" style="background-image:url(${artUrl(`art/backdrops/${backdropFileOf(this.chapter.sceneKey)}.png`)})"></div>
+      <div class="prep__wash" style="background-image:url(${washBg})"></div>
       <div class="prep__veil"></div>
 
       <div class="prep__eyebrow">

@@ -6,6 +6,7 @@ import {
 } from '../common/portrait.ts';
 import { manifestKnowsAssetNow } from '../../engine/ArtManifest.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
+import { spira3dRuntimeEnabled, spiraAssetUrl } from '../../engine/spira3d/SpiraAssetUrl.ts';
 
 /**
  * Art the build-time manifest positively denies — skip the layer rather than
@@ -157,8 +158,7 @@ const STUDIO_3D_PORTRAITS: Readonly<Record<string, string>> = {
 export function spira3dPortraitUrl(key: string): string | null {
   const mapped = STUDIO_3D_PORTRAITS[key];
   if (!mapped) return null;
-  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  return `${base}models-exp/portraits/${mapped}.webp`;
+  return spiraAssetUrl(`models-exp/portraits/${mapped}.webp`);
 }
 
 export function portraitChipHtml(
@@ -173,7 +173,9 @@ export function portraitChipHtml(
     bodyId && !knownAbsent(`art/characters/${bodyId}/idle.png`)
       ? `<img src="${artUrl(`art/characters/${bodyId}/idle.png`)}" alt="" data-role="portrait-img" data-body-id="${bodyId}" style="${bodyHeadCropStyle()};z-index:1" />`
       : '';
-  const studioKey = (portraitKey && STUDIO_3D_PORTRAITS[portraitKey] ? portraitKey : undefined) ?? (bodyId && STUDIO_3D_PORTRAITS[bodyId] ? bodyId : undefined);
+  const studioKey = spira3dRuntimeEnabled()
+    ? ((portraitKey && STUDIO_3D_PORTRAITS[portraitKey] ? portraitKey : undefined) ?? (bodyId && STUDIO_3D_PORTRAITS[bodyId] ? bodyId : undefined))
+    : undefined;
   const studioSrc = studioKey ? spira3dPortraitUrl(studioKey) : null;
   const studioImg = studioSrc
     ? `<img src="${studioSrc}" alt="" data-role="portrait-img" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:3" />`

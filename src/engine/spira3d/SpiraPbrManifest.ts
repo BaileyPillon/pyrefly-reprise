@@ -33,6 +33,23 @@ export interface SpiraPbrAssetSpec {
 
 export const SPIRA_PBR_DIR = 'models-exp/spira-pbr';
 
+let pbrIndexPromise: Promise<ReadonlySet<string>> | null = null;
+
+/**
+ * Fetch the tiny `public/spira-pbr-index.json` allow-list once so drop-in PBR GLBs load cleanly
+ * with ZERO speculative 404 console errors when the drop-in folder is empty.
+ */
+export function loadSpiraPbrIndex(base = '/'): Promise<ReadonlySet<string>> {
+  if (!pbrIndexPromise) {
+    const cleanBase = base.endsWith('/') ? base : `${base}/`;
+    pbrIndexPromise = fetch(`${cleanBase}spira-pbr-index.json`)
+      .then((res) => (res.ok ? (res.json() as Promise<unknown>) : []))
+      .then((list) => new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []))
+      .catch(() => new Set<string>());
+  }
+  return pbrIndexPromise;
+}
+
 /** Canonical drop-in manifest for all Flagship 3D bosses & extra Aeons. */
 export const SPIRA_PBR_MANIFEST: Readonly<Record<string, SpiraPbrAssetSpec>> = {
   'seymour-flux': {

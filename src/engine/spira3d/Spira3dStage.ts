@@ -51,8 +51,10 @@ import { shapeStage } from '../ffx3d/models.ts';
 import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
 import type { Spot } from '../../scenes/index.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
+import { SpiraContactShadows } from './SpiraContactShadows.ts';
+import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
-import { candidateAssetPaths, rippedStageForced } from './SpiraPbrManifest.ts';
+import { candidateAssetPaths, loadSpiraPbrIndex, rippedStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
 import { Spira3dVfx, type SpiraStatusAuraKind } from './Spira3dVfx.ts';
@@ -449,7 +451,7 @@ function makeSpiritCore(colorHex: number, height: number): { root: Group; update
 }
 
 export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuildOptions = {}): Promise<SceneBuild> {
-  const base = import.meta.env.BASE_URL;
+  const base = spiraBaseUrl();
   const group = new Group();
   group.name = `spira3d:${spec.key}`;
 
@@ -481,6 +483,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           ? 'dreams-end-sin'
           : 'gagazet-squall');
   const skyDome = createSpiraSkyDome(skyPreset, 230);
+  if (skyPreset === 'fahrenheit-daylight') {
+    // Rotate solar corona clear of both the left HUD & Evrae's silhouette so azure sky & wings read with crisp contrast
+    skyDome.mesh.rotation.y = 1.95;
+  }
   group.add(skyDome.mesh);
 
   // 2. Calibrated 3-Point Hero PBR Lighting + Warm Rim + Character Fill
@@ -506,7 +512,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
 
   const vfx = new Spira3dVfx('ffx');
   const glyphs = new SpiraFaythGlyphs();
-  group.add(vfx.group, glyphs.group);
+  const shadows = new SpiraContactShadows(0.015, spec.theme === 'zanarkand' ? 0.72 : 0.94);
+  group.add(vfx.group, glyphs.group, shadows.group);
 
   // 4. Build Bespoke Modular PBR Arena (default) or load local converted GLB (`?stage=rip`)
   const useModular = Boolean(spec.modularArena) && !rippedStageForced();
@@ -532,7 +539,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     }
   };
 
-  /** Resolve a flagship actor through `SpiraPbrManifest` (drop-in Meshy PBR first, local fallback second). */
+  const pbrIndex = await loadSpiraPbrIndex(base);
+
+  /** Resolve a flagship actor through `SpiraPbrManifest` (drop-in Meshy PBR if indexed, local fallback second). */
   const loadResolvedActor = async (
     id: string,
     fallbackFile: string | null,
@@ -540,6 +549,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   ): Promise<{ scene: Object3D; animations: AnimationClip[]; emissiveLift: number } | null> => {
     const candidates = candidateAssetPaths(id, fallbackFile, explicitLift);
     for (const c of candidates) {
+      if (c.source === 'pbr-dropin') {
+        const fileName = c.relPath.split('/').pop() ?? '';
+        if (!pbrIndex.has(fileName) && !pbrIndex.has(c.relPath)) continue;
+      }
       const parsed = await loadGlb(c.relPath);
       if (parsed) return { ...parsed, emissiveLift: c.emissiveLift };
     }
@@ -689,12 +702,26 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const colorTmp = new Color();
   let clock = 0;
 
+  const shadowPosTmp = new Vector3();
+
   const updateCustomActors = (dt: number): void => {
     const scene = group.parent;
     if (!scene) return;
+    shadows.beginFrame();
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
       const id = child.name;
+
+      // Ground every live visible 3D fighter with a soft height-reactive contact shadow
+      const childAlpha = child.visible ? child.alpha * (1 - Math.min(1, Math.max(0, Number.isFinite(child.dissolveLevel) ? child.dissolveLevel : 0))) : 0;
+      if (childAlpha > 0.05 && child.lifeState !== 'down' && !hiddenOnlyIds.has(id)) {
+        child.getWorldPosition(shadowPosTmp);
+        const bossSpec = spec.bosses.find((b) => b.id === id);
+        const liftOffset = bossSpec?.liftY ?? 0;
+        const innerY = Math.max(0, internalsOf(child)?.inner.position.y ?? 0);
+        const radius = bossSpec ? Math.min(2.1, Math.max(0.85, bossSpec.height * 0.4)) : customModels.has(id) ? 1.35 : 0.68;
+        shadows.sync(id, shadowPosTmp.x, shadowPosTmp.y + innerY + liftOffset, shadowPosTmp.z, radius, childAlpha);
+      }
 
       if (hiddenOnlyIds.has(id)) {
         hidePaintedFigure(child);
@@ -743,21 +770,29 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
 
     // Synchronize subtle persistent 3D status auras on all live actors
     const statusPriority: readonly SpiraStatusAuraKind[] = ['zombie', 'poison', 'haste', 'protect', 'shell', 'regen'];
+    const liveStatuses = scene.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
-      const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
-      if (!checker || child.lifeState === 'down' || !child.visible) {
+      if (child.lifeState === 'down' || !child.visible) {
         vfx.syncStatusAura(child.name, null, null);
         continue;
       }
-      const found = statusPriority.find((st) => checker.call(child, st)) ?? null;
+      const actorStatuses = liveStatuses?.[child.name];
+      const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
+      let found: SpiraStatusAuraKind | null = null;
+      if (actorStatuses && actorStatuses.length > 0) {
+        found = statusPriority.find((st) => actorStatuses.includes(st)) ?? null;
+      } else if (checker) {
+        found = statusPriority.find((st) => checker.call(child, st)) ?? null;
+      }
       if (found) {
-        const wp = child.getWorldPosition(new Vector3());
-        vfx.syncStatusAura(child.name, [wp.x, wp.y, wp.z], found);
+        child.getWorldPosition(shadowPosTmp);
+        vfx.syncStatusAura(child.name, [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z], found);
       } else {
         vfx.syncStatusAura(child.name, null, null);
       }
     }
+    shadows.endFrame();
   };
 
   const benchSlots: Spot[] = [
@@ -813,6 +848,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       boundCustom.clear();
       boundCores.clear();
       modularArena?.dispose();
+      shadows.dispose();
       glyphs.dispose();
       vfx.dispose();
       pyreflies.dispose();

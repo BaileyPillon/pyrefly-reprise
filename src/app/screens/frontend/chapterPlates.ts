@@ -23,14 +23,14 @@
  */
 
 import { artThumbUrl, artUrl } from '../../../engine/PaintedArt.ts';
+import { spiraAssetUrl } from '../../../engine/spira3d/SpiraAssetUrl.ts';
 import { inArtNamespace } from '../../../data/art/artNamespace.ts';
 import { FLAGSHIP_3D_SET, type ChapterTile } from './chapterGrid.ts';
 
 /** Real in-engine 3D vista renders captured from the live 3D arenas (`public/vistas/<id>.webp`). */
 export function spira3dVistaUrl(chapterId: string): string | null {
   if (!FLAGSHIP_3D_SET.has(chapterId)) return null;
-  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  return `${base}vistas/${chapterId}.webp`;
+  return spiraAssetUrl(`vistas/${chapterId}.webp`);
 }
 
 /**

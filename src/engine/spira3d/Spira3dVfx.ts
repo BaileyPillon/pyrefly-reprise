@@ -266,26 +266,59 @@ export class Spira3dVfx {
     });
   }
 
-  /** Wakka's iconic FFX Blitzball lob -> target strike -> buoyant rebound catch! */
+  /** Wakka's iconic FFX Besaid Aurochs Blitzball lob -> target strike -> buoyant rebound catch with water spray! */
   private spawnBlitzballArc(start: Vector3, end: Vector3, halfDur: number, scale: number): void {
     const g = new Group();
-    const ballMat = new MeshBasicMaterial({ color: 0x45c8ff });
+    const ballMat = new MeshBasicMaterial({ color: 0x2ebfff });
     const stripeMat = new MeshBasicMaterial({
-      color: 0xffd24a,
+      color: 0xffd74a,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const wakeMat = new MeshBasicMaterial({
+      color: 0xa4f4ff,
+      transparent: true,
+      opacity: 0.72,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     const ball = new Mesh(this.ballGeo, ballMat);
-    ball.scale.setScalar(1.05 * scale);
-    const ring = new Mesh(this.auraRingGeo, stripeMat);
-    ring.scale.setScalar(0.38 * scale);
-    ball.add(ring);
+    ball.scale.setScalar(1.12 * scale);
+    // Two intersecting golden Blitzball seam hoops so the spin reads unmistakably in motion!
+    const ring1 = new Mesh(this.auraRingGeo, stripeMat);
+    ring1.scale.setScalar(0.39 * scale);
+    const ring2 = new Mesh(this.auraRingGeo, stripeMat);
+    ring2.scale.setScalar(0.39 * scale);
+    ring2.rotation.y = Math.PI / 2;
+    ball.add(ring1, ring2);
     g.add(ball);
 
-    const light = new PointLight(0x6ad6ff, 4.0, 7);
+    const wake: Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const m = new Mesh(this.shardGeo, wakeMat);
+      m.scale.setScalar((0.55 - i * 0.07) * scale);
+      g.add(m);
+      wake.push(m);
+    }
+
+    const light = new PointLight(0x6ad6ff, 4.8, 8);
     g.add(light);
+
+    const sampleAt = (prog: number, out: Vector3): Vector3 => {
+      if (prog < 0.5) {
+        const u = prog * 2.0;
+        out.lerpVectors(start, end, u);
+        out.y += Math.sin(u * Math.PI) * 1.45;
+      } else {
+        const u = (prog - 0.5) * 2.0;
+        out.lerpVectors(end, start, u);
+        out.y += Math.sin(u * Math.PI) * 2.25;
+      }
+      return out;
+    };
+    const tmp = new Vector3();
 
     let impacted = false;
     this.addBurst({
@@ -294,26 +327,70 @@ export class Spira3dVfx {
       age: 0,
       duration: halfDur * 2.0,
       update: (p, dt) => {
-        if (p < 0.5) {
-          const u = p * 2.0;
-          ball.position.lerpVectors(start, end, u);
-          ball.position.y += Math.sin(u * Math.PI) * 1.4;
-        } else {
-          if (!impacted) {
-            impacted = true;
-            this.spawn('slash', [end.x, end.y - 1.25, end.z], scale * 0.95);
-          }
-          const u = (p - 0.5) * 2.0;
-          ball.position.lerpVectors(end, start, u);
-          ball.position.y += Math.sin(u * Math.PI) * 2.15;
+        sampleAt(p, ball.position);
+        if (p >= 0.5 && !impacted) {
+          impacted = true;
+          this.spawn('slash', [end.x, end.y - 1.25, end.z], scale * 1.0);
         }
-        ball.rotation.x += dt * 18;
-        ball.rotation.z += dt * 12;
+        for (let i = 0; i < wake.length; i++) {
+          const wp = Math.max(0, p - (i + 1) * 0.025);
+          sampleAt(wp, tmp);
+          wake[i]!.position.copy(tmp);
+          wake[i]!.rotation.z += dt * 10;
+        }
+        ball.rotation.x += dt * 20;
+        ball.rotation.z += dt * 14;
+        wakeMat.opacity = 0.68 * (1 - Math.abs(p - 0.5) * 1.2);
         light.position.copy(ball.position);
       },
       dispose: () => {
         ballMat.dispose();
         stripeMat.dispose();
+        wakeMat.dispose();
+      },
+    });
+  }
+
+  /** Crisp foot-level dust & cyan pyrefly trail bursting behind a hero launching into a melee sprint! */
+  spawnDashWisp(from: readonly [number, number, number], to: readonly [number, number, number], scale = 1.0): void {
+    const g = new Group();
+    const wispMat = new MeshBasicMaterial({
+      color: this.game === 'ffx2' ? 0xffbce2 : 0x9cf0ff,
+      transparent: true,
+      opacity: 0.72,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const start = new Vector3(from[0], from[1] + 0.35, from[2]);
+    const end = new Vector3(to[0], to[1] + 0.45, to[2]);
+    const motes: Array<{ mesh: Mesh; u: number; off: Vector3 }> = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new Mesh(this.shardGeo, wispMat);
+      m.scale.set(0.2 * scale, 0.2 * scale, 0.75 * scale);
+      const u = i / 9;
+      motes.push({
+        mesh: m,
+        u,
+        off: new Vector3((Math.random() - 0.5) * 0.45, Math.random() * 0.65, (Math.random() - 0.5) * 0.45),
+      });
+      g.add(m);
+    }
+    this.addBurst({
+      group: g,
+      light: null,
+      age: 0,
+      duration: 0.38,
+      update: (p, dt) => {
+        wispMat.opacity = Math.max(0, 0.72 * (1 - p));
+        for (const item of motes) {
+          const t = Math.min(1, item.u * 0.75 + p * 0.45);
+          item.mesh.position.lerpVectors(start, end, t).add(item.off);
+          item.mesh.position.y += p * 0.4;
+          item.mesh.rotation.y += dt * 8;
+        }
+      },
+      dispose: () => {
+        wispMat.dispose();
       },
     });
   }

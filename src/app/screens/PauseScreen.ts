@@ -22,6 +22,8 @@
  */
 
 import { getChapterMeta, type ChapterMeta } from '../../data/chapter-meta.ts';
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { audio } from '../../audio/index.ts';
 import { Screen } from '../Screen.ts';
 import type { Button, InputSnapshot } from '../Input.ts';
@@ -85,6 +87,9 @@ export class PauseScreen extends Screen {
     this.stage = createFullBleedStage(this.root, 'pause');
     this.stage.el.classList.add('ig');
     if (this.opts.chapter.game === 'ffx2') this.stage.el.classList.add('ig--ffx2');
+    if (FLAGSHIP_3D_SET.has(this.opts.chapter.id) && !classic2dForced()) {
+      this.stage.el.classList.add('pause--spira3d');
+    }
 
     this.view = new PauseView(this.stage.stage, {
       chapter: this.opts.chapter,

@@ -234,7 +234,7 @@ export class Spira3dActionMotion implements ActionMotionPort {
       actor.setPose('idle');
       await Promise.all([
         actor.moveTo(run.home, backMs, cubicOut),
-        !instant && backMs > 30 ? actor.hop(run.agile ? 0.56 : 0.22, backMs) : Promise.resolve(),
+        !instant && backMs > 30 ? actor.hop(run.agile ? 0.64 : 0.24, backMs) : Promise.resolve(),
       ]);
     } finally {
       ownPlace(run.figure, false);
