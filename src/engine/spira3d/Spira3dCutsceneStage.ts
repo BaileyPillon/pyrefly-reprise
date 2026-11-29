@@ -27,32 +27,37 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import { LAKE_NATIVE_HEIGHT, type LakeId } from '../../data/ffx/lake-models.ts';
 import { WENDIGO_CHAPTER_ID } from '../../data/ffx/wendigo-ids.ts';
-import { fetchGlb, loadLakeModels, type LakeModels } from '../lake3d/load.ts';
+import { fetchGlb } from '../lake3d/load.ts';
 import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
-import { patchRim } from '../yrp3d/rim.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
 import { makeStonePbrMaps } from './arenas/types.ts';
 import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
-import { candidateAssetPaths, loadSpiraPbrIndex } from './SpiraPbrManifest.ts';
+import { loadSpiraHdActor, SPIRA_HD_HEIGHT, type SpiraHdActorId, type SpiraHdActorModel } from './SpiraHdPartySkin.ts';
+import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
-import { computePosedBox } from './Spira3dStage.ts';
+import { computePosedBox, prepareFfxHdStage, type FfxStagePrepOptions } from './Spira3dStage.ts';
+
+interface CutsceneStageGlbSpec extends FfxStagePrepOptions {
+  readonly file: string;
+}
 
 interface CutsceneChapterConfig {
   readonly arena: ModularArenaId | 'lake-macalania' | 'bevelle-3d';
+  readonly stageGlb?: CutsceneStageGlbSpec;
   readonly sky: SpiraSkyPreset;
   readonly theme: PyreflyTheme;
   readonly fogColor: number;
-  readonly party: readonly LakeId[];
+  readonly party: readonly SpiraHdActorId[];
   readonly bossId: string;
   readonly bossHeight: number;
+  readonly bossYaw?: number;
   readonly bossLiftY?: number;
   readonly keyColor: number;
   readonly rimColor: number;
@@ -75,48 +80,56 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
   'wendigo-lake': LAKE_CUTSCENE_CONFIG,
   'seymour-flux': {
     arena: 'gagazet',
+    stageGlb: { file: 'models-exp/spira-stages/stage-gagazet.glb', scale: 0.78, offset: [0, 0, -1.5], yaw: -Math.PI * 0.5, flipX: true, autoGroundFloor: true, emissiveLift: 0.04 },
     sky: 'gagazet-squall',
     theme: 'gagazet',
     fogColor: 0x18314f,
     party: ['tidus', 'yuna', 'kimahri'],
     bossId: 'seymour-flux',
     bossHeight: 4.1,
-    keyColor: 0xd8ecff,
-    rimColor: 0xffd089,
+    bossYaw: -0.78,
+    keyColor: 0xeaf4ff,
+    rimColor: 0xffd796,
   },
   'evrae-airship': {
     arena: 'fahrenheit',
+    stageGlb: { file: 'models-exp/spira-stages/stage-fahrenheit.glb', scale: 0.62, offset: [-1.8, -3.02, -3.8], yaw: Math.PI * 0.65, flipX: true, isFahrenheitDeck: false, autoGroundFloor: false, hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/], emissiveLift: 0.04 },
     sky: 'fahrenheit-daylight',
     theme: 'fahrenheit',
     fogColor: 0x5c96cc,
     party: ['tidus', 'wakka', 'rikku'],
     bossId: 'evrae',
     bossHeight: 4.5,
+    bossYaw: -Math.PI / 2 + 0.52,
     bossLiftY: 0.55,
-    keyColor: 0xfff3d8,
+    keyColor: 0xfff4df,
     rimColor: 0x8be2ff,
   },
   yunalesca: {
     arena: 'zanarkand-dome',
+    stageGlb: { file: 'models-exp/spira-stages/stage-dome.glb', scale: 0.56, offset: [0, 0, -2.0], yaw: Math.PI * 0.85, flipX: true, autoGroundFloor: true, emissiveLift: 0.05 },
     sky: 'zanarkand-twilight',
     theme: 'zanarkand',
     fogColor: 0x211838,
     party: ['tidus', 'yuna', 'auron'],
     bossId: 'yunalesca',
     bossHeight: 4.5,
+    bossYaw: -0.45,
     bossLiftY: 0.15,
-    keyColor: 0xffe6c2,
-    rimColor: 0xd0a2ff,
+    keyColor: 0xfff0d6,
+    rimColor: 0xd0a8ff,
   },
   'braskas-final-aeon': {
     arena: 'dreams-end',
+    stageGlb: { file: 'models-exp/spira-stages/stage-dreams-end.glb', scale: 0.54, offset: [0, 0, -1.0], flipX: true, autoGroundFloor: true, hiddenMeshes: [/^FBXASC050_Shape1/, /^FBXASC051_Shape0/, /^FBXASC056_0Shape/, /^FBXASC048_Shape0/, /^FBXASC056_Shape1/, /^FBXASC056_Shape2/], emissiveLift: 0.05 },
     sky: 'dreams-end-sin',
     theme: 'dreams-end',
     fogColor: 0x3b1312,
     party: ['tidus', 'yuna', 'auron'],
     bossId: 'braskas-final-aeon',
     bossHeight: 4.5,
-    keyColor: 0xffd2a1,
+    bossYaw: -0.46,
+    keyColor: 0xffd6a8,
     rimColor: 0x7bdfff,
   },
   'ffx2-bahamut': {
@@ -155,7 +168,8 @@ export class Spira3dCutsceneStage {
 
   private readonly cfg: CutsceneChapterConfig;
   private readonly sky: SpiraSkyDomeHandle | null = null;
-  private readonly modular: ModularArenaBuild | null = null;
+  private modular: ModularArenaBuild | null = null;
+  private stageRoot: Object3D | null = null;
   private readonly lakeStage: LakeStage | null = null;
   private readonly bevelleFloor: SpiraReflectiveFloor | null = null;
   private readonly bevelleShafts: VolumetricShaftsHandle | null = null;
@@ -172,7 +186,7 @@ export class Spira3dCutsceneStage {
   private readonly extraPartyRoots: Object3D[] = [];
   private readonly focusMap = new Map<string, ActorFocus>();
   private lakeProps: Props | null = null;
-  private partyModels: LakeModels | null = null;
+  private readonly hdPartyModels: SpiraHdActorModel[] = [];
   private bossRoot: Object3D | null = null;
 
   private readonly camPos = new Vector3(-3.8, 2.55, 8.8);
@@ -241,8 +255,11 @@ export class Spira3dCutsceneStage {
       this.sky = createSpiraSkyDome(this.cfg.sky, 220);
       if (this.cfg.sky === 'gagazet-squall') this.sky.mesh.rotation.y = 1.65;
       if (this.cfg.sky === 'fahrenheit-daylight') this.sky.mesh.rotation.y = 1.95;
-      this.modular = buildModularSpiraArena(this.cfg.arena, { quality });
-      this.scene.add(this.sky.mesh, this.modular.group);
+      this.scene.add(this.sky.mesh);
+      if (!this.cfg.stageGlb || modularStageForced()) {
+        this.modular = buildModularSpiraArena(this.cfg.arena, { quality });
+        this.scene.add(this.modular.group);
+      }
     }
 
     this.lookBiome =
@@ -267,15 +284,24 @@ export class Spira3dCutsceneStage {
       };
     }
 
-    // Calibrated 3-point hero cutscene lighting (softer exposure on snowy Gagazet to prevent mane/tunic blowout)
-    const snowSoft = this.cfg.sky === 'gagazet-squall' ? 0.68 : 1.0;
-    const key = new DirectionalLight(this.cfg.keyColor, 2.65 * snowSoft);
-    key.position.set(-10, 18, 14);
-    const rim = new DirectionalLight(this.cfg.rimColor, 2.0 * snowSoft);
+    // Calibrated 3-point filmic cutscene lighting + real 2048x2048 PCFSoftShadowMap shadows
+    const key = new DirectionalLight(this.cfg.keyColor, 2.75);
+    key.position.set(-10, 19, 14);
+    key.castShadow = true;
+    key.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 55;
+    key.shadow.camera.left = -10;
+    key.shadow.camera.right = 10;
+    key.shadow.camera.top = 10;
+    key.shadow.camera.bottom = -10;
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.025;
+    const rim = new DirectionalLight(this.cfg.rimColor, 1.9);
     rim.position.set(14, 12, -14);
-    const fill = new DirectionalLight(0xb6dcff, 1.35 * snowSoft);
+    const fill = new DirectionalLight(0xb0d6ff, 0.78);
     fill.position.set(4, 8, 14);
-    const hemi = new HemisphereLight(this.cfg.keyColor, 0x262a42, 1.15 * snowSoft);
+    const hemi = new HemisphereLight(this.cfg.keyColor, 0x242840, 0.88);
     this.scene.add(key, rim, fill, hemi);
     this.lights.push(key, rim, fill, hemi);
 
@@ -287,7 +313,7 @@ export class Spira3dCutsceneStage {
       center: [0, 0, -2],
     });
     this.glyphs = new SpiraFaythGlyphs();
-    this.shadows = new SpiraContactShadows(0.015, 0.85);
+    this.shadows = new SpiraContactShadows(0.014, 0.36);
     this.scene.add(this.pyreflies.points, this.glyphs.group, this.shadows.group);
 
     // Pre-register actor spatial anchors so speaker cuts work immediately even while GLBs stream in
@@ -323,6 +349,27 @@ export class Spira3dCutsceneStage {
     ]);
     const loader = new GLTFLoader();
 
+    // Load real compressed Square Enix FFX HD 3D stage for flagship FFX cutscenes (matches battle arena 1:1!)
+    if (this.cfg.stageGlb && !this.modular) {
+      const stageSpec = this.cfg.stageGlb;
+      void fetchGlb(`${base}${stageSpec.file}`).then(async (bytes) => {
+        if (!bytes || this.disposed) return;
+        try {
+          const gltf = await loader.parseAsync(bytes, '');
+          if (this.disposed) return;
+          const root = gltf.scene;
+          prepareFfxHdStage(root, stageSpec);
+          this.stageRoot = root;
+          this.scene.add(root);
+        } catch {
+          if (!this.disposed && !this.modular && this.cfg.arena !== 'lake-macalania' && this.cfg.arena !== 'bevelle-3d') {
+            this.modular = buildModularSpiraArena(this.cfg.arena, { quality: 'high' });
+            this.scene.add(this.modular.group);
+          }
+        }
+      });
+    }
+
     if (this.cfg.arena === 'bevelle-3d') {
       // Load ALL THREE real animated FFX-2 Gullwings (Yuna, Rikku, Paine) playing their live idle clips (ZERO T-pose!)
       const yrpCast: readonly { id: string; file: string; spot: readonly [number, number, number]; height: number }[] = [
@@ -342,17 +389,14 @@ export class Spira3dCutsceneStage {
               const m = o as Mesh;
               if (!m.isMesh) return;
               m.frustumCulled = false;
+              m.castShadow = true;
+              m.receiveShadow = true;
               const mats = Array.isArray(m.material) ? m.material : [m.material];
               for (const mat of mats) {
                 const std = mat as MeshStandardMaterial;
                 if (std?.isMeshStandardMaterial) {
                   std.roughness = 0.68;
                   std.metalness = 0.08;
-                  if (std.map) {
-                    std.emissive.setRGB(0.16, 0.16, 0.16);
-                    std.emissiveMap = std.map;
-                    std.emissiveIntensity = 1.0;
-                  }
                   patchSpiraPbr(std, { biome: this.lookBiome, role: 'hero', hasAuthoredPbr: Boolean(std.normalMap) });
                 }
               }
@@ -383,14 +427,6 @@ export class Spira3dCutsceneStage {
         }),
       );
     } else {
-      const loadParty = loadLakeModels({
-        base,
-        heights: LAKE_NATIVE_HEIGHT,
-        eager: this.cfg.party,
-        skip: ['valefor', 'ifrit', 'ixion', 'shiva', 'wendigo', 'lake-guardian-a', 'lake-guardian-b'],
-        warn: () => {},
-      });
-
       if (this.cfg.arena === 'lake-macalania') {
         void loadProps({ base }).then((p) => {
           if (this.disposed) return p.dispose();
@@ -399,21 +435,26 @@ export class Spira3dCutsceneStage {
         });
       }
 
-      const party = await loadParty;
+      // Load real Square Enix FFX HD heroes holding their signature weapons!
+      const loadedHeroes = await Promise.all(
+        this.cfg.party.map(async (id, i) => ({
+          id,
+          spot: PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!,
+          model: await loadSpiraHdActor(id, base, this.lookBiome, loader),
+        })),
+      );
       if (this.disposed) {
-        party.dispose();
+        for (const h of loadedHeroes) h.model?.dispose();
         return;
       }
-      this.partyModels = party;
-      this.cfg.party.forEach((id, i) => {
-        const m = party.models.get(id);
-        const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
-        if (!m) return;
-        m.setYaw(Math.PI / 2 - 0.52);
-        m.fitTo(LAKE_NATIVE_HEIGHT[id]);
-        m.root.position.set(sp[0], sp[1], sp[2]);
-        this.scene.add(m.root);
-      });
+      for (const h of loadedHeroes) {
+        if (!h.model) continue;
+        h.model.setYaw(Math.PI / 2 - 0.52);
+        h.model.fitTo(SPIRA_HD_HEIGHT[h.id]);
+        h.model.root.position.set(h.spot[0], h.spot[1], h.spot[2]);
+        this.scene.add(h.model.root);
+        this.hdPartyModels.push(h.model);
+      }
     }
 
     // Load boss via SpiraPbrManifest (skipping unindexed spira-pbr drop-ins for ZERO 404s!)
@@ -444,23 +485,18 @@ export class Spira3dCutsceneStage {
           const mesh = o as Mesh;
           if (!mesh.isMesh) return;
           mesh.frustumCulled = false;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const mat of mats) {
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
               const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
-              if (hasAuthoredPbr) {
-                if (std.emissiveMap) {
-                  std.emissive.setRGB(1, 1, 1);
-                  std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.35);
-                }
-              } else if (std.map && c.emissiveLift > 0.1) {
-                std.emissive.setRGB(c.emissiveLift, c.emissiveLift, c.emissiveLift);
-                std.emissiveMap = std.map;
-                std.emissiveIntensity = 1.0;
+              if (hasAuthoredPbr && std.emissiveMap) {
+                std.emissive.setRGB(1, 1, 1);
+                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.2);
               }
               patchSpiraPbr(std, { biome: this.lookBiome, role: 'boss', skinBoost: /sss|skin|face/i.test(std.name || ''), hasAuthoredPbr });
-              patchRim(std);
             }
           }
         });
@@ -486,7 +522,7 @@ export class Spira3dCutsceneStage {
         }
         fit.add(root);
         fit.position.set(BOSS_SPOT[0], BOSS_SPOT[1] + (this.cfg.bossLiftY ?? 0), BOSS_SPOT[2]);
-        fit.rotation.y = -Math.PI / 2 + 0.3;
+        fit.rotation.y = this.cfg.bossYaw ?? -Math.PI / 2 + 0.3;
         this.bossRoot = fit;
         this.scene.add(fit);
         break;
@@ -566,10 +602,8 @@ export class Spira3dCutsceneStage {
     this.pyreflies.update(this.clock);
     this.glyphs.update(step);
 
-    if (this.partyModels) {
-      for (const id of this.cfg.party) {
-        this.partyModels.models.get(id)?.update(step, reducedMotion);
-      }
+    for (const m of this.hdPartyModels) {
+      m.update(step, reducedMotion);
     }
     if (!reducedMotion) {
       for (const m of this.mixers) m.update(step);
@@ -594,8 +628,10 @@ export class Spira3dCutsceneStage {
     this.bossRoot = null;
     for (const r of this.extraPartyRoots) r.removeFromParent();
     this.extraPartyRoots.length = 0;
-    this.partyModels?.dispose();
-    this.partyModels = null;
+    for (const m of this.hdPartyModels) m.dispose();
+    this.hdPartyModels.length = 0;
+    this.stageRoot?.removeFromParent();
+    this.stageRoot = null;
     this.lakeProps?.dispose();
     this.lakeProps = null;
     this.modular?.dispose();

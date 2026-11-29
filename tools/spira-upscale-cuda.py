@@ -54,22 +54,35 @@ def upscale_tiled(model, img_t, scale=4, tile=512, overlap=32):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--in", dest="inp", required=True)
-    p.add_argument("--out", dest="out", required=True)
+    p.add_argument("--in", dest="inp")
+    p.add_argument("--out", dest="out")
     p.add_argument("--model", default="D:/Tools/ComfyUI/ComfyUI/models/upscale_models/RealESRGAN_x4plus.pth")
+    p.add_argument("pairs", nargs="*", help="Optional batch input=output pairs")
     args = p.parse_args()
+
+    jobs = []
+    if args.inp and args.out:
+        jobs.append((args.inp, args.out))
+    for pair in args.pairs:
+        if "=" not in pair:
+            p.error(f"Expected input=output pair, got: {pair}")
+        inp, out = pair.split("=", 1)
+        jobs.append((inp, out))
+    if not jobs:
+        p.error("Provide --in/--out or one or more input=output pairs")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     loaded = ModelLoader().load_from_file(args.model)
     model = loaded.model.to(device).eval()
 
-    im = Image.open(args.inp).convert("RGB")
-    arr = np.asarray(im, dtype=np.float32) / 255.0
-    t = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device)
-    out = upscale_tiled(model, t, scale=loaded.scale)
-    out_np = (out.squeeze(0).permute(1, 2, 0).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
-    Image.fromarray(out_np, mode="RGB").save(args.out, format="PNG")
-    print(f"[upscale-cuda] {im.size} -> {out_np.shape[1]}x{out_np.shape[0]} on {device}")
+    for inp, out_path in jobs:
+        im = Image.open(inp).convert("RGB")
+        arr = np.asarray(im, dtype=np.float32) / 255.0
+        t = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device)
+        out = upscale_tiled(model, t, scale=loaded.scale)
+        out_np = (out.squeeze(0).permute(1, 2, 0).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
+        Image.fromarray(out_np, mode="RGB").save(out_path, format="PNG")
+        print(f"[upscale-cuda] {inp.split('/')[-1]} {im.size} -> {out_np.shape[1]}x{out_np.shape[0]} on {device}", flush=True)
 
 
 if __name__ == "__main__":

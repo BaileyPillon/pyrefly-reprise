@@ -82,6 +82,9 @@ export const GradeShader = {
     uConeCol: { value: new Vector4(0.7, 0.88, 1.0, 0) },
     /** x how beam-like (0 smooth .. 1 beams), y the beams' drift clock, z the frame's aspect. */
     uConeP: { value: new Vector3(0.45, 0, 1.78) },
+    // --- Release 82 Real Spira 3D Filmic Pipeline: opt-in ACES Filmic Tone Mapping + exact sRGB encode (0 = legacy untouched).
+    uFilmic: { value: 0 },
+    uFilmicExposure: { value: 1.0 },
   },
 
   vertexShader: /* glsl */ `
@@ -120,8 +123,40 @@ export const GradeShader = {
     uniform vec4 uCone;
     uniform vec4 uConeCol;
     uniform vec3 uConeP;
+    uniform float uFilmic;
+    uniform float uFilmicExposure;
 
     varying vec2 vUv;
+
+    // Stephen Hill RRT+ODT ACES Filmic Tone Mapping (matches Three.js ACESFilmicToneMapping / Unreal Engine)
+    vec3 acesRrtAndOdtFit(vec3 v) {
+      vec3 a = v * (v + 0.0245786) - 0.000090537;
+      vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+      return a / b;
+    }
+
+    vec3 acesFilmicToneMap(vec3 color) {
+      const mat3 ACESInputMat = mat3(
+        vec3(0.59719, 0.07600, 0.02840),
+        vec3(0.35458, 0.90834, 0.13383),
+        vec3(0.04823, 0.01566, 0.83777)
+      );
+      const mat3 ACESOutputMat = mat3(
+        vec3( 1.60475, -0.10208, -0.00327),
+        vec3(-0.53108,  1.10813, -0.07276),
+        vec3(-0.07367, -0.00605,  1.07602)
+      );
+      color *= 1.0 / 0.6;
+      color = ACESInputMat * color;
+      color = acesRrtAndOdtFit(color);
+      color = ACESOutputMat * color;
+      return clamp(color, 0.0, 1.0);
+    }
+
+    vec3 linearToSrgbExact(vec3 lin) {
+      vec3 s = clamp(lin, 0.0, 1.0);
+      return mix(s * 12.92, 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), s));
+    }
 
     float hash21(vec2 p) {
       p = fract(p * vec2(123.34, 456.21));
@@ -145,57 +180,72 @@ export const GradeShader = {
       // A painted figure writes 0 into the frame's alpha (BloomMask.ts), everything else 1: figm is how far this pixel is a figure that shows its own colour.
       float figm = figureTrue > 0.0 ? (1.0 - clamp(texel.a, 0.0, 1.0)) * figureTrue : 0.0;
       vec3 rawc = c;
+      float luma = 0.0;
 
-      // lift / gamma / gain
-      c = c * gain + lift;
-      c = pow(max(c, 0.0), vec3(1.0) / max(gamma, vec3(0.001)));
+      if (uFilmic > 0.5) {
+        // Real Spira 3D PBR Filmic Pipeline: linear exposure -> ACES Filmic RRT+ODT -> exact sRGB transfer
+        c = max(c * uFilmicExposure * gain + lift, 0.0);
+        c = acesFilmicToneMap(c);
+        c = linearToSrgbExact(c);
 
-      // split-tone: push the shadows toward a single hue before saturation, so
-      // the darks stay coloured instead of collapsing to neutral black
-      float shadowMask = 1.0 - smoothstep(0.0, 0.45, dot(c, vec3(0.2126, 0.7152, 0.0722)));
-      c = mix(c, c * shadowTint * 2.0, shadowMask * shadowTintAmount);
-
-      // saturation around Rec.709 luma
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(luma), c, saturation);
-
-      // eye-candy A2: the chapter's look LUT (a no-op at lookAmount 0)
-      if (lookAmount > 0.0) {
-        vec3 u = sqrt(clamp(c * 0.5, 0.0, 1.0));
-        vec3 looked = texture(uLook, u * (31.0 / 32.0) + 0.5 / 32.0).rgb;
-        c = mix(c, looked, lookAmount);
+        // Subtle shadow split-tone & gentle saturation polish in display-referred space
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      }
-
-      // the room's haze: a veil of hazeColor over everything that is not a painted figure (the figure mix below puts the figure's own colour over it), thicker or thinner
-      // from the bottom of the frame to its top, like a graduated filter. (0, 0, 0) is no haze: nothing in this block runs.
-      if (hazeAmount.x + hazeAmount.y + hazeAmount.z > 0.0) {
-        float hz = vUv.y < 0.5 ? mix(hazeAmount.x, hazeAmount.y, vUv.y * 2.0) : mix(hazeAmount.y, hazeAmount.z, vUv.y * 2.0 - 1.0);
-        hz *= 1.0 - hazeSide * smoothstep(0.2, 0.5, abs(vUv.x - 0.5));
-        c = mix(c, hazeColor, clamp(hz, 0.0, 1.0));
+        float shadowMask = 1.0 - smoothstep(0.0, 0.42, luma);
+        c = mix(c, c * shadowTint * 1.65, shadowMask * shadowTintAmount);
+        c = mix(vec3(luma), c, saturation);
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      }
+      } else {
+        // lift / gamma / gain
+        c = c * gain + lift;
+        c = pow(max(c, 0.0), vec3(1.0) / max(gamma, vec3(0.001)));
 
-      // the pro arena's cone of light (lane pro-look): a soft cone from the room's one light falling toward the floor, beams in it, laid on the graded stage (screen blend); a figure takes a fifth of it. Zero strength skips it.
-      if (uConeCol.w > 0.0) {
-        vec2 cd = vec2((vUv.x - uCone.x) * uConeP.z, uCone.y - vUv.y);
-        float cdist = length(cd) + 1e-4;
-        float cas = atan(cd.x, max(cd.y, 1e-3)) / uCone.z;
-        float cg = exp(-cas * cas) * smoothstep(-0.03, 0.02, cd.y) * exp(-cdist / uCone.w);
-        float cang = atan(cd.x, max(cd.y, 1e-3));
-        float beam = (sin(cang * 6.1 + 0.7 + uConeP.y * 0.05) + sin(cang * 9.7 + 2.9 - uConeP.y * 0.04) + sin(cang * 13.3 + 4.1 + uConeP.y * 0.03) + sin(cang * 7.9 + 1.3)) * 0.25;
-        cg *= 1.0 - uConeP.x + uConeP.x * (0.5 + 0.5 * beam);
-        float ck = cg * uConeCol.w * (1.0 - 0.8 * (1.0 - clamp(texel.a, 0.0, 1.0)));
-        c = 1.0 - (1.0 - c) * (1.0 - uConeCol.rgb * ck);
-        luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      }
+        // split-tone: push the shadows toward a single hue before saturation, so
+        // the darks stay coloured instead of collapsing to neutral black
+        float shadowMask = 1.0 - smoothstep(0.0, 0.45, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+        c = mix(c, c * shadowTint * 2.0, shadowMask * shadowTintAmount);
 
-      // release 39: the figure's own colour, through the sRGB encode (the chain works in linear light and nothing else encodes it)
-      if (figm > 0.0) {
-        vec3 s = clamp(rawc - (bloomRemove > 0.0 ? texture2D(tBloom, vUv).rgb : vec3(0.0)), 0.0, 1.0);
-        vec3 enc = mix(s * 12.92, 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), s));
-        c = mix(c, enc, figm);
+        // saturation around Rec.709 luma
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(luma), c, saturation);
+
+        // eye-candy A2: the chapter's look LUT (a no-op at lookAmount 0)
+        if (lookAmount > 0.0) {
+          vec3 u = sqrt(clamp(c * 0.5, 0.0, 1.0));
+          vec3 looked = texture(uLook, u * (31.0 / 32.0) + 0.5 / 32.0).rgb;
+          c = mix(c, looked, lookAmount);
+          luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
+
+        // the room's haze: a veil of hazeColor over everything that is not a painted figure (the figure mix below puts the figure's own colour over it), thicker or thinner
+        // from the bottom of the frame to its top, like a graduated filter. (0, 0, 0) is no haze: nothing in this block runs.
+        if (hazeAmount.x + hazeAmount.y + hazeAmount.z > 0.0) {
+          float hz = vUv.y < 0.5 ? mix(hazeAmount.x, hazeAmount.y, vUv.y * 2.0) : mix(hazeAmount.y, hazeAmount.z, vUv.y * 2.0 - 1.0);
+          hz *= 1.0 - hazeSide * smoothstep(0.2, 0.5, abs(vUv.x - 0.5));
+          c = mix(c, hazeColor, clamp(hz, 0.0, 1.0));
+          luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
+
+        // the pro arena's cone of light (lane pro-look): a soft cone from the room's one light falling toward the floor, beams in it, laid on the graded stage (screen blend); a figure takes a fifth of it. Zero strength skips it.
+        if (uConeCol.w > 0.0) {
+          vec2 cd = vec2((vUv.x - uCone.x) * uConeP.z, uCone.y - vUv.y);
+          float cdist = length(cd) + 1e-4;
+          float cas = atan(cd.x, max(cd.y, 1e-3)) / uCone.z;
+          float cg = exp(-cas * cas) * smoothstep(-0.03, 0.02, cd.y) * exp(-cdist / uCone.w);
+          float cang = atan(cd.x, max(cd.y, 1e-3));
+          float beam = (sin(cang * 6.1 + 0.7 + uConeP.y * 0.05) + sin(cang * 9.7 + 2.9 - uConeP.y * 0.04) + sin(cang * 13.3 + 4.1 + uConeP.y * 0.03) + sin(cang * 7.9 + 1.3)) * 0.25;
+          cg *= 1.0 - uConeP.x + uConeP.x * (0.5 + 0.5 * beam);
+          float ck = cg * uConeCol.w * (1.0 - 0.8 * (1.0 - clamp(texel.a, 0.0, 1.0)));
+          c = 1.0 - (1.0 - c) * (1.0 - uConeCol.rgb * ck);
+          luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
+
+        // release 39: the figure's own colour, through the sRGB encode (the chain works in linear light and nothing else encodes it)
+        if (figm > 0.0) {
+          vec3 s = clamp(rawc - (bloomRemove > 0.0 ? texture2D(tBloom, vUv).rgb : vec3(0.0)), 0.0, 1.0);
+          vec3 enc = mix(s * 12.92, 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), s));
+          c = mix(c, enc, figm);
+          luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
       }
 
       // film grain: fine, animated, and strongest in the mid-tones so it reads

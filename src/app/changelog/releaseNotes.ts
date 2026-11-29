@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '82',
+    date: '2026-11-29',
+    lines: [
+      { tag: 'FFX', text: 'All seven party heroes, their signature weapons, and summon Aeons now render with authentic high-definition Spira 3D models and battle animations.' },
+      { tag: 'FFX', text: 'Braska’s Final Aeon, Lady Yunalesca, Seymour Flux, Evrae, Bahamut, Anima, and the Yu Pagodas now use remastered high-detail 3D models with full PBR textures.' },
+      { tag: 'FFX', text: 'The title campfire, Mt. Gagazet, the Fahrenheit, Zanarkand Dome, and Dream’s End now run on authentic Spira 3D stage geometry with true scale and framing.' },
+      { tag: 'Both', text: 'Every 3D title vista, cutscene, and battle now uses ACES Filmic tone mapping, balanced sky lighting, and real-time dynamic character shadows.' },
+      { tag: 'Both', text: 'All eighteen character, Aeon, and boss portraits and all six chapter atlas vistas have been re-rendered in the upgraded 3D engine.' },
+    ],
+  },
+  {
     release: '81',
     date: '2026-11-28',
     lines: [

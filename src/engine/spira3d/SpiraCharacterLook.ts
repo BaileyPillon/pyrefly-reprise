@@ -275,14 +275,14 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
   const rimCol = new Color(spec.rimTint);
   const sssCol = new Color(spec.sssTint);
 
-  const sssStrength = opts.skinBoost ? 0.16 : opts.role === 'boss' ? 0.1 : 0.08;
-  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 1.15 : 0.72);
-  const rimPower = opts.role === 'boss' ? 2.8 : 3.2;
+  const sssStrength = opts.skinBoost ? 0.14 : opts.role === 'boss' ? 0.08 : 0.07;
+  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 0.95 : 0.62);
+  const rimPower = opts.role === 'boss' ? 3.1 : 3.4;
 
-  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 1.05 : 0.72) : 0.68;
-  if (mat.normalMap) {
-    if (!mat.normalScale) mat.normalScale = new Vector2(1.2, 1.2);
-    else mat.normalScale.set(Math.max(mat.normalScale.x, 1.15), Math.max(mat.normalScale.y, 1.15));
+  // Respect authored GLB normalScale (gentle 0.42..0.68 on FFX HD faces/cloth!) instead of forcing deep-fried >=1.15 bumps
+  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 0.85 : 0.58) : 0.64;
+  if (mat.normalMap && !mat.normalScale) {
+    mat.normalScale = new Vector2(0.55, 0.55);
   }
 
   const tag = `spira-pbr2:${opts.biome}:${opts.role}:${opts.skinBoost ? 'sss' : 'std'}`;

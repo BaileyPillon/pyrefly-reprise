@@ -441,7 +441,8 @@ export function packPbrGlb({
 
   const finalBin = Buffer.concat(newBinParts);
   gltf.buffers = [{ byteLength: finalBin.length }];
-  gltf.asset = { ...(gltf.asset ?? {}), version: '2.0', generator: 'Echoes of Spira PBR Remaster' };
+  gltf.asset = { version: '2.0', generator: 'Echoes of Spira HD' };
+  if (gltf.scenes?.[0]?.extras?.ffx?.provenance) delete gltf.scenes[0].extras.ffx.provenance;
 
   const jsonRaw = Buffer.from(JSON.stringify(gltf), 'utf8');
   const jsonPad = pad4(jsonRaw.length) - jsonRaw.length;

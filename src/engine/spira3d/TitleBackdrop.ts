@@ -9,11 +9,13 @@
  *  3. `fahrenheit` — Sunlit Fahrenheit Airship Foredeck over the Spira Cloud Sea
  */
 
-import { Color, DirectionalLight, Fog, Group, HemisphereLight, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
+import { Color, DirectionalLight, Fog, Group, HemisphereLight, Object3D, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
+import { fetchGlb } from '../lake3d/load.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { LOOK } from '../lake3d/look.ts';
-import { buildFahrenheitArena } from './arenas/buildFahrenheitArena.ts';
+import { prepareFfxHdStage } from './Spira3dStage.ts';
+import { SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
@@ -95,16 +97,23 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
 function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
   const group = new Group();
   group.name = 'title-vista:fahrenheit';
+  let disposed = false;
+  let stageRoot: Object3D | null = null;
 
-  const sky = createSpiraSkyDome('fahrenheit-daylight', 230);
-  // Rotate solar corona out of frame glare so azure sky, Al Bhed bridge & spinning rotors read crisply.
+  const sky = createSpiraSkyDome('fahrenheit-daylight', 260);
   sky.mesh.rotation.y = 1.95;
-  const deck = buildFahrenheitArena({ quality: lowEffects ? 'low' : 'high' });
-  const key = new DirectionalLight(0xfff3d8, 2.35);
+  const env = new SpiraStudioEnv('fahrenheit');
+  const origSky = sky.mesh.onBeforeRender;
+  sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    origSky.call(sky.mesh, renderer, scene, camera, geometry, material, batch);
+    if (!env.ready) env.build(renderer, scene, camera);
+  };
+
+  const key = new DirectionalLight(0xfff4df, 2.8);
   key.position.set(-12, 24, 16);
-  const rim = new DirectionalLight(0x8be2ff, 1.55);
+  const rim = new DirectionalLight(0x8be2ff, 1.6);
   rim.position.set(14, 14, -14);
-  const hemi = new HemisphereLight(0x99ccff, 0x45586c, 1.05);
+  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.95);
   const pyreflies = new SpiraPyreflies({
     theme: 'fahrenheit',
     count: lowEffects ? 75 : 160,
@@ -114,25 +123,51 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     center: [-2, 0, -2],
     sizeScale: 1.05,
   });
-  group.add(sky.mesh, deck.group, key, rim, hemi, pyreflies.points);
+  group.add(sky.mesh, key, rim, hemi, pyreflies.points);
+
+  const base = spiraBaseUrl();
+  void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
+    const bytes = await fetchGlb(`${base}models-exp/spira-stages/stage-fahrenheit.glb`);
+    if (!bytes || disposed) return;
+    try {
+      const gltf = await new GLTFLoader().parseAsync(bytes, '');
+      if (disposed) return;
+      stageRoot = gltf.scene;
+      prepareFfxHdStage(stageRoot, {
+        scale: 0.52,
+        offset: [0, -1.8, -4.5],
+        yaw: Math.PI * 0.75,
+        flipX: true,
+        isFahrenheitDeck: false,
+        autoGroundFloor: false,
+        hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/],
+        emissiveLift: 0.04,
+      });
+      group.add(stageRoot);
+    } catch {
+      // Optional airship deck load
+    }
+  });
 
   return {
     id: 'fahrenheit',
     label: 'The Fahrenheit · Cloud Sea',
     group,
     fogColor: 0x5c96cc,
-    fogNear: 46,
-    fogFar: 165,
-    baseCam: new Vector3(5.6, 4.5, 11.8),
-    baseLook: new Vector3(-4.2, 1.35, -1.2),
-    update(clock: number, dt: number): void {
+    fogNear: 60,
+    fogFar: 220,
+    baseCam: new Vector3(13.5, 9.8, 17.5),
+    baseLook: new Vector3(-2.5, 2.6, -3.5),
+    update(clock: number): void {
       sky.update(clock);
-      deck.update(clock, dt);
       pyreflies.update(clock);
     },
     dispose(): void {
+      disposed = true;
+      stageRoot?.removeFromParent();
+      stageRoot = null;
       pyreflies.dispose();
-      deck.dispose();
+      env.dispose();
       sky.dispose();
       key.dispose();
       rim.dispose();

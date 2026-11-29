@@ -296,11 +296,14 @@ export class TitleScreen extends Screen {
       this.backdrop3d.resize(window.innerWidth || 1280, window.innerHeight || 720);
       this.app.renderer.applyPalette({
         name: 'spira-title-3d',
-        exposure: 1.05,
-        bloomThreshold: 0.78,
-        bloomStrength: 0.45,
-        bloomRadius: 0.7,
-        vignette: 0.22,
+        filmic: true,
+        exposure: 1.08,
+        saturation: 1.06,
+        bloomThreshold: 1.02,
+        bloomStrength: 0.28,
+        bloomRadius: 0.58,
+        vignette: 0.24,
+        vignetteRadius: 0.84,
         grain: 0.008,
         tiltMaxBlur: 0,
       });

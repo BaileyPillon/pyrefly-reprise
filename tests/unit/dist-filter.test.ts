@@ -69,6 +69,12 @@ describe('what never ships', () => {
       'models-exp/windwaker/props/pistol.glb', // the swappable weapons
       'models-exp/windwaker/temple/wall.glb', // and the swappable temple pieces
       'models-exp\\windwaker\\rikku.glb', // either slash
+      'models-exp/spira-hd/tidus.glb',
+      'models-exp/spira-hd/weapons.json',
+      'models-exp/spira-stages/stage-gagazet.glb',
+      'models-exp/spira-pbr/braskas-final-aeon.glb',
+      'models-exp/portraits/tidus.webp',
+      'models-exp/vistas/seymour-flux.webp',
       'assets/index-4f2a.js',
       'index.html',
     ]) {

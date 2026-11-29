@@ -23,6 +23,7 @@ import {
   selectForVerification,
   verifyLive,
   withoutCloudflareBeacon,
+  withoutCloudflareJsd,
 } from '../../tools/artifact-manifest.mjs';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -185,5 +186,19 @@ describe('verifyLive against a host that adds the beacon for browsers', () => {
     const r = await check();
     expect(r).toMatchObject({ result: 'PASS', checked: 2, missing: [], assetCacheControl: { path: 'assets/index-Abc123.js', value: 'public, max-age=31536000, immutable' } });
     expect(r.notes.join('\n')).toMatch(/_headers is part of this artifact and was not downloaded.*max-age=31536000, immutable/);
+  });
+
+  it('PASS when Cloudflare Bot Fight Mode injects its JS Detection inline script alone or alongside the Web Analytics beacon, and rejects spoofed inline scripts', async () => {
+    const JSD =
+      `<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62424f8fc90a4b9',t:'MTc5NTk4MTg1OA=='};var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62424f8fc90a4b9',a=document.createElement('script');a.src=u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;document.body.appendChild(a);c()}})();</script>`;
+    expect(withoutCloudflareJsd(Buffer.from(inject(PAGE, JSD, ''))).jsdCount).toBe(1);
+    expect(withoutCloudflareJsd(Buffer.from(inject(PAGE, JSD, ''))).bytes.toString()).toBe(PAGE);
+    expect(withoutCloudflareJsd(Buffer.from(inject(PAGE, '<script>alert(1)</script>', ''))).jsdCount).toBe(0);
+
+    behaviour.plain = (page) => inject(page, JSD, '');
+    behaviour.browser = (page) => inject(inject(page, JSD, ''), BEACON);
+    const r = await check();
+    expect(r).toMatchObject({ result: 'PASS', liveManifest: 'match', mismatched: [], missing: [], checked: 2 });
+    expect(r.browserPages['index.html']).toMatch(/Web Analytics beacon.*JS Detection script/);
   });
 });

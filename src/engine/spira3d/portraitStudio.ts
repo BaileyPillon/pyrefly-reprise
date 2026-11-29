@@ -30,6 +30,8 @@ export interface StudioPortraitConfig {
   readonly rim: number;
   readonly yaw?: number;
   readonly offsetX?: number;
+  readonly camYOffset?: number;
+  readonly clipName?: string;
 }
 
 export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<string> {
@@ -62,18 +64,25 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
   const hemi = new HemisphereLight(0xa4d2ff, 0x221a30, 1.2);
   scene.add(key, fill, rim, hemi);
 
-  if (gltf.animations && gltf.animations.length > 0) {
-    const idle = gltf.animations.find((a) => a.name.toLowerCase().includes('idle')) ?? gltf.animations[0]!;
+  if (cfg.clipName !== 'none' && gltf.animations && gltf.animations.length > 0) {
+    const picked =
+      (cfg.clipName ? gltf.animations.find((a) => a.name.toLowerCase() === cfg.clipName!.toLowerCase()) : undefined) ??
+      gltf.animations.find((a) => a.name.toLowerCase().includes('idle')) ??
+      gltf.animations[0]!;
     const mixer = new AnimationMixer(model);
-    mixer.clipAction(idle).play();
+    mixer.clipAction(picked).play();
     mixer.update(0.15);
   }
 
   model.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
-    mesh.frustumCulled = false;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (mats.every((m) => /cloth_ribbon/i.test(m?.name || ''))) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.frustumCulled = false;
     for (const m of mats) {
       const std = m as MeshStandardMaterial;
       if (std.isMeshStandardMaterial) {
@@ -111,7 +120,7 @@ export async function renderPortraitDataUrl(cfg: StudioPortraitConfig): Promise<
   const targetX = h * (cfg.offsetX ?? 0);
   const span = Math.max(h * cfg.zoom, Math.min(size.x, h) * 0.34);
   const dist = (span / Math.tan((14 * Math.PI) / 180)) * 0.88;
-  cam.position.set(targetX + dist * 0.14, targetY + h * 0.025, dist);
+  cam.position.set(targetX + dist * 0.14, targetY + h * (cfg.camYOffset ?? 0.025), dist);
   cam.lookAt(targetX, targetY, 0);
 
   renderer.render(scene, cam);

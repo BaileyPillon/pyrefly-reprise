@@ -42,11 +42,10 @@ import { LightRig } from '../Lighting.ts';
 import { PaintedActor } from '../PaintedActor.ts';
 import type { ScenePalette } from '../Renderer.ts';
 import { disposeSkeletonsUnder } from '../skeletons.ts';
-import { LAKE_NATIVE_HEIGHT, type LakeId } from '../../data/ffx/lake-models.ts';
-import { fetchGlb, loadLakeModels, type LakeModels } from '../lake3d/load.ts';
-import { hidePaintedFigure, internalsOf, LakeSkin } from '../lake3d/skin.ts';
+import type { LakeId } from '../../data/ffx/lake-models.ts';
+import { fetchGlb } from '../lake3d/load.ts';
+import { hidePaintedFigure, internalsOf } from '../lake3d/skin.ts';
 import { tapDirector, type BeatListener } from '../lake3d/beats.ts';
-import { patchRim } from '../yrp3d/rim.ts';
 import { shapeStage } from '../ffx3d/models.ts';
 import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
 import type { Spot } from '../../scenes/index.ts';
@@ -55,7 +54,8 @@ import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraChara
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
-import { candidateAssetPaths, loadSpiraPbrIndex, rippedStageForced } from './SpiraPbrManifest.ts';
+import { SpiraHdPartySkin, type SpiraHdActorId } from './SpiraHdPartySkin.ts';
+import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
 import { Spira3dVfx, type SpiraStatusAuraKind } from './Spira3dVfx.ts';
@@ -82,6 +82,10 @@ export interface SpiraArenaSpec {
   readonly stageScale: number;
   readonly stageOffset: readonly [number, number, number];
   readonly stageYaw?: number;
+  /** Flip FFX Y-down stages upright via `rotation.x = Math.PI` (`(x, -y, -z)`). Defaults to `true` when `!isFahrenheitDeck`. */
+  readonly stageFlipX?: boolean;
+  /** Optional node/mesh name patterns to hide (e.g. baked FFX sky cards or low-poly cutout ribbons). */
+  readonly stageHiddenMeshes?: readonly RegExp[];
   readonly stageEmissiveLift?: number;
   /** Optional post-grade overrides (e.g., daylight bloom threshold for sunlit Evrae aboard the Fahrenheit). */
   readonly paletteOverrides?: Partial<ScenePalette>;
@@ -113,19 +117,19 @@ export interface SpiraArenaSpec {
 }
 
 export const SPIRA_3D_PALETTE: ScenePalette = {
-  name: 'spira-3d-pbr',
+  name: 'spira-3d-filmic',
+  filmic: true,
   lift: [0, 0, 0],
-  gamma: [2.15, 2.15, 2.15],
-  gain: [1.05, 1.05, 1.05],
-  saturation: 1.12,
-  vignette: 0.16,
-  vignetteRadius: 0.88,
+  gain: [1.0, 1.0, 1.0],
+  saturation: 1.06,
+  vignette: 0.2,
+  vignetteRadius: 0.86,
   shadowTintAmount: 0,
-  grain: 0.007,
+  grain: 0.006,
   exposure: 1.08,
-  bloomThreshold: 0.88,
-  bloomStrength: 0.36,
-  bloomRadius: 0.65,
+  bloomThreshold: 1.08,
+  bloomStrength: 0.22,
+  bloomRadius: 0.56,
   tiltMaxBlur: 0,
   figureBloomMask: 0,
 };
@@ -157,7 +161,7 @@ export function computePosedBox(root: Object3D): Box3 {
 
   root.traverse((o) => {
     const mesh = o as Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.isMesh || !mesh.visible || !mesh.geometry) return;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos || pos.count === 0) return;
 
@@ -191,7 +195,7 @@ function isEffectivelyVisible(o: Object3D | null): boolean {
 }
 
 /** Raycast down onto VISIBLE geometry of `stageRoot` around the battle area and shift Y so the walkable floor lands cleanly at `y = 0`. */
-function alignStageFloorToZero(stageRoot: Object3D): void {
+export function alignStageFloorToZero(stageRoot: Object3D): void {
   stageRoot.updateMatrixWorld(true);
   const ray = new Raycaster();
   const down = new Vector3(0, -1, 0);
@@ -206,19 +210,96 @@ function alignStageFloorToZero(stageRoot: Object3D): void {
   for (const [x, z] of samples) {
     ray.set(new Vector3(x, 60, z), down);
     const hits = ray.intersectObject(stageRoot, true);
+    // Pick the hit closest to y = 0 (skipping high ceiling/dome canopies!)
+    let bestY: number | null = null;
+    let bestDist = Infinity;
     for (const h of hits) {
       if (!isEffectivelyVisible(h.object)) continue;
-      if (h.point.y < 18 && h.point.y > -20) {
-        hitsY.push(h.point.y);
-        break;
+      if (h.point.y < 14 && h.point.y > -20) {
+        const d = Math.abs(h.point.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestY = h.point.y;
+        }
       }
     }
+    if (bestY !== null) hitsY.push(bestY);
   }
   if (hitsY.length > 0) {
     hitsY.sort((a, b) => a - b);
     const floorY = hitsY[Math.floor(hitsY.length / 2)]!;
-    stageRoot.position.y -= floorY + 0.04;
+    stageRoot.position.y -= floorY + 0.02;
     stageRoot.updateMatrixWorld(true);
+  }
+}
+
+export interface FfxStagePrepOptions {
+  readonly scale: number;
+  readonly offset: readonly [number, number, number];
+  readonly yaw?: number;
+  readonly flipX?: boolean;
+  readonly isFahrenheitDeck?: boolean;
+  readonly autoGroundFloor?: boolean;
+  readonly emissiveLift?: number;
+  readonly hiddenMeshes?: readonly RegExp[];
+}
+
+/** Configure an authentic Square Enix FFX HD 3D stage GLB with upright Y-up orientation, shadow reception, and clean PBR shading. */
+export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions): void {
+  if (opts.isFahrenheitDeck) {
+    shapeStage(stageRoot, {
+      flipped: [/^polySurfaceShape5(_\d+)?$/, /^FBXASC048_Shape0(_\d+)?$/],
+      sky: [],
+    });
+  } else if (opts.flipX !== false) {
+    stageRoot.rotation.x = Math.PI;
+  }
+
+  const ffxSky = stageRoot.getObjectByName('sky');
+  if (ffxSky) ffxSky.visible = false;
+
+  const lift = opts.emissiveLift ?? 0.0;
+  const hidden = opts.hiddenMeshes ?? [];
+  stageRoot.traverse((o) => {
+    if (hidden.length > 0 && o.name && hidden.some((re) => re.test(o.name))) {
+      o.visible = false;
+      return;
+    }
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    // Hide Square Enix Maya untextured debug arena circles / X-Z crosshair helpers (`noFBXASC032texture`)!
+    if (mats.every((m) => /noFBXASC032texture/i.test(m?.name ?? ''))) {
+      mesh.visible = false;
+      return;
+    }
+    for (const m of mats) {
+      const std = m as MeshStandardMaterial;
+      if (std.isMeshStandardMaterial) {
+        std.roughness = 0.78;
+        std.metalness = 0.08;
+        std.envMapIntensity = 0.48;
+        std.side = DoubleSide;
+        if (std.map) {
+          std.map.anisotropy = 8;
+          if (lift > 0.01) {
+            std.emissive.setRGB(lift, lift, lift);
+            std.emissiveMap = std.map;
+            std.emissiveIntensity = 1.0;
+          }
+        }
+      }
+    }
+  });
+
+  stageRoot.scale.setScalar(opts.scale);
+  if (opts.yaw) stageRoot.rotation.y = opts.yaw;
+  stageRoot.position.set(opts.offset[0], opts.offset[1], opts.offset[2]);
+  if (opts.autoGroundFloor) {
+    alignStageFloorToZero(stageRoot);
   }
 }
 
@@ -249,11 +330,13 @@ class SpiraAnimatedModel {
   ) {
     this.root.name = `spira-model:${id}`;
 
-    // Prepare materials — preserve full authored PBR (normal/metallicRoughness/emissive) on remastered/Meshy drop-ins!
+    // Prepare materials — clean Square Enix PBR + real shadow casting (zero double-rim or flat emissive washout!)
     scene.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const cloned = mats.map((m) => {
         const cm = m.clone();
@@ -264,27 +347,21 @@ class SpiraAnimatedModel {
           if (std.map) std.map.anisotropy = 8;
           if (std.normalMap) std.normalMap.anisotropy = 8;
           if (hasAuthoredPbr) {
-            // Honor authored metallic/roughness/emissive maps without clamping metalness or washing out shadows
             if (std.emissiveMap) {
               std.emissive.setRGB(1, 1, 1);
-              std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.35);
-            } else if (std.map && emissiveLift > 0.02) {
-              std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
-              std.emissiveMap = std.map;
-              std.emissiveIntensity = 1.0;
+              std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.2);
             }
           } else {
             std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.62));
             std.metalness = Math.min(0.24, std.metalness || 0.08);
-            if (std.map) {
-              std.emissive.setRGB(emissiveLift, emissiveLift, emissiveLift);
+            if (std.map && emissiveLift > 0.04) {
+              std.emissive.setRGB(emissiveLift * 0.4, emissiveLift * 0.4, emissiveLift * 0.4);
               std.emissiveMap = std.map;
               std.emissiveIntensity = 1.0;
             }
           }
           const skinBoost = /sss|skin|face|flesh/i.test(std.name || '');
           patchSpiraPbr(std, { biome, role: 'boss', skinBoost, hasAuthoredPbr });
-          patchRim(std);
           this.materials.push({
             mat: std,
             baseColor: std.color.clone(),
@@ -438,25 +515,25 @@ class SpiraAnimatedModel {
 
 function makeSpiritCore(colorHex: number, height: number): { root: Group; update(t: number): void; dispose(): void } {
   const root = new Group();
-  const geo = new SphereGeometry(0.24, 16, 16);
+  const geo = new SphereGeometry(0.14, 16, 16);
   const mat = new MeshBasicMaterial({
     color: colorHex,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.34,
     blending: AdditiveBlending,
     depthWrite: false,
   });
   const orb = new Mesh(geo, mat);
-  orb.position.y = Math.max(1.2, height * 0.62);
+  orb.position.y = Math.max(1.35, height * 0.62);
   const light = new PointLight(colorHex, 2.2, 6);
   light.position.copy(orb.position);
   root.add(orb, light);
   return {
     root,
     update(t: number): void {
-      const s = 0.85 + Math.sin(t * 3.8) * 0.18;
+      const s = 0.85 + Math.sin(t * 3.8) * 0.16;
       orb.scale.setScalar(s);
-      orb.position.y = Math.max(1.2, height * 0.62) + Math.sin(t * 2.2) * 0.12;
+      orb.position.y = Math.max(1.35, height * 0.62) + Math.sin(t * 2.2) * 0.12;
       light.position.copy(orb.position);
     },
     dispose(): void {
@@ -520,9 +597,19 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   };
   group.add(skyDome.mesh);
 
-  // 2. Calibrated 3-Point Hero PBR Lighting + Warm Rim + Character Fill
+  // 2. Calibrated 3-Point Filmic Hero Lighting + Real 2048x2048 PCFSoftShadowMap Directional Shadows
   const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity);
   key.position.set(...spec.keyLight.pos);
+  key.castShadow = true;
+  key.shadow.mapSize.set(opts.quality === 'low' ? 1024 : 2048, opts.quality === 'low' ? 1024 : 2048);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 55;
+  key.shadow.camera.left = -10.5;
+  key.shadow.camera.right = 10.5;
+  key.shadow.camera.top = 10.5;
+  key.shadow.camera.bottom = -10.5;
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.025;
   const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity);
   rim.position.set(...spec.rimLight.pos);
   const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity);
@@ -530,9 +617,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity);
   group.add(key, rim, fill, hemi);
 
-  // Dedicated short-range Boss Hero Portrait Fill so boss faces, eyes, crests & filigree sculpt
-  // crisply against backlit skies (Zanarkand twilight, Dream's End ember, Gagazet blizzard)
-  // without ever washing out the heroes' white cloth across the arena!
+  // Subtle short-range Boss Portrait Sculpt Fill so faces/crests read cleanly against twilight/ember skies
   const leadEnemySlot = spec.enemySlots[0];
   if (leadEnemySlot) {
     const heroFillColor =
@@ -541,11 +626,11 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         : spec.theme === 'dreams-end'
           ? 0xffdfbe
           : spec.theme === 'gagazet'
-            ? 0xfff2e0
+            ? 0xfff4e6
             : 0xfff5e4;
-    const heroFillIntensity = spec.theme === 'fahrenheit' ? 3.2 : 6.2;
-    const bossPortraitFill = new PointLight(heroFillColor, heroFillIntensity, 6.2, 1.5);
-    bossPortraitFill.position.set(leadEnemySlot[0] - 0.65, 3.05, leadEnemySlot[2] + 2.15);
+    const heroFillIntensity = spec.theme === 'fahrenheit' ? 2.4 : 4.2;
+    const bossPortraitFill = new PointLight(heroFillColor, heroFillIntensity, 7.0, 1.5);
+    bossPortraitFill.position.set(leadEnemySlot[0] - 0.85, 3.1, leadEnemySlot[2] + 2.3);
     group.add(bossPortraitFill);
   }
 
@@ -562,18 +647,19 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
 
   const vfx = new Spira3dVfx('ffx');
   const glyphs = new SpiraFaythGlyphs();
-  const shadows = new SpiraContactShadows(0.015, spec.theme === 'zanarkand' ? 0.72 : 0.94);
+  // Subtle ambient-occlusion foot contact beneath real directional PCFSoftShadowMap shadows
+  const shadows = new SpiraContactShadows(0.014, 0.36);
   group.add(vfx.group, glyphs.group, shadows.group);
 
-  // 4. Build Bespoke Modular PBR Arena (default) or load local converted GLB (`?stage=rip`)
-  const useModular = Boolean(spec.modularArena) && !rippedStageForced();
+  // 4. Load Real Compressed Square Enix FFX HD 3D Arena by default (`?stage=modular` falls back to procedural)
+  const useModular = Boolean(spec.modularArena) && modularStageForced();
   let modularArena: ModularArenaBuild | null = null;
   if (useModular && spec.modularArena) {
     modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
     group.add(modularArena.group);
   }
 
-  // 5. Load 7 PBR 3D Heroes + 4 Aeons + Manifest-Resolved Bosses & Extra Aeons
+  // 5. Load Authentic Square Enix FFX HD Party Heroes + Weapons + Aeons & Remastered FFX HD Bosses
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
 
@@ -591,7 +677,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
 
   const pbrIndex = await loadSpiraPbrIndex(base);
 
-  /** Resolve a flagship actor through `SpiraPbrManifest` (drop-in Meshy PBR if indexed, local fallback second). */
+  /** Resolve a flagship actor through `SpiraPbrManifest` (remastered FFX HD PBR in `spira-pbr/` first). */
   const loadResolvedActor = async (
     id: string,
     fallbackFile: string | null,
@@ -609,16 +695,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     return null;
   };
 
-  const eagerParty: readonly LakeId[] = spec.eagerParty ?? ['tidus', 'yuna', 'auron'];
-  const [stageParsed, partyModels, bossParsedList, extraAeonList] = await Promise.all([
+  const eagerParty: readonly SpiraHdActorId[] = (spec.eagerParty ?? ['tidus', 'yuna', 'auron']) as readonly SpiraHdActorId[];
+  const [stageParsed, partySkin, bossParsedList, extraAeonList] = await Promise.all([
     useModular ? Promise.resolve(null) : loadGlb(spec.stageFile),
-    loadLakeModels({
-      base,
-      heights: LAKE_NATIVE_HEIGHT,
-      eager: eagerParty,
-      skip: ['wendigo', 'lake-guardian-a', 'lake-guardian-b'],
-      warn: (m) => console.warn(m),
-    }),
+    SpiraHdPartySkin.create({ host: group, base, biome: lookBiome, eager: eagerParty }),
     Promise.all(spec.bosses.map(async (b) => ({ spec: b, parsed: await loadResolvedActor(b.id, b.file, b.emissiveLift) }))),
     Promise.all((spec.extraAeons ?? []).map(async (a) => ({ spec: a, parsed: await loadResolvedActor(a.id, a.file) }))),
   ]);
@@ -627,64 +707,21 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   if (stageParsed) {
     stageRoot = stageParsed.scene;
     stageRoot.name = `spira-arena:${spec.key}`;
-    if (spec.isFahrenheitDeck) {
-      // Keep the full Fahrenheit foredeck hull (including primitive 0 `polySurfaceShape5` & `FBXASC048_Shape0*`),
-      // flipped upright in Y, and hide superstructure + FFX's old flat sky bowl so our sunlit Spira sky dome shines cleanly.
-      shapeStage(stageRoot, {
-        flipped: [/^polySurfaceShape5(_\d+)?$/, /^FBXASC048_Shape0(_\d+)?$/],
-        sky: [],
-      });
-    }
-    const ffxSky = stageRoot.getObjectByName('sky');
-    if (ffxSky) ffxSky.visible = false;
-
-    const lift = spec.stageEmissiveLift ?? 0.22;
-    stageRoot.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
-      mesh.frustumCulled = false;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        const std = m as MeshStandardMaterial;
-        if (std.isMeshStandardMaterial) {
-          std.roughness = 0.85;
-          std.metalness = 0.05;
-          std.side = DoubleSide;
-          if (std.map) {
-            std.map.anisotropy = 8;
-            std.emissive.setRGB(lift, lift, lift);
-            std.emissiveMap = std.map;
-            std.emissiveIntensity = 1.0;
-          }
-        }
-      }
+    prepareFfxHdStage(stageRoot, {
+      scale: spec.stageScale,
+      offset: spec.stageOffset,
+      ...(spec.stageYaw !== undefined ? { yaw: spec.stageYaw } : {}),
+      ...(spec.stageFlipX !== undefined ? { flipX: spec.stageFlipX } : {}),
+      ...(spec.isFahrenheitDeck !== undefined ? { isFahrenheitDeck: spec.isFahrenheitDeck } : {}),
+      ...(spec.autoGroundFloor !== undefined ? { autoGroundFloor: spec.autoGroundFloor } : {}),
+      ...(spec.stageEmissiveLift !== undefined ? { emissiveLift: spec.stageEmissiveLift } : {}),
+      ...(spec.stageHiddenMeshes !== undefined ? { hiddenMeshes: spec.stageHiddenMeshes } : {}),
     });
-
-    stageRoot.scale.setScalar(spec.stageScale);
-    if (spec.stageYaw) stageRoot.rotation.y = spec.stageYaw;
-    stageRoot.position.set(...spec.stageOffset);
-    if (spec.autoGroundFloor) {
-      alignStageFloorToZero(stageRoot);
-    }
     group.add(stageRoot);
+  } else if (!modularArena && spec.modularArena) {
+    modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
+    group.add(modularArena.group);
   }
-
-  // 5. Party & 4 Lake Aeons skin — enhance all hero PBR materials with biome subsurface warmth & Fresnel rim
-  const patchedHeroMats = new Set<MeshStandardMaterial>();
-  for (const hm of (partyModels as LakeModels).models.values()) {
-    hm.root.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        const std = m as MeshStandardMaterial;
-        if (!std?.isMeshStandardMaterial || patchedHeroMats.has(std)) continue;
-        patchedHeroMats.add(std);
-        patchSpiraPbr(std, { biome: lookBiome, role: 'hero', hasAuthoredPbr: Boolean(std.normalMap || std.roughnessMap) });
-      }
-    });
-  }
-  const partySkin: LakeSkin = new LakeSkin({ host: group, models: partyModels as LakeModels });
 
   // 6. Boss & Extra Aeon (Bahamut / Anima) models
   const customModels = new Map<string, SpiraAnimatedModel>();

@@ -191,11 +191,14 @@ export class CutsceneScreen extends Screen {
         this.stage3d.resize(window.innerWidth || 1280, window.innerHeight || 720);
         this.app.renderer.applyPalette({
           name: 'spira-cutscene-3d',
-          exposure: 1.04,
-          bloomThreshold: 0.88,
-          bloomStrength: 0.34,
-          bloomRadius: 0.65,
+          filmic: true,
+          exposure: 1.08,
+          saturation: 1.05,
+          bloomThreshold: 1.08,
+          bloomStrength: 0.22,
+          bloomRadius: 0.54,
           vignette: 0.22,
+          vignetteRadius: 0.86,
           grain: 0.006,
           tiltMaxBlur: 0,
         });

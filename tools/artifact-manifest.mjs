@@ -100,6 +100,28 @@ const BEACON_ATTRIBUTES = new Set(['type', 'src', 'integrity', 'crossorigin', 'd
 const SCRIPT_ELEMENT = /<script((?:\s+[^\s"'<>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*><\/script>/gi;
 const ATTRIBUTE = /\s+([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
+/**
+ * Cloudflare Bot Fight Mode / JS Detections inline `<script>` injected at the edge right before `</body>` on
+ * custom-domain HTML responses (observed live on echoesofspira.com): creates a hidden 1x1 iframe that loads
+ * `/cdn-cgi/challenge-platform/scripts/jsd/main.js` with `window.__CF$cv$params`. Strictly matched with no
+ * script attributes and exact Cloudflare IIFE markers so no arbitrary inline script is ever accepted.
+ */
+const CF_JSD_SCRIPT =
+  /<script>\(function\(\)\{function c\(\)\{var b=a\.contentDocument\|\|\(a\.contentWindow&&a\.contentWindow\.document\);if\(b\)\{var d=b\.createElement\('script'\);d\.innerHTML="window\.__CF\$cv\$params=\{r:'[0-9a-f]+',t:'[A-Za-z0-9+/=]+'\};[^"]*\/cdn-cgi\/challenge-platform\/scripts\/jsd\/main\.js(?:\?ray=[0-9a-f]+)?[^"]*";b\.getElementsByTagName\('head'\)\[0\]\.appendChild\(d\)\}\}if\(document\.body\)\{var a=document\.createElement\('iframe'\);[^<]*document\.body\.appendChild\(a\);[^<]*\}\}\)\(\);<\/script>(?=(?:\s*<script\b[^>]*beacon\.min\.js[^>]*><\/script>)?\s*<\/body>)/g;
+
+/**
+ * Cut Cloudflare's Bot Fight Mode / JS Detections inline script out of a page when present exactly once right
+ * before `</body>`. Returns `{ jsdCount, jsdBytes, bytes }`; any other inline script or a second match is untouched.
+ */
+export function withoutCloudflareJsd(page) {
+  const bytes = Buffer.from(page);
+  const text = bytes.toString('latin1');
+  const hits = [...text.matchAll(CF_JSD_SCRIPT)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  if (hits.length !== 1) return { jsdCount: hits.length, jsdBytes: 0, bytes };
+  const { start, end } = hits[0];
+  return { jsdCount: 1, jsdBytes: end - start, bytes: Buffer.concat([bytes.subarray(0, start), bytes.subarray(end)]) };
+}
+
 /** Is this the attribute text of Cloudflare's beacon: its own host and path as `src`, a `data-cf-beacon`, and no attribute it does not use? */
 function isBeaconScript(attributeText) {
   const attributes = new Map();
@@ -250,10 +272,17 @@ async function checkBrowserPage(out, fetchImpl, url, path, expectedSha256) {
   if (res.status !== 200) { out.missing.push(`${path} as a browser asks for it (${res.status})`); return; }
   const buf = Buffer.from(await res.arrayBuffer());
   if (sha256(buf) === expectedSha256) { out.browserPages[path] = 'identical to the artifact'; return; }
-  const cut = withoutCloudflareBeacon(buf);
+  const jsd = withoutCloudflareJsd(buf);
+  const working = jsd.jsdCount === 1 ? jsd.bytes : buf;
+  if (jsd.jsdCount === 1 && sha256(working) === expectedSha256) {
+    out.browserPages[path] = `identical to the artifact once Cloudflare's JS Detection script is removed (${jsd.jsdBytes} bytes)`;
+    return;
+  }
+  const cut = withoutCloudflareBeacon(working);
   const match = cut.variants.find((v) => sha256(v.bytes) === expectedSha256);
   if (match) {
-    out.browserPages[path] = `identical to the artifact once Cloudflare's Web Analytics beacon is removed (${cut.beaconBytes} bytes${match.lineFeed ? ' and the line feed after it' : ''})`;
+    const extraJsd = jsd.jsdCount === 1 ? ` and Cloudflare's JS Detection script (${jsd.jsdBytes} bytes)` : '';
+    out.browserPages[path] = `identical to the artifact once Cloudflare's Web Analytics beacon is removed (${cut.beaconBytes} bytes${match.lineFeed ? ' and the line feed after it' : ''})${extraJsd}`;
     return;
   }
   const why = cut.beacons === 0 ? 'it differs and carries no Cloudflare beacon' : cut.beacons === 1 ? 'it differs by more than the one Cloudflare beacon' : `it carries ${cut.beacons} beacon elements`;
@@ -291,7 +320,14 @@ export async function verifyLive(manifest, baseUrl, { changed = [], sample = 40,
       const type = res.headers.get('content-type') ?? '';
       if (family && !type.includes(family)) out.wrongType.push(`${path} (${type || 'no content-type'})`);
       const buf = Buffer.from(await res.arrayBuffer());
-      if (sha256(buf) !== manifest.files[path].sha256) out.mismatched.push(path);
+      if (sha256(buf) !== manifest.files[path].sha256) {
+        const jsd = extname(path).toLowerCase() === '.html' ? withoutCloudflareJsd(buf) : { jsdCount: 0, jsdBytes: 0, bytes: buf };
+        if (jsd.jsdCount === 1 && sha256(jsd.bytes) === manifest.files[path].sha256) {
+          out.notes.push(`${path} matched once Cloudflare's JS Detection script was removed (${jsd.jsdBytes} bytes)`);
+        } else {
+          out.mismatched.push(path);
+        }
+      }
       out.checked++;
       if (extname(path).toLowerCase() === '.html') await checkBrowserPage(out, fetchImpl, `${base}${path}?v=${bust}`, path, manifest.files[path].sha256);
       else if (!out.assetCacheControl && /^assets\/.+\.(?:js|css)$/.test(path)) out.assetCacheControl = { path, value: res.headers.get('cache-control') ?? '' };

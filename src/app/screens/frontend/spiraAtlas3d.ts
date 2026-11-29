@@ -34,11 +34,14 @@ export function mountAtlasBackdrop(
     backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
     app.renderer.applyPalette({
       name: 'spira-atlas-3d',
-      exposure: 1.0,
-      bloomThreshold: 0.85,
-      bloomStrength: 0.34,
-      bloomRadius: 0.65,
-      vignette: 0.24,
+      filmic: true,
+      exposure: 1.05,
+      saturation: 1.06,
+      bloomThreshold: 1.02,
+      bloomStrength: 0.26,
+      bloomRadius: 0.58,
+      vignette: 0.26,
+      vignetteRadius: 0.84,
       grain: 0.006,
       tiltMaxBlur: 0,
     });

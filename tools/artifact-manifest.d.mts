@@ -28,6 +28,11 @@ export declare function withoutCloudflareBeacon(page: Uint8Array): {
   beaconBytes: number;
   variants: { bytes: Buffer; lineFeed: boolean }[];
 };
+export declare function withoutCloudflareJsd(page: Uint8Array): {
+  jsdCount: number;
+  jsdBytes: number;
+  bytes: Buffer;
+};
 export declare function sha256(buf: Uint8Array | string): string;
 /** Deploy-only markers left out of `artifactHash` (exactly `.nojekyll` at the site root). */
 export declare const DEPLOY_ONLY_FILES: readonly string[];

@@ -83,6 +83,8 @@ export interface ScenePalette {
   hazeColor?: [number, number, number];
   hazeAmount?: [number, number, number];
   hazeSide?: number;
+  /** Release 82 Real Spira 3D: enable ACES Filmic Tone Mapping + exact sRGB transfer curve in GradeShader (default false for 2D parity). */
+  filmic?: boolean;
 }
 
 /**
@@ -308,9 +310,10 @@ export class Renderer {
       const u = this.gradePass.uniforms[name];
       if (u) (u.value as Vector3).set(v[0], v[1], v[2]);
     };
-    vec('lift', palette.lift);
+    const isFilmic = palette.filmic === true;
+    vec('lift', palette.lift ?? (isFilmic ? [0, 0, 0] : undefined));
     vec('gamma', palette.gamma);
-    vec('gain', palette.gain);
+    vec('gain', palette.gain ?? (isFilmic ? [1, 1, 1] : undefined));
     vec('shadowTint', palette.shadowTint);
     vec('hazeColor', palette.hazeColor ?? [0, 0, 0]); // unlike the fields above, the haze is reset by every palette: never a leftover of the last room
     vec('hazeAmount', palette.hazeAmount ?? [0, 0, 0]);
@@ -319,10 +322,12 @@ export class Renderer {
       const u = this.gradePass.uniforms[name];
       if (u) u.value = v;
     };
-    num('saturation', palette.saturation);
+    num('uFilmic', isFilmic ? 1.0 : 0.0);
+    num('uFilmicExposure', palette.exposure ?? 1.0);
+    num('saturation', palette.saturation ?? (isFilmic ? 1.04 : undefined));
     num('vignette', palette.vignette);
-    num('vignetteRadius', palette.vignetteRadius);
-    num('shadowTintAmount', palette.shadowTintAmount);
+    num('vignetteRadius', palette.vignetteRadius ?? (isFilmic ? 0.86 : undefined));
+    num('shadowTintAmount', palette.shadowTintAmount ?? (isFilmic ? 0 : undefined));
     num('hazeSide', palette.hazeSide ?? 0);
     num('grain', palette.grain);
     if (palette.exposure !== undefined) this.renderer.toneMappingExposure = palette.exposure;

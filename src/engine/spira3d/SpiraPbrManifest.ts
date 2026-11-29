@@ -156,9 +156,14 @@ export function candidateAssetPaths(id: string, explicitFallback?: string | null
   return out;
 }
 
-/** Query helper: `?stage=rip` lets Bailey compare local converted stage GLBs against the default modular PBR arenas. */
+/** Query helper: `?stage=rip` forces local converted stages; default is now the real compressed FFX HD stages (`spira-stages/`). */
 export function rippedStageForced(search = typeof location === 'undefined' ? '' : location.search): boolean {
   return new URLSearchParams(search).get('stage') === 'rip';
+}
+
+/** Query helper: `?stage=modular` falls back to procedural modular arenas instead of real FFX HD stages. */
+export function modularStageForced(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('stage') === 'modular';
 }
 
 /** Query helper: `?vault=2d` or `?board=classic` reveals the 19 legacy 2D chapters in the Atlas. */
