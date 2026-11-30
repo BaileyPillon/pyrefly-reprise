@@ -137,14 +137,17 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     const dirs = modelDirs(search, YRP_MODEL_DIRS);
     const dress = dressOff(search) ? null : await openDressLibrary({ base: import.meta.env.BASE_URL, modelsDir: YRP_MODEL_DIRS.base, preferHd: dirs.length > 1, heights, reach: reachFor(bevelleBuild.members), warn: (m) => console.warn(m) });
     const qParams = new URLSearchParams(search);
-    const retailForced = qParams.get('boss') === 'real' || qParams.get('boss') === 'retail';
+    const aiExplicit = qParams.get('boss') === 'ai';
+    const retailForced = qParams.get('boss') === 'real' || qParams.get('boss') === 'retail' || (!import.meta.env.DEV && !aiExplicit);
     const chosenBoss = retailForced ? bossChoice(search) : { boss: 'ai' as const, rig: qParams.get('bossrig') !== 'simple' };
-    let models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: chosenBoss, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+    // In production, only Bahamut ships in `models-exp/yrp-hd/` (`YRP_SHIPPED_HD_FILES`); skip 404 probes for hero HD folders.
+    const dirsFor = !import.meta.env.DEV ? (id: (typeof YRP_CAST)[number]) => (id === YRP_BOSS_ID ? dirs : [YRP_MODEL_DIRS.base]) : undefined;
+    let models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, ...(dirsFor ? { dirsFor } : {}), choice: chosenBoss, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
     // Live Cloudflare builds enforce a 25 MiB per-file ceiling and omit the 32+ MiB local AI Bahamut files;
     // when those files are absent on the host, seamlessly fall back to the shipped HD Bahamut rather than a capsule.
     if (chosenBoss.boss === 'ai' && models.capsules.includes(YRP_BOSS_ID)) {
       models.dispose();
-      models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, choice: { boss: 'real', rig: false }, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
+      models = await loadYrpModels({ base: import.meta.env.BASE_URL, dirs, ...(dirsFor ? { dirsFor } : {}), choice: { boss: 'real', rig: false }, heights, ...(dress ? { preload: dress } : {}), warn: (m) => console.warn(m) });
     }
     const made = new YrpSkin({ host: base.group, models, ...(dress ? { dress } : {}) });
     skin = made;

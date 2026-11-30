@@ -190,9 +190,9 @@ export class Spira3dCutsceneStage {
   private bossRoot: Object3D | null = null;
 
   private readonly camPos = new Vector3(-3.8, 2.55, 8.8);
-  private readonly camLook = new Vector3(0.3, 1.65, -1.0);
+  private readonly camLook = new Vector3(0.3, 1.32, -1.0);
   private readonly targetPos = new Vector3(-3.8, 2.55, 8.8);
-  private readonly targetLook = new Vector3(0.3, 1.65, -1.0);
+  private readonly targetLook = new Vector3(0.3, 1.32, -1.0);
   private clock = 0;
   private disposed = false;
 
@@ -460,7 +460,10 @@ export class Spira3dCutsceneStage {
     // Load boss via SpiraPbrManifest (skipping unindexed spira-pbr drop-ins for ZERO 404s!)
     const rawCandidates =
       this.cfg.bossId === 'wendigo'
-        ? [{ relPath: 'models-exp/lake/wendigo.glb', emissiveLift: 0.08, dropin: false }]
+        ? [
+            { relPath: 'models-exp/spira-hd/wendigo.glb', emissiveLift: 0.04, dropin: false },
+            { relPath: 'models-exp/lake/wendigo.glb', emissiveLift: 0.08, dropin: false },
+          ]
         : this.cfg.bossId === 'bahamut'
           ? [
               { relPath: 'models-exp/spira-pbr/bahamut.glb', emissiveLift: 0.06, dropin: true },
@@ -537,19 +540,19 @@ export class Spira3dCutsceneStage {
     const clean = who.replace(/-x2$/, '').replace(/-(macalania|omnis|natus)$/, '');
     const f = this.focusMap.get(clean) ?? this.focusMap.get(who);
     if (!f) {
-      // Wide dramatic two-shot across the 3D confrontation
-      this.targetPos.set(-3.4, 2.65, 9.2);
-      this.targetLook.set(0.35, 1.75, -1.2);
+      // Wide dramatic two-shot framed cleanly above the lower dialogue box
+      this.targetPos.set(-3.4, 2.55, 9.2);
+      this.targetLook.set(0.35, 1.38, -1.2);
       return;
     }
 
     if (f.side === 'party') {
-      // Intimate 3/4 hero close-medium framing looking past them toward the arena
-      this.targetPos.set(f.pos.x + 1.85, f.pos.y + 1.48, f.pos.z + 3.25);
-      this.targetLook.set(f.pos.x - 0.15, f.pos.y + 1.28, f.pos.z);
+      // Intimate 3/4 hero close-medium framing lifting heroes above the lower dialogue box
+      this.targetPos.set(f.pos.x + 1.85, f.pos.y + 1.38, f.pos.z + 3.35);
+      this.targetLook.set(f.pos.x - 0.15, f.pos.y + 1.02, f.pos.z);
     } else {
-      // Imposing low-angle 3/4 boss framing emphasizing monumental scale
-      const lookY = f.pos.y + Math.min(2.6, f.height * 0.56);
+      // Imposing low-angle 3/4 boss framing emphasizing monumental scale above dialogue
+      const lookY = f.pos.y + Math.min(2.2, f.height * 0.46);
       this.targetPos.set(f.pos.x - 3.65, f.pos.y + 1.85, f.pos.z + 5.65);
       this.targetLook.set(f.pos.x, lookY, f.pos.z);
     }

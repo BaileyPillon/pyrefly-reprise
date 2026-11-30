@@ -57,9 +57,9 @@ const GAGAZET_3D_SPEC: SpiraArenaSpec = {
   fillLight: { color: 0x9ac6f5, intensity: 0.72, pos: [6, 8, 15] },
   hemi: { sky: 0x7cb2ec, ground: 0x243852, intensity: 0.85 },
   partySlots: [
-    [-2.5, 0, 1.55],
-    [-1.4, 0, 0.35],
-    [-3.15, 0, -0.55],
+    [-1.95, 0, 1.5],
+    [-0.95, 0, 0.3],
+    [-2.35, 0, -0.55],
   ],
   enemySlots: [
     [2.6, 0, -2.3],
@@ -132,9 +132,9 @@ const EVRAE_3D_SPEC: SpiraArenaSpec = {
   fillLight: { color: 0xbad9f8, intensity: 0.82, pos: [8, 9, 14] },
   hemi: { sky: 0x99ccff, ground: 0x3a4d62, intensity: 0.95 },
   partySlots: [
-    [-1.55, 0, 1.35],
-    [-0.65, 0, -0.05],
-    [-2.35, 0, -0.65],
+    [-0.95, 0, 1.35],
+    [-0.1, 0, -0.05],
+    [-1.55, 0, -0.65],
   ],
   enemySlots: [
     [3.1, 0, -2.4],
@@ -154,21 +154,21 @@ const EVRAE_3D_SPEC: SpiraArenaSpec = {
   eagerParty: ['tidus', 'wakka', 'rikku'],
   rigs: {
     intro: { position: [-6.5, 4.4, 13.5], lookAt: [1.4, 2.2, -1.8], fov: 36, sway: 0.8 },
-    idle: { position: [-2.85, 2.8, 10.6], lookAt: [0.55, 1.9, -1.1], fov: 35, sway: 0.5 },
-    'idle-far': { position: [-3.2, 3.1, 12.2], lookAt: [1.0, 2.0, -2.2], fov: 36, sway: 0.5 },
+    idle: { position: [-3.35, 2.8, 10.6], lookAt: [0.2, 1.9, -1.1], fov: 35, sway: 0.5 },
+    'idle-far': { position: [-3.5, 3.1, 12.2], lookAt: [0.75, 2.0, -2.2], fov: 36, sway: 0.5 },
     action: { position: [-1.2, 2.35, 8.5], lookAt: [0.8, 1.8, -1.2], fov: 33, sway: 0.35 },
     'action-far': { position: [-2.0, 2.8, 10.6], lookAt: [1.2, 2.0, -2.0], fov: 34, sway: 0.35 },
-    party: { position: [0.3, 2.0, 6.4], lookAt: [-1.35, 1.25, 0.3], fov: 32, sway: 0.35 },
+    party: { position: [0.55, 2.0, 6.4], lookAt: [-0.85, 1.25, 0.3], fov: 32, sway: 0.35 },
     enemy: { position: [-0.8, 2.65, 8.2], lookAt: [2.6, 2.25, -2.2], fov: 34, sway: 0.35 },
     'enemy-far': { position: [-1.6, 3.1, 10.8], lookAt: [3.4, 2.4, -3.4], fov: 35, sway: 0.35 },
-    victory: { position: [0.1, 2.05, 6.8], lookAt: [-1.35, 1.25, 0.3], fov: 32, sway: 0.5 },
+    victory: { position: [0.4, 2.05, 6.8], lookAt: [-0.85, 1.25, 0.3], fov: 32, sway: 0.5 },
   },
   openingFlight: [
     { pos: [-7.8, 5.0, 14.0], look: [2.4, 2.4, -2.2], fov: 38 },
-    { pos: [-4.4, 3.3, 11.4], look: [1.1, 2.0, -1.5], fov: 36 },
-    { pos: [-2.85, 2.8, 10.6], look: [0.55, 1.9, -1.1], fov: 35 },
+    { pos: [-4.6, 3.3, 11.4], look: [0.9, 2.0, -1.5], fov: 36 },
+    { pos: [-3.35, 2.8, 10.6], look: [0.2, 1.9, -1.1], fov: 35 },
   ],
-  idleKey: { pos: [-2.85, 2.8, 10.6], look: [0.55, 1.9, -1.1], fov: 35 },
+  idleKey: { pos: [-3.35, 2.8, 10.6], look: [0.2, 1.9, -1.1], fov: 35 },
 };
 
 // ---------------------------------------------------------------------------
@@ -206,9 +206,9 @@ const YUNALESCA_3D_SPEC: SpiraArenaSpec = {
   fillLight: { color: 0xb6dcff, intensity: 0.95, pos: [4, 8, 15] },
   hemi: { sky: 0xa694eb, ground: 0x453532, intensity: 0.98 },
   partySlots: [
-    [-2.5, 0, 1.5],
-    [-1.4, 0, 0.25],
-    [-3.15, 0, -0.6],
+    [-1.75, 0, 1.45],
+    [-0.8, 0, 0.25],
+    [-2.2, 0, -0.6],
   ],
   enemySlots: [[2.5, 0, -2.35]],
   enemySpots: {
@@ -222,19 +222,19 @@ const YUNALESCA_3D_SPEC: SpiraArenaSpec = {
   eagerParty: ['tidus', 'yuna', 'auron'],
   rigs: {
     intro: { position: [-5.6, 4.2, 11.8], lookAt: [1.0, 2.05, -1.7], fov: 36, sway: 0.8 },
-    idle: { position: [-2.35, 2.75, 9.6], lookAt: [0.45, 1.95, -1.05], fov: 35, sway: 0.45 },
+    idle: { position: [-2.75, 2.75, 9.75], lookAt: [0.1, 1.95, -1.05], fov: 35, sway: 0.45 },
     action: { position: [-1.1, 2.35, 8.2], lookAt: [0.75, 1.9, -1.05], fov: 33, sway: 0.35 },
-    party: { position: [0.45, 1.95, 6.2], lookAt: [-1.85, 1.2, 0.45], fov: 32, sway: 0.35 },
+    party: { position: [0.65, 1.95, 6.2], lookAt: [-1.35, 1.2, 0.45], fov: 32, sway: 0.35 },
     enemy: { position: [-0.45, 2.45, 7.4], lookAt: [2.3, 2.15, -2.2], fov: 33, sway: 0.35 },
     yunalesca: { position: [-0.35, 1.85, 6.6], lookAt: [2.35, 2.2, -2.3], fov: 32, sway: 0.35 },
-    victory: { position: [0.2, 2.0, 6.6], lookAt: [-2.0, 1.25, 0.45], fov: 32, sway: 0.5 },
+    victory: { position: [0.45, 2.0, 6.6], lookAt: [-1.4, 1.25, 0.45], fov: 32, sway: 0.5 },
   },
   openingFlight: [
     { pos: [-6.6, 4.7, 12.6], look: [2.2, 2.1, -2.1], fov: 38 },
-    { pos: [-4.1, 3.1, 10.6], look: [1.0, 1.9, -1.5], fov: 36 },
-    { pos: [-2.35, 2.75, 9.6], look: [0.45, 1.95, -1.05], fov: 35 },
+    { pos: [-4.2, 3.1, 10.6], look: [0.9, 1.9, -1.5], fov: 36 },
+    { pos: [-2.75, 2.75, 9.75], look: [0.1, 1.95, -1.05], fov: 35 },
   ],
-  idleKey: { pos: [-2.35, 2.75, 9.6], look: [0.45, 1.95, -1.05], fov: 35 },
+  idleKey: { pos: [-2.75, 2.75, 9.75], look: [0.1, 1.95, -1.05], fov: 35 },
 };
 
 // ---------------------------------------------------------------------------
@@ -273,9 +273,9 @@ const DREAMS_END_3D_SPEC: SpiraArenaSpec = {
   fillLight: { color: 0x9ec0ec, intensity: 0.76, pos: [6, 8, 15] },
   hemi: { sky: 0xc26e48, ground: 0x241a30, intensity: 0.86 },
   partySlots: [
-    [-2.55, 0, 1.5],
-    [-1.45, 0, 0.35],
-    [-3.2, 0, -0.55],
+    [-1.8, 0, 1.45],
+    [-0.85, 0, 0.3],
+    [-2.25, 0, -0.55],
   ],
   enemySlots: [
     [2.05, 0, -2.5],
@@ -301,18 +301,18 @@ const DREAMS_END_3D_SPEC: SpiraArenaSpec = {
   eagerParty: ['tidus', 'yuna', 'auron'],
   rigs: {
     intro: { position: [-6.0, 4.3, 12.0], lookAt: [1.1, 2.2, -2.0], fov: 36, sway: 0.8 },
-    idle: { position: [-2.75, 2.85, 10.5], lookAt: [0.65, 2.0, -1.35], fov: 35, sway: 0.45 },
+    idle: { position: [-3.15, 2.85, 10.65], lookAt: [0.25, 2.0, -1.35], fov: 35, sway: 0.45 },
     action: { position: [-1.4, 2.45, 8.8], lookAt: [0.85, 1.9, -1.3], fov: 33, sway: 0.35 },
-    party: { position: [0.4, 2.0, 6.4], lookAt: [-1.95, 1.25, 0.5], fov: 32, sway: 0.35 },
+    party: { position: [0.6, 2.0, 6.4], lookAt: [-1.35, 1.25, 0.5], fov: 32, sway: 0.35 },
     enemy: { position: [-0.8, 2.75, 8.2], lookAt: [2.05, 2.3, -2.4], fov: 34, sway: 0.35 },
-    victory: { position: [0.2, 2.05, 6.8], lookAt: [-2.0, 1.25, 0.5], fov: 32, sway: 0.5 },
+    victory: { position: [0.45, 2.05, 6.8], lookAt: [-1.4, 1.25, 0.5], fov: 32, sway: 0.5 },
   },
   openingFlight: [
     { pos: [-7.0, 4.9, 12.8], look: [2.0, 2.4, -2.3], fov: 38 },
-    { pos: [-4.3, 3.3, 11.2], look: [1.1, 2.05, -1.7], fov: 36 },
-    { pos: [-2.75, 2.85, 10.5], look: [0.65, 2.0, -1.35], fov: 35 },
+    { pos: [-4.5, 3.3, 11.2], look: [0.95, 2.05, -1.7], fov: 36 },
+    { pos: [-3.15, 2.85, 10.65], look: [0.25, 2.0, -1.35], fov: 35 },
   ],
-  idleKey: { pos: [-2.75, 2.85, 10.5], look: [0.65, 2.0, -1.35], fov: 35 },
+  idleKey: { pos: [-3.15, 2.85, 10.65], look: [0.25, 2.0, -1.35], fov: 35 },
 };
 
 export function makeFlagship3dFactory(spec: SpiraArenaSpec, classicFallback: SceneFactory): SceneFactory {

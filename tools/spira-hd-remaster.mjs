@@ -56,6 +56,9 @@ const HERO_JOBS = [
   { id: 'ifrit',   src: join(RAW_DIR, 'ifrit.glb'),   out: join(HD_OUT, 'ifrit.glb'),   size: 2048, subdiv: 1, recipe: 'boss', normalScale: 0.65 },
   { id: 'ixion',   src: join(RAW_DIR, 'ixion.glb'),   out: join(HD_OUT, 'ixion.glb'),   size: 2048, subdiv: 1, recipe: 'boss', normalScale: 0.62 },
   { id: 'shiva',   src: join(RAW_DIR, 'shiva.glb'),   out: join(HD_OUT, 'shiva.glb'),   size: 2048, subdiv: 1, recipe: 'hero', normalScale: 0.50 },
+  // Lake Macalania Authentic FFX HD Foes (Wendigo m212 & Guado Guardian m213)
+  { id: 'wendigo',        src: join(RAW_DIR, 'wendigo.glb'),        out: join(HD_OUT, 'wendigo.glb'),        size: 2048, subdiv: 1, recipe: 'boss', normalScale: 0.62 },
+  { id: 'guado-guardian', src: join(RAW_DIR, 'guado-guardian.glb'), out: join(HD_OUT, 'guado-guardian.glb'), size: 2048, subdiv: 1, recipe: 'hero', normalScale: 0.52 },
 ];
 
 // Authentic Square Enix FFX HD Bosses (100% replacing the AI-slop Viking BFA & Medusa Yunalesca!)

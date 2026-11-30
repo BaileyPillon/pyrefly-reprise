@@ -155,20 +155,55 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
 
   mark('backdrop');
   const stage = buildLakeStage({ ...(opts.quality ? { quality: opts.quality } : {}) });
+  // Enable real-time dynamic 2048x2048 PCFSoftShadowMap shadows on Lake Macalania's moon key light
+  stage.key.castShadow = true;
+  stage.key.shadow.mapSize.set(opts.quality === 'low' ? 1024 : 2048, opts.quality === 'low' ? 1024 : 2048);
+  stage.key.shadow.camera.near = 2;
+  stage.key.shadow.camera.far = 120;
+  stage.key.shadow.camera.left = -12;
+  stage.key.shadow.camera.right = 12;
+  stage.key.shadow.camera.top = 12;
+  stage.key.shadow.camera.bottom = -12;
+  stage.key.shadow.bias = -0.0005;
+  stage.key.shadow.normalBias = 0.025;
   group.add(stage.group);
   // Path A Spira 3D polish: luminous aurora pyreflies, world-space 3D battle VFX, and front hero fill so Wendigo & Guardians read crisply
-  const heroFill = new DirectionalLight(0xcbe8ff, 1.35);
+  const heroFill = new DirectionalLight(0xcbe8ff, 1.05);
   heroFill.position.set(5, 9, 15);
   const pyreflies = new SpiraPyreflies({ theme: 'macalania', count: opts.quality === 'low' ? 90 : 190, radius: 15, height: 9, center: [0.5, 0, -2.5] });
   const vfx = new Spira3dVfx('ffx');
   const glyphs = new SpiraFaythGlyphs();
-  const shadows = new SpiraContactShadows(0.014, 0.68);
+  const shadows = new SpiraContactShadows(0.014, 0.36);
   group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group);
-  const [models, props] = await Promise.all([loadLakeModels({ base: import.meta.env.BASE_URL, heights: LAKE_NATIVE_HEIGHT, warn: (m) => console.warn(m) }), loadProps({ base: import.meta.env.BASE_URL, warn: (m) => console.warn(m) })]);
+
+  const useMeshy = new URLSearchParams(search).get('lake') === 'meshy';
+  const [{ SpiraHdPartySkin }, props] = await Promise.all([
+    import('../engine/spira3d/SpiraHdPartySkin.ts'),
+    loadProps({ base: import.meta.env.BASE_URL, warn: (m) => console.warn(m) }),
+  ]);
+  let models: Awaited<ReturnType<typeof loadLakeModels>> | null = null;
+  let skin: {
+    celebrating: boolean;
+    sinkOf: (id: never) => { down: number; tilt: number };
+    readonly listener: ReturnType<typeof tapDirector> extends never ? never : import('../engine/lake3d/beats.ts').BeatListener;
+    update(dt: number): void;
+    dispose(): void;
+  };
+  if (useMeshy) {
+    models = await loadLakeModels({ base: import.meta.env.BASE_URL, heights: LAKE_NATIVE_HEIGHT, warn: (m) => console.warn(m) });
+    skin = new LakeSkin({ host: group, models }) as unknown as typeof skin;
+  } else {
+    const hdSkin = await SpiraHdPartySkin.create({
+      host: group,
+      base: import.meta.env.BASE_URL,
+      biome: 'macalania',
+      eager: ['tidus', 'yuna', 'rikku', 'wendigo', 'lake-guardian-a', 'lake-guardian-b'],
+      extraActors: ['wendigo', 'lake-guardian-a', 'lake-guardian-b'],
+    });
+    skin = hdSkin as unknown as typeof skin;
+  }
   mark('models-and-props');
   group.add(props.group);
-
-  const skin = new LakeSkin({ host: group, models });
   let cam: BattleCamera | null = null;
   const where = (id: string): [number, number, number] | null => {
     const actor = group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
@@ -253,7 +288,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     enemyHeight: WENDIGO_HEIGHT,
     ...WENDIGO_LAKE_3D_STAGING,
     shotDirector: directed,
-    palette: LAKE_PALETTE,
+    palette: useMeshy ? LAKE_PALETTE : { ...LAKE_PALETTE, filmic: true, exposure: 1.06, bloomThreshold: 1.08, bloomStrength: 0.34 },
     ownGrade: true, // the palette above is the whole grade: the painted chapters' eye-candy post would blow the aurora out
     bindCamera(c: BattleCamera | null): void {
       cam = c;

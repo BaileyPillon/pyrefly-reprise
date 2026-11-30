@@ -34,11 +34,18 @@ import { computePosedBox } from './Spira3dStage.ts';
 
 export type SpiraHdHeroId = 'tidus' | 'yuna' | 'auron' | 'kimahri' | 'wakka' | 'lulu' | 'rikku';
 export type SpiraHdAeonId = 'valefor' | 'ifrit' | 'ixion' | 'shiva';
-export type SpiraHdActorId = SpiraHdHeroId | SpiraHdAeonId;
+export type SpiraHdFoeId = 'wendigo' | 'lake-guardian-a' | 'lake-guardian-b';
+export type SpiraHdActorId = SpiraHdHeroId | SpiraHdAeonId | SpiraHdFoeId;
 
 export const SPIRA_HD_HEROES: readonly SpiraHdHeroId[] = ['tidus', 'yuna', 'auron', 'kimahri', 'wakka', 'lulu', 'rikku'];
 export const SPIRA_HD_AEONS: readonly SpiraHdAeonId[] = ['valefor', 'ifrit', 'ixion', 'shiva'];
+export const SPIRA_HD_FOES: readonly SpiraHdFoeId[] = ['wendigo', 'lake-guardian-a', 'lake-guardian-b'];
 export const SPIRA_HD_CAST: readonly SpiraHdActorId[] = [...SPIRA_HD_HEROES, ...SPIRA_HD_AEONS];
+
+const SPIRA_HD_FILE: Readonly<Partial<Record<SpiraHdActorId, string>>> = {
+  'lake-guardian-a': 'guado-guardian.glb',
+  'lake-guardian-b': 'guado-guardian.glb',
+};
 
 /** Canon battlefield heights (metres, measured on posed body without weapons so spears/staves never shrink the hero). */
 export const SPIRA_HD_HEIGHT: Readonly<Record<SpiraHdActorId, number>> = {
@@ -53,6 +60,9 @@ export const SPIRA_HD_HEIGHT: Readonly<Record<SpiraHdActorId, number>> = {
   ifrit: 2.75,
   ixion: 2.45,
   shiva: 1.98,
+  wendigo: 2.71,
+  'lake-guardian-a': 1.89,
+  'lake-guardian-b': 1.89,
 };
 
 interface WeaponAttachSpec {
@@ -92,6 +102,10 @@ function isHeroId(id: string): id is SpiraHdHeroId {
 
 function isAeonId(id: string): id is SpiraHdAeonId {
   return (SPIRA_HD_AEONS as readonly string[]).includes(id);
+}
+
+function isFoeId(id: string): id is SpiraHdFoeId {
+  return (SPIRA_HD_FOES as readonly string[]).includes(id);
 }
 
 /** Prepare materials & dynamic shadow casting on a loaded FFX HD body or weapon root. */
@@ -159,6 +173,8 @@ export class SpiraHdActorModel {
   private down = false;
   private celebrating = false;
   private castHold = false;
+  private stance: 'down' | 'up' = 'down';
+  private sleeping = false;
   private lastPose = 'idle';
   private disposed = false;
 
@@ -170,7 +186,7 @@ export class SpiraHdActorModel {
     biome: SpiraLookBiome,
   ) {
     this.root.name = `spira-hd:${id}`;
-    const role = isAeonId(id) ? 'boss' : 'hero';
+    const role = isAeonId(id) || isFoeId(id) ? 'boss' : 'hero';
     prepareSpiraHdMaterials(bodyScene, biome, role, false, this.materials);
 
     if (clips.length > 0) {
@@ -243,12 +259,36 @@ export class SpiraHdActorModel {
   }
 
   private pickIdle(low = false): string | null {
+    if (this.sleeping && this.clips.has('sleep')) return 'sleep';
+    if (this.stance === 'up') {
+      const up = this.pickClip(['idle_up', 'idle_up2']);
+      if (up) return up;
+    }
     if (low && this.clips.has('critical')) return 'critical';
     if (this.clips.has('idle')) return 'idle';
     for (const k of this.clips.keys()) {
       if (k.toLowerCase().includes('idle')) return k;
     }
     return this.clips.keys().next().value ?? null;
+  }
+
+  setStance(next: 'up' | 'down', rate = 1): void {
+    if (this.down || this.stance === next) return;
+    this.stance = next;
+    const trans = this.pickClip(next === 'up' ? ['raise_arms', 'raise_arms2'] : ['lower_arms', 'lower_arms2']);
+    if (trans) this.busy = this.playClip(trans, false, 0.14, rate);
+    else this.playClip(this.pickIdle(), true, 0.2, 1);
+  }
+
+  setSleeping(asleep: boolean): void {
+    if (this.down || this.sleeping === asleep) return;
+    this.sleeping = asleep;
+    if (asleep) {
+      this.stance = 'down';
+      this.busy = false;
+      this.castHold = false;
+    }
+    this.playClip(this.pickIdle(), true, 0.2, 1);
   }
 
   private pickClip(candidates: readonly string[]): string | null {
@@ -424,8 +464,9 @@ export async function loadSpiraHdActor(
 ): Promise<SpiraHdActorModel | null> {
   const cleanBase = base.endsWith('/') ? base : `${base}/`;
   const weaponSpec = isHeroId(id) ? SPIRA_HD_WEAPONS[id] : null;
+  const bodyFile = SPIRA_HD_FILE[id] ?? `${id}.glb`;
   const [bodyParsed, weaponParsed] = await Promise.all([
-    parseGlb(loader, `${cleanBase}${SPIRA_HD_DIR}/${id}.glb`),
+    parseGlb(loader, `${cleanBase}${SPIRA_HD_DIR}/${bodyFile}`),
     weaponSpec ? parseGlb(loader, `${cleanBase}${SPIRA_HD_DIR}/${weaponSpec.file}`) : Promise.resolve(null),
   ]);
   if (!bodyParsed) return null;
@@ -446,26 +487,40 @@ export interface SpiraHdPartySkinOptions {
   readonly base: string;
   readonly biome: SpiraLookBiome;
   readonly eager: readonly SpiraHdActorId[];
+  /** Optional extra FFX HD foe ids (e.g. Lake Macalania Wendigo & Guado Guardians) loaded alongside party + Aeons. */
+  readonly extraActors?: readonly SpiraHdFoeId[];
 }
 
 /**
- * Drop-in FFX HD Party & Aeon Skinner (`SpiraHdPartySkin`).
- * Mirrors `LakeSkin`'s exact surface (`celebrating`, `listener`, `update`, `dispose`)
- * while rendering authentic Square Enix FFX HD party heroes + weapons + Aeons.
+ * Drop-in FFX HD Party, Aeon & Lake Foe Skinner (`SpiraHdPartySkin`).
+ * Mirrors `LakeSkin`'s exact surface (`celebrating`, `sinkOf`, `listener`, `update`, `dispose`)
+ * while rendering authentic Square Enix FFX HD party heroes + weapons + Aeons (+ optional HD foes).
  */
 export class SpiraHdPartySkin {
   private readonly models = new Map<SpiraHdActorId, SpiraHdActorModel>();
   private readonly bound = new Map<SpiraHdActorId, BoundHdActor>();
+  private readonly activeCast: readonly SpiraHdActorId[];
   private readonly colorTmp = new Color();
   private disposed = false;
   celebrating = false;
+  /** Optional sink/tilt callback (Lake Macalania ice-break epilogue fall). */
+  sinkOf: (id: SpiraHdActorId) => { down: number; tilt: number } = () => ({ down: 0, tilt: 0 });
 
   readonly listener: BeatListener = {
-    open: (actorId, kind) => {
+    open: (actorId, kind, _lead, abilityId) => {
       const b = this.bound.get(actorId as SpiraHdActorId);
       if (!b) return;
       b.castHold = kind === 'cast';
-      b.model.noteOpen(kind, paceRate('action'));
+      const stance =
+        actorId === 'wendigo'
+          ? abilityId === 'wendigo-raise-arms'
+            ? 'up'
+            : abilityId === 'wendigo-lower-arms'
+              ? 'down'
+              : null
+          : null;
+      if (stance !== null) b.model.setStance(stance, paceRate('action'));
+      else b.model.noteOpen(kind, paceRate('action'));
     },
     windup: () => 0,
     impact: (actorId) => {
@@ -482,14 +537,19 @@ export class SpiraHdPartySkin {
     },
   };
 
-  private constructor(private readonly host: Object3D) {}
+  private constructor(
+    private readonly host: Object3D,
+    extraActors: readonly SpiraHdFoeId[] = [],
+  ) {
+    this.activeCast = [...SPIRA_HD_CAST, ...extraActors];
+  }
 
   static async create(opts: SpiraHdPartySkinOptions): Promise<SpiraHdPartySkin> {
-    const skin = new SpiraHdPartySkin(opts.host);
+    const skin = new SpiraHdPartySkin(opts.host, opts.extraActors ?? []);
     const loader = new GLTFLoader();
     const eagerSet = new Set<SpiraHdActorId>(opts.eager);
 
-    // Await the active battle party up front so frame 1 is 100% real FFX HD heroes!
+    // Await the active battle party (and any eager foes) up front so frame 1 is 100% real FFX HD!
     const eagerList = [...eagerSet];
     const eagerLoaded = await Promise.all(
       eagerList.map(async (id) => ({ id, model: await loadSpiraHdActor(id, opts.base, opts.biome, loader) })),
@@ -503,7 +563,7 @@ export class SpiraHdPartySkin {
     }
 
     // Stream remaining bench heroes & 4 FFX HD Aeons in the background for instant party swap & summon!
-    const lazyList = SPIRA_HD_CAST.filter((id) => !eagerSet.has(id));
+    const lazyList = skin.activeCast.filter((id) => !eagerSet.has(id));
     void (async () => {
       for (const id of lazyList) {
         if (skin.disposed) return;
@@ -520,8 +580,10 @@ export class SpiraHdPartySkin {
     return skin;
   }
 
-  /** Facing yaw for FFX HD party & Aeons (faces +X toward boss, turned slightly toward camera so faces read clearly). */
+  /** Facing yaw for FFX HD party, Aeons & Lake foes. */
   private facingYaw(id: SpiraHdActorId): number {
+    if (id === 'wendigo') return -Math.PI / 2 + 0.72;
+    if (isFoeId(id)) return -Math.PI / 2 + 0.56;
     return isAeonId(id) ? Math.PI / 2 - 0.42 : Math.PI / 2 - 0.52;
   }
 
@@ -529,7 +591,7 @@ export class SpiraHdPartySkin {
     if (this.disposed) return;
     const scene = this.host.parent;
     if (!scene) return;
-    for (const id of SPIRA_HD_CAST) {
+    for (const id of this.activeCast) {
       const model = this.models.get(id);
       if (!model) continue;
       const actor = scene.children.find((c): c is PaintedActor => c instanceof PaintedActor && c.name === id);
@@ -582,6 +644,13 @@ export class SpiraHdPartySkin {
       u.desaturate.value,
       alpha,
     );
+
+    const sink = this.sinkOf(b.id);
+    model.root.position.y = -sink.down;
+    model.root.rotation.x = sink.tilt;
+
+    const asleep = typeof actor.hasStatus === 'function' && actor.hasStatus('sleep');
+    model.setSleeping(asleep);
 
     const low = !down && (requestedPose(actor) === 'critical' || actor.pose === 'critical');
     model.notePose(pose, down, low, celebrate, paceRate('action'));

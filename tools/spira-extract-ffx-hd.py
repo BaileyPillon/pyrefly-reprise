@@ -60,6 +60,23 @@ BATTLE_SLOTS = [
     (0x8A, "item"),
     (0x90, "victory"),
     (0x91, "victory_loop"),
+    # Monster-specific slots (Wendigo sleep, raise arms, arms-up idle, lower arms, counter)
+    (0x40, "sleep"),
+    (0x51, "run_mon"),
+    (0xA0, "raise_arms"),
+    (0xA1, "idle_up"),
+    (0xA2, "lower_arms"),
+    (0xB0, "raise_arms2"),
+    (0xB1, "idle_up2"),
+    (0xB2, "attack_up"),
+    (0xB8, "lower_arms2"),
+    (0xC0, "counter"),
+]
+
+# Lake Macalania Authentic FFX HD Bosses (replacing Meshy AI Wendigo & Guado Guardians!)
+LAKE_FOES = [
+    ("wendigo",        "m212", 4308),
+    ("guado-guardian", "m213", 4309),
 ]
 
 # All 7 FFX Party Heroes: (id, chr_id, gid, weapon_id, weapon_name, attach_elem_idx)
@@ -155,6 +172,14 @@ def main():
     ps3_root = os.path.join(ASSETS, "raw", "ffx_data", "gamedata", "ps3data")
     ps2_root = os.path.join(ASSETS, "raw", "ffx_ps2", "ffx", "master", "jppc")
     texlib = fg.TexLib(ps3_root)
+
+    only = set(sys.argv[1:])
+    if only and "lake-foes" in only:
+        print("=== Extracting Authentic FFX HD Lake Macalania Foes (Wendigo m212 & Guado Guardian m213) ===", flush=True)
+        for foe_id, mid, gid in LAKE_FOES:
+            out_glb = os.path.join(OUT_DIR, f"{foe_id}.glb")
+            build_animated_actor(ps3_root, ps2_root, texlib, "chr/mon", foe_id, mid, gid, out_glb)
+        return
 
     weapons_meta = {}
     print("=== Extracting ALL 7 Authentic FFX HD Party Heroes + Weapons ===", flush=True)

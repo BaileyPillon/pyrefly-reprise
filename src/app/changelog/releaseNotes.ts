@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '83',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'FFX', text: 'Frozen Lake Macalania now renders with authentic high-definition Wendigo, Guado Guardians, party heroes, weapons, and Aeons reflected live in the mirror ice under ACES Filmic lighting.' },
+      { tag: 'FFX', text: 'Wendigo and the Guado Guardians receive new 3D studio turn-order portraits and a refreshed Lake Macalania atlas vista.' },
+      { tag: 'FFX', text: 'Mt. Gagazet, the Fahrenheit, Zanarkand Dome, Dream’s End, and 3D cutscenes now frame all three party members clear of the command menu and dialogue box.' },
+      { tag: 'Both', text: 'Party Prep tightens spacing on compact desktop windows so chapter tips and boss snapshots fit cleanly without clipping.' },
+      { tag: 'FFX-2', text: 'Bevelle Underground now loads its shipped 3D cast and Bahamut directly without unnecessary fallback requests.' },
+    ],
+  },
+  {
     release: '82',
     date: '2026-11-29',
     lines: [

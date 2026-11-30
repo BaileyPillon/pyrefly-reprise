@@ -101,6 +101,8 @@ export interface LoadOptions {
   base: string;
   /** The folders under it, best first (`modelDirs`). */
   dirs: readonly string[];
+  /** Optional per-figure folder list override (avoids 404 probes in production for unshipped HD hero folders). */
+  dirsFor?: (id: YrpId) => readonly string[];
   /** The figure's world height per id, from the actors the stage staged (the skin refits when the stage disagrees later). */
   heights: Readonly<Record<YrpId, number>>;
   /** Which Bahamut and whether the moved clips are asked for; the default is the game's own Bahamut with his real clips (the AI boss is `?boss=ai`, a local comparison). */
@@ -197,9 +199,9 @@ export async function loadYrpModels(opts: LoadOptions): Promise<YrpModels> {
     return null;
   };
   /** A girl's weapon file, parsed once and cloned for each hand of her kit (`./weapons.ts`); null when the file is in no folder (she keeps the procedural props). */
-  const weaponScenes = async (id: YrpId): Promise<Object3D[] | null> => {
+  const weaponScenes = async (id: YrpId, idDirs: readonly string[]): Promise<Object3D[] | null> => {
     const url = weaponCount(id) ? (dir: string) => parseOnce(weaponUrl(opts.base, dir, id)!) : null;
-    const file = url ? await first(opts.dirs, url) : null;
+    const file = url ? await first(idDirs, url) : null;
     if (!file) return null;
     return Promise.all(Array.from({ length: weaponCount(id) }, () => io.clone(file.value.scene)));
   };
@@ -214,10 +216,11 @@ export async function loadYrpModels(opts: LoadOptions): Promise<YrpModels> {
         sources[id] = made.source;
         return;
       }
-      const clipOrder = [...opts.dirs].reverse(); // the base folder's clips first: the same motions without the HD textures' weight
+      const idDirs = opts.dirsFor ? opts.dirsFor(id) : opts.dirs;
+      const clipOrder = [...idDirs].reverse(); // the base folder's clips first: the same motions without the HD textures' weight
       let found: { plan: FigurePlan; mesh: { dir: string; value: Parsed }; anims: { dir: string; value: Parsed } | null } | null = null;
       for (const plan of figurePlans(id, choice)) {
-        const mesh = await first(opts.dirs, (d) => parseOnce(fileUrl(opts.base, d, plan.mesh)));
+        const mesh = await first(idDirs, (d) => parseOnce(fileUrl(opts.base, d, plan.mesh)));
         const anims = plan.anims ? await first(clipOrder, (d) => parseOnce(fileUrl(opts.base, d, plan.anims!))) : null;
         const shown = mesh ?? anims; // the clips file carries the mesh too
         if (shown) {
@@ -237,7 +240,7 @@ export async function loadYrpModels(opts: LoadOptions): Promise<YrpModels> {
       const map = await first(clipOrder, async (d) => (await mapOnce(clipMapUrl(opts.base, d))) ?? null);
       const plans = plansFor(id, map?.value ?? null, names);
       const scene = await io.clone(mesh.value.scene);
-      const weapons = await weaponScenes(id);
+      const weapons = await weaponScenes(id, idDirs);
       const model = new YrpModel(id, scene, clips, opts.heights[id], 'own', { plans, chrScale: chrScaleOf(mesh.value.extras ?? anims?.value.extras), look: plan.look, ...(weapons ? { weapons } : {}) });
       models.set(id, model);
       sources[id] = { mesh: mesh.dir, clips: anims?.dir ?? null, file: plan.mesh, look: plan.look, ...(weaponCount(id) ? { weapons: model.weaponKind } : {}) };

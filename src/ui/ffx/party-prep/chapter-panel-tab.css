@@ -284,22 +284,39 @@
   .prepchap__col--brief {
     padding-top: 0;
   }
+  .prepchap__cols .cpanel__title {
+    margin-top: 0.5px;
+    line-height: 0.96;
+  }
+  .prepchap__cols .cpanel__subtitle {
+    margin-top: 0.5px;
+  }
+  .prepchap__cols .cpanel__blurb {
+    margin-top: 2px;
+    line-height: 1.3;
+  }
+  .prepchap__cols .cpanel__snaps {
+    margin-top: 2.5px;
+  }
+  .prepchap__cols .cpanel__snap-img {
+    height: 11px;
+  }
   .prepchap__cols .cpanel__head {
     padding-bottom: 1.5px;
   }
   .prepchap__cols .cpanel__objectives {
-    margin-top: 2.5px;
-    gap: 1.5px;
+    margin-top: 2px;
+    gap: 1.2px;
   }
   .prepchap__cols .cpanel__objective {
-    line-height: 1.3;
+    line-height: 1.24;
   }
   .prepchap__cols .cpanel__tip {
-    margin-top: 3px;
-    padding: 2.5px 3.5px;
+    margin-top: 2.5px;
+    padding: 2px 3.5px;
   }
   .prepchap__cols .cpanel__tip-text {
-    line-height: 1.32;
+    line-height: 1.22;
   }
 }
 
