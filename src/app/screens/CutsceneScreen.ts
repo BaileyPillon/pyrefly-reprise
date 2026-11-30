@@ -201,6 +201,9 @@ export class CutsceneScreen extends Screen {
           vignetteRadius: 0.86,
           grain: 0.006,
           tiltMaxBlur: 0,
+          anamorphic: 0.24,
+          sunGlow: [0.62, 0.78, 0.065],
+          sunColor: [0.96, 0.90, 0.78],
         });
         window.addEventListener('resize', this.onResize, { passive: true });
       } catch {

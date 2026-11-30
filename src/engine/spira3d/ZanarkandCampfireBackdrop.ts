@@ -37,6 +37,7 @@ import {
 import { fetchGlb } from '../lake3d/load.ts';
 import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
+import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, createVolumetricShafts } from './SpiraSkyDomes.ts';
 
@@ -458,7 +459,8 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const shafts = createVolumetricShafts(0xffc982, [
     { pos: [18, -4, -74], radius: 7.5, height: 36, tiltZ: -0.25, opacity: 0.07 },
   ]);
-  group.add(shafts.group);
+  const livingWorld = new SpiraLivingWorld({ theme: 'campfire', lowEffects });
+  group.add(shafts.group, livingWorld.group);
 
   return {
     id: 'zanarkand',
@@ -469,10 +471,11 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     fogFar: 320,
     baseCam: new Vector3(-2.15, 2.08, 3.65),
     baseLook: new Vector3(1.85, 1.05, -8.5),
-    update(clock: number): void {
+    update(clock: number, dt: number): void {
       sky.update(clock);
       pyreflies.update(clock);
       shafts.update(clock);
+      livingWorld.update(clock, dt);
       emberMat.uniforms['uTime']!.value = clock;
       for (const fm of flameMats) fm.uniforms['uTime']!.value = clock;
       const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
@@ -485,6 +488,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       disposed = true;
       for (const r of loadedRoots) r.removeFromParent();
       loadedRoots.length = 0;
+      livingWorld.dispose();
       pyreflies.dispose();
       shafts.dispose();
       campfireEnv.dispose();

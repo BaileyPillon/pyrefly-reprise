@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '84',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'Both', text: 'Every 3D arena and vista now breathes with bespoke Spira atmosphere: roaring clouds behind the Fahrenheit, Gagazet blizzards, Zanarkand cathedral god-rays, aurora curtains, and Farplane caustics.' },
+      { tag: 'FFX', text: 'Dream’s End adds flowing Fayth energy streams between the Yu Pagodas and Braska’s Final Aeon, and the Zanarkand Ruins campfire swirls with rising Sending pyreflies.' },
+      { tag: 'Both', text: 'Upgraded cinema optics add smooth anamorphic specular sheen, velvet fabric and hair grazing bounce on every fighter, star-cross bokeh pyreflies, and responsive combat impact pulses.' },
+      { tag: 'Both', text: 'The Title Screen adopts borderless floating Final Fantasy typography over the live 3D campfire, paired with translucent Liquid Spiran Crystal battle chrome and refreshed 3D atlas vistas.' },
+      { tag: 'FFX-2', text: 'Bevelle Underground gains cathedral prism shafts and rotating Gullwings Garment Grid light halos above Bahamut.' },
+    ],
+  },
+  {
     release: '83',
     date: '2026-11-30',
     lines: [

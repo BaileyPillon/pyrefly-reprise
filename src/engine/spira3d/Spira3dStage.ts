@@ -55,6 +55,7 @@ import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { SpiraHdPartySkin, type SpiraHdActorId } from './SpiraHdPartySkin.ts';
+import { SpiraLivingWorld, type LivingWorldTheme } from './SpiraLivingWorld.ts';
 import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
@@ -649,7 +650,16 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const glyphs = new SpiraFaythGlyphs();
   // Subtle ambient-occlusion foot contact beneath real directional PCFSoftShadowMap shadows
   const shadows = new SpiraContactShadows(0.014, 0.36);
-  group.add(vfx.group, glyphs.group, shadows.group);
+  const livingTheme: LivingWorldTheme =
+    spec.theme === 'fahrenheit'
+      ? 'fahrenheit'
+      : spec.theme === 'zanarkand'
+        ? 'zanarkand'
+        : spec.theme === 'dreams-end'
+          ? 'dreams-end'
+          : 'gagazet';
+  const livingWorld = new SpiraLivingWorld({ theme: livingTheme, lowEffects: opts.quality === 'low' });
+  group.add(vfx.group, glyphs.group, shadows.group, livingWorld.group);
 
   // 4. Load Real Compressed Square Enix FFX HD 3D Arena by default (`?stage=modular` falls back to procedural)
   const useModular = Boolean(spec.modularArena) && modularStageForced();
@@ -704,6 +714,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   ]);
 
   let stageRoot: Object3D | null = null;
+  let stageBaseY = 0;
   if (stageParsed) {
     stageRoot = stageParsed.scene;
     stageRoot.name = `spira-arena:${spec.key}`;
@@ -717,6 +728,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       ...(spec.stageEmissiveLift !== undefined ? { emissiveLift: spec.stageEmissiveLift } : {}),
       ...(spec.stageHiddenMeshes !== undefined ? { hiddenMeshes: spec.stageHiddenMeshes } : {}),
     });
+    stageBaseY = stageRoot.position.y;
     group.add(stageRoot);
   } else if (!modularArena && spec.modularArena) {
     modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
@@ -781,6 +793,12 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     where,
     onVictoryStart: () => {
       partySkin.celebrating = true;
+    },
+    onImpact: (strength: number) => {
+      if (group.parent) {
+        const cur = Number(group.parent.userData['spiraImpactPulse'] ?? 0);
+        group.parent.userData['spiraImpactPulse'] = Math.max(cur, strength);
+      }
     },
   });
 
@@ -932,6 +950,12 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       clock += dt;
       skyDome.update(clock);
       modularArena?.update(clock, dt);
+      livingWorld.update(clock, dt);
+      if (stageRoot && spec.theme === 'fahrenheit') {
+        // Gentle buoyant airship flight swell while cruising above the cloud sea
+        stageRoot.position.y = stageBaseY + Math.sin(clock * 0.95) * 0.04;
+        stageRoot.rotation.z = Math.sin(clock * 0.62) * 0.0038;
+      }
       lights.update(dt);
       pyreflies.update(clock);
       glyphs.update(dt);
@@ -950,6 +974,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       boundCustom.clear();
       boundCores.clear();
       modularArena?.dispose();
+      livingWorld.dispose();
       shadows.dispose();
       glyphs.dispose();
       vfx.dispose();

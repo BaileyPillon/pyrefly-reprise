@@ -221,10 +221,31 @@ export class TitleScreen extends Screen {
     if (this.advancing || this.swapping || this.info?.openKind) return;
     if (this.briefing && !this.briefing.finished) return;
     if (this.backdrop3d) {
-      this.backdrop3d.cycleVista();
+      const nextVista = this.backdrop3d.cycleVista();
       audio.playSfx('cursor-move');
       const pill = this.root.querySelector<HTMLElement>('.spira-title__vista-label');
       if (pill) pill.textContent = this.backdrop3d.vistaLabel;
+      const opt =
+        nextVista === 'macalania'
+          ? { anamorphicTint: [0.68, 0.96, 1.0] as [number, number, number], sunGlow: [0.64, 0.80, 0.08] as [number, number, number], sunColor: [0.58, 0.98, 0.88] as [number, number, number] }
+          : nextVista === 'fahrenheit'
+            ? { anamorphicTint: [1.0, 0.94, 0.80] as [number, number, number], sunGlow: [0.76, 0.80, 0.09] as [number, number, number], sunColor: [1.0, 0.94, 0.78] as [number, number, number] }
+            : { anamorphicTint: [1.0, 0.86, 0.66] as [number, number, number], sunGlow: [0.72, 0.58, 0.09] as [number, number, number], sunColor: [1.0, 0.72, 0.42] as [number, number, number] };
+      this.app.renderer.applyPalette({
+        name: `spira-title-3d-${nextVista}`,
+        filmic: true,
+        exposure: nextVista === 'fahrenheit' ? 1.04 : 1.08,
+        saturation: 1.06,
+        bloomThreshold: nextVista === 'fahrenheit' ? 1.12 : 1.0,
+        bloomStrength: nextVista === 'fahrenheit' ? 0.22 : 0.29,
+        bloomRadius: 0.58,
+        vignette: 0.22,
+        vignetteRadius: 0.86,
+        grain: 0.007,
+        tiltMaxBlur: 0,
+        anamorphic: 0.26,
+        ...opt,
+      });
       return;
     }
     void this.swapArt(cycle(TITLE_ARTS, this.art, 1));
@@ -299,13 +320,17 @@ export class TitleScreen extends Screen {
         filmic: true,
         exposure: 1.08,
         saturation: 1.06,
-        bloomThreshold: 1.02,
-        bloomStrength: 0.28,
+        bloomThreshold: 1.0,
+        bloomStrength: 0.29,
         bloomRadius: 0.58,
-        vignette: 0.24,
-        vignetteRadius: 0.84,
-        grain: 0.008,
+        vignette: 0.22,
+        vignetteRadius: 0.86,
+        grain: 0.007,
         tiltMaxBlur: 0,
+        anamorphic: 0.28,
+        anamorphicTint: [1.0, 0.86, 0.66],
+        sunGlow: [0.72, 0.58, 0.09],
+        sunColor: [1.0, 0.72, 0.42],
       });
     } catch {
       this.backdrop3d = null;

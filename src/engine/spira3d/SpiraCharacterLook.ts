@@ -274,18 +274,21 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
   const spec = BIOME_ENV_SPECS[opts.biome];
   const rimCol = new Color(spec.rimTint);
   const sssCol = new Color(spec.sssTint);
+  const groundCol = new Color(spec.ground);
+  const skyCol = new Color(spec.horizon);
 
-  const sssStrength = opts.skinBoost ? 0.14 : opts.role === 'boss' ? 0.08 : 0.07;
-  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 0.95 : 0.62);
-  const rimPower = opts.role === 'boss' ? 3.1 : 3.4;
+  const sssStrength = opts.skinBoost ? 0.14 : opts.role === 'boss' ? 0.085 : 0.075;
+  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 0.98 : 0.68);
+  const rimPower = opts.role === 'boss' ? 3.0 : 3.2;
+  const sheenStrength = opts.role === 'boss' ? 0.11 : 0.15;
 
   // Respect authored GLB normalScale (gentle 0.42..0.68 on FFX HD faces/cloth!) instead of forcing deep-fried >=1.15 bumps
-  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 0.85 : 0.58) : 0.64;
+  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 0.92 : 0.62) : 0.7;
   if (mat.normalMap && !mat.normalScale) {
     mat.normalScale = new Vector2(0.55, 0.55);
   }
 
-  const tag = `spira-pbr2:${opts.biome}:${opts.role}:${opts.skinBoost ? 'sss' : 'std'}`;
+  const tag = `spira-pbr3:${opts.biome}:${opts.role}:${opts.skinBoost ? 'sss' : 'std'}`;
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
 
@@ -298,12 +301,26 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
       '  float spiraNdotV = clamp( dot( normal, spiraV ), 0.0, 1.0 );',
       `  float spiraFres = pow( 1.0 - spiraNdotV, ${f32(rimPower)} );`,
       // Suppress rim/SSS boost on already-bright white surfaces (Yuna's white obi, Kimahri's mane) so bloom stays clean
-      '  float spiraHeadroom = clamp( 1.0 - max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) ) * 0.75, 0.15, 1.0 );',
-      `  float spiraSpecMask = mix( 1.2, 0.45, clamp( roughnessFactor, 0.0, 1.0 ) );`,
+      '  float spiraHeadroom = clamp( 1.0 - max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) ) * 0.72, 0.16, 1.0 );',
+      '  float spiraRough = clamp( roughnessFactor, 0.0, 1.0 );',
+      '  float spiraMetal = clamp( metalnessFactor, 0.0, 1.0 );',
+      '  float spiraSpecMask = mix( 1.32, 0.48, spiraRough );',
       `  reflectedLight.directSpecular += vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ) * spiraFres * ${f32(rimStrength)} * spiraSpecMask * spiraHeadroom;`,
+      // 2026 Kajiya-Kay / Charlie fabric & hair grazing velvet sheen on non-metallic textiles & hair
+      '  float spiraClothMask = smoothstep( 0.25, 0.82, spiraRough ) * ( 1.0 - spiraMetal );',
+      '  float spiraSheen = pow( 1.0 - spiraNdotV, 2.2 ) * spiraClothMask * spiraHeadroom;',
+      `  vec3 spiraSheenCol = mix( diffuseColor.rgb * 1.25 + vec3( 0.14 ), vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ), 0.42 );`,
+      `  reflectedLight.indirectSpecular += spiraSheenCol * spiraSheen * ${f32(sheenStrength)};`,
+      // Dual-hemisphere sky-vs-ground biome bounce so heroes & bosses feel physically embedded in their arena
+      '  vec3 spiraViewUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
+      '  float spiraUpDot = dot( normal, spiraViewUp );',
+      '  float spiraGroundMask = clamp( -spiraUpDot, 0.0, 1.0 );',
+      '  float spiraSkyMask = clamp( spiraUpDot, 0.0, 1.0 );',
+      `  vec3 spiraBounce = vec3( ${f32(groundCol.r)}, ${f32(groundCol.g)}, ${f32(groundCol.b)} ) * spiraGroundMask * 0.16 + vec3( ${f32(skyCol.r)}, ${f32(skyCol.g)}, ${f32(skyCol.b)} ) * spiraSkyMask * 0.07;`,
+      '  reflectedLight.indirectDiffuse += diffuseColor.rgb * spiraBounce * ( 1.0 - spiraMetal ) * spiraHeadroom;',
       // Warm subsurface-scattering wrap fill strictly in deep shadow terminators
-      `  float spiraWrap = clamp( 1.0 - max( dot( reflectedLight.directDiffuse, vec3( 0.333 ) ), 0.0 ) * 1.4, 0.0, 1.0 );`,
-      `  float spiraSkinFactor = ( 1.0 - clamp( metalnessFactor, 0.0, 1.0 ) ) * spiraWrap * ( 0.42 + 0.58 * spiraNdotV ) * spiraHeadroom;`,
+      '  float spiraWrap = clamp( 1.0 - max( dot( reflectedLight.directDiffuse, vec3( 0.333 ) ), 0.0 ) * 1.4, 0.0, 1.0 );',
+      '  float spiraSkinFactor = ( 1.0 - spiraMetal ) * spiraWrap * ( 0.42 + 0.58 * spiraNdotV ) * spiraHeadroom;',
       `  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ) * spiraSkinFactor * ${f32(sssStrength)};`,
       '}',
     ].join('\n');

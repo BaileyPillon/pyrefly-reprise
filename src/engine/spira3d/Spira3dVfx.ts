@@ -111,6 +111,10 @@ export class Spira3dVfx {
   private readonly activeRingMat: MeshBasicMaterial;
   private readonly activeOuter: Mesh;
   private readonly activeOuterMat: MeshBasicMaterial;
+  private readonly activeChevrons: Group;
+  private readonly activeChevronMat: MeshBasicMaterial;
+  private readonly targetHalo: Group;
+  private readonly targetHaloMat: MeshBasicMaterial;
   private clock = 0;
 
   // Shared geometries reused across bursts to avoid GPU buffer churn
@@ -154,7 +158,40 @@ export class Spira3dVfx {
     this.activeOuter.position.y = 0.035;
     this.activeOuter.visible = false;
 
-    this.group.add(this.activeRing, this.activeOuter);
+    // 4 floating rotating Spiran diamond pips orbiting the active fighter's feet
+    this.activeChevrons = new Group();
+    this.activeChevronMat = new MeshBasicMaterial({
+      color: outerColor,
+      transparent: true,
+      opacity: 0.72,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 4; i++) {
+      const pip = new Mesh(this.shardGeo, this.activeChevronMat);
+      const a = (i / 4) * Math.PI * 2;
+      pip.position.set(Math.cos(a) * 0.84, 0.16, Math.sin(a) * 0.84);
+      pip.scale.set(0.24, 0.42, 0.24);
+      this.activeChevrons.add(pip);
+    }
+    this.activeChevrons.visible = false;
+
+    // Subtle crimson-gold world-space target lock halo on the targeted foe
+    this.targetHalo = new Group();
+    this.targetHaloMat = new MeshBasicMaterial({
+      color: game === 'ffx2' ? 0xff7eb6 : 0xff9e5e,
+      transparent: true,
+      opacity: 0.44,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const tRing = new Mesh(new RingGeometry(0.88, 0.96, 40), this.targetHaloMat);
+    tRing.rotation.x = -Math.PI / 2;
+    this.targetHalo.add(tRing);
+    this.targetHalo.visible = false;
+
+    this.group.add(this.activeRing, this.activeOuter, this.activeChevrons, this.targetHalo);
   }
 
   /** Place a gentle luminous ground glyph beneath the currently active fighter. */
@@ -162,12 +199,26 @@ export class Spira3dVfx {
     if (!pos) {
       this.activeRing.visible = false;
       this.activeOuter.visible = false;
+      this.activeChevrons.visible = false;
       return;
     }
     this.activeRing.visible = true;
     this.activeOuter.visible = true;
+    this.activeChevrons.visible = true;
     this.activeRing.position.set(pos[0], pos[1] + 0.045, pos[2]);
     this.activeOuter.position.set(pos[0], pos[1] + 0.038, pos[2]);
+    this.activeChevrons.position.set(pos[0], pos[1], pos[2]);
+  }
+
+  /** Highlight a targeted enemy with a subtle rotating Spiran lock ring on the floor. */
+  setTargetAnchor(pos: readonly [number, number, number] | null, radius = 1.25): void {
+    if (!pos) {
+      this.targetHalo.visible = false;
+      return;
+    }
+    this.targetHalo.visible = true;
+    this.targetHalo.position.set(pos[0], pos[1] + 0.04, pos[2]);
+    this.targetHalo.scale.setScalar(radius);
   }
 
   /**
@@ -557,7 +608,7 @@ export class Spira3dVfx {
       g.add(m);
     }
 
-    const light = new PointLight(0xdbf6ff, 6.5, 10 * scale);
+    const light = new PointLight(0xdbf6ff, 8.2, 12 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -581,7 +632,7 @@ export class Spira3dVfx {
           s.vel.y -= 6.8 * dt;
           s.mesh.rotation.x += dt * 10;
         }
-        light.intensity = 6.5 * Math.pow(1 - p, 2);
+        light.intensity = 8.2 * Math.pow(1 - p, 2);
       },
       dispose: () => {
         arcMat.dispose();
@@ -931,6 +982,13 @@ export class Spira3dVfx {
       this.activeRing.rotation.z = this.clock * 0.55;
       this.activeOuter.rotation.z = -this.clock * 0.35;
       this.activeRingMat.opacity = 0.52 + Math.sin(this.clock * 3.4) * 0.16;
+      this.activeChevrons.rotation.y = this.clock * 1.1;
+      this.activeChevrons.position.y = Math.sin(this.clock * 3.4) * 0.04;
+      this.activeChevronMat.opacity = 0.56 + Math.sin(this.clock * 3.4) * 0.22;
+    }
+    if (this.targetHalo.visible) {
+      this.targetHalo.rotation.y = -this.clock * 0.8;
+      this.targetHaloMat.opacity = 0.32 + Math.sin(this.clock * 4.2) * 0.14;
     }
 
     for (const aura of this.statusAuras.values()) {
@@ -972,6 +1030,10 @@ export class Spira3dVfx {
     this.activeRingMat.dispose();
     this.activeOuter.geometry.dispose();
     this.activeOuterMat.dispose();
+    this.activeChevronMat.dispose();
+    const targetRing = this.targetHalo.children[0] as Mesh | undefined;
+    targetRing?.geometry.dispose();
+    this.targetHaloMat.dispose();
     this.shardGeo.dispose();
     this.orbGeo.dispose();
     this.ballGeo.dispose();

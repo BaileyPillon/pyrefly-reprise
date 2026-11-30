@@ -85,6 +85,13 @@ export const GradeShader = {
     // --- Release 82 Real Spira 3D Filmic Pipeline: opt-in ACES Filmic Tone Mapping + exact sRGB encode (0 = legacy untouched).
     uFilmic: { value: 0 },
     uFilmicExposure: { value: 1.0 },
+    // --- Release 84 Living Spira 2026 Cinema Optics (active strictly inside `uFilmic > 0.5`; zero effect on legacy 2D chapters).
+    uAnamorphic: { value: 0 },
+    uAnamorphicTint: { value: new Vector3(0.78, 0.91, 1.0) },
+    uChroma: { value: 0 },
+    uImpactPulse: { value: 0 },
+    uSunGlow: { value: new Vector3(0.5, 0.78, 0) },
+    uSunColor: { value: new Vector3(1.0, 0.88, 0.68) },
   },
 
   vertexShader: /* glsl */ `
@@ -125,6 +132,12 @@ export const GradeShader = {
     uniform vec3 uConeP;
     uniform float uFilmic;
     uniform float uFilmicExposure;
+    uniform float uAnamorphic;
+    uniform vec3 uAnamorphicTint;
+    uniform float uChroma;
+    uniform float uImpactPulse;
+    uniform vec3 uSunGlow;
+    uniform vec3 uSunColor;
 
     varying vec2 vUv;
 
@@ -183,10 +196,56 @@ export const GradeShader = {
       float luma = 0.0;
 
       if (uFilmic > 0.5) {
+        // Release 84 Living Spira 2026 Cinema Optics (linear HDR space, strictly opt-in under uFilmic)
+        // 1. Delicate radial optical lens dispersion near corners + synchronized heavy-hit combat impact surge
+        float caStrength = uChroma + uImpactPulse * 0.0042;
+        if (caStrength > 0.00005) {
+          vec2 fromC = vUv - 0.5;
+          float r2 = dot(fromC, fromC) * 4.0;
+          vec2 caOff = fromC * caStrength * (0.25 + r2 * 1.45);
+          float rCh = max(texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r, 0.0);
+          float bCh = max(texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b, 0.0);
+          c = vec3(rCh, c.g, bCh);
+        }
+
+        // 2. Silky continuous horizontal anamorphic cinema lens sheen strictly on HDR specular / pyrefly / spell peaks
+        float ana = uAnamorphic + uImpactPulse * 0.20;
+        if (ana > 0.005) {
+          vec3 streak = vec3(0.0);
+          float th = 1.22;
+          streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0022, 0.0), 0.001, 0.999)).rgb - th, 0.0)
+                   + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0022, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.28;
+          streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0050, 0.0), 0.001, 0.999)).rgb - th, 0.0)
+                   + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0050, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.24;
+          streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0084, 0.0), 0.001, 0.999)).rgb - th, 0.0)
+                   + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0084, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.18;
+          streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0124, 0.0), 0.001, 0.999)).rgb - th, 0.0)
+                   + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0124, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.12;
+          streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0170, 0.0), 0.001, 0.999)).rgb - th, 0.0)
+                   + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0170, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.07;
+          c += streak * uAnamorphicTint * (ana * 0.65);
+        }
+
+        // 3. Silky atmospheric radial sun/aurora/sin-core optical scatter wash in linear light
+        if (uSunGlow.z > 0.002) {
+          vec2 sd = (vUv - uSunGlow.xy) * vec2(1.42, 1.0);
+          float sunDist = length(sd);
+          float sunHalo = pow(clamp(1.0 - sunDist * 0.88, 0.0, 1.0), 3.1);
+          c += uSunColor * sunHalo * uSunGlow.z;
+        }
+
+        // Brief bright energy flash kick on heavy impacts / Overdrives
+        if (uImpactPulse > 0.005) {
+          c *= 1.0 + uImpactPulse * 0.16;
+        }
+
         // Real Spira 3D PBR Filmic Pipeline: linear exposure -> ACES Filmic RRT+ODT -> exact sRGB transfer
         c = max(c * uFilmicExposure * gain + lift, 0.0);
         c = acesFilmicToneMap(c);
         c = linearToSrgbExact(c);
+
+        // Filmic velvet-toe micro-contrast curve (richer darks, cleaner specular separation)
+        c = mix(c, smoothstep(0.0, 1.0, c), 0.12);
 
         // Subtle shadow split-tone & gentle saturation polish in display-referred space
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));

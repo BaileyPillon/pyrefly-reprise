@@ -16,6 +16,7 @@ import { loadProps, type Props } from '../lake3d/props.ts';
 import { LOOK } from '../lake3d/look.ts';
 import { prepareFfxHdStage } from './Spira3dStage.ts';
 import { SpiraStudioEnv } from './SpiraCharacterLook.ts';
+import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
@@ -68,7 +69,8 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     center: [4, 0, -16],
     sizeScale: 1.2,
   });
-  group.add(pyreflies.points);
+  const livingWorld = new SpiraLivingWorld({ theme: 'macalania', lowEffects });
+  group.add(pyreflies.points, livingWorld.group);
 
   return {
     id: 'macalania',
@@ -79,12 +81,14 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     fogFar: LOOK.fog.far,
     baseCam: new Vector3(-7.5, 2.25, 11.5),
     baseLook: new Vector3(5.5, 3.8, -42),
-    update(clock: number): void {
+    update(clock: number, dt: number): void {
       stage.update(clock);
       pyreflies.update(clock);
+      livingWorld.update(clock, dt);
     },
     dispose(): void {
       disposed = true;
+      livingWorld.dispose();
       pyreflies.dispose();
       props?.dispose();
       props = null;
@@ -123,7 +127,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     center: [-2, 0, -2],
     sizeScale: 1.05,
   });
-  group.add(sky.mesh, key, rim, hemi, pyreflies.points);
+  const livingWorld = new SpiraLivingWorld({ theme: 'fahrenheit', lowEffects });
+  group.add(sky.mesh, key, rim, hemi, pyreflies.points, livingWorld.group);
 
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
@@ -134,9 +139,9 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
       if (disposed) return;
       stageRoot = gltf.scene;
       prepareFfxHdStage(stageRoot, {
-        scale: 0.52,
-        offset: [0, -1.8, -4.5],
-        yaw: Math.PI * 0.75,
+        scale: 0.42,
+        offset: [2.8, -3.2, -5.5],
+        yaw: Math.PI * 0.58,
         flipX: true,
         isFahrenheitDeck: false,
         autoGroundFloor: false,
@@ -154,18 +159,24 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     label: 'The Fahrenheit · Cloud Sea',
     group,
     fogColor: 0x5c96cc,
-    fogNear: 60,
-    fogFar: 220,
-    baseCam: new Vector3(13.5, 9.8, 17.5),
-    baseLook: new Vector3(-2.5, 2.6, -3.5),
-    update(clock: number): void {
+    fogNear: 68,
+    fogFar: 250,
+    baseCam: new Vector3(17.5, 8.8, 17.5),
+    baseLook: new Vector3(-0.5, 1.6, -5.5),
+    update(clock: number, dt: number): void {
       sky.update(clock);
       pyreflies.update(clock);
+      livingWorld.update(clock, dt);
+      if (stageRoot) {
+        stageRoot.position.y = -3.2 + Math.sin(clock * 0.9) * 0.10;
+        stageRoot.rotation.z = Math.sin(clock * 0.58) * 0.009;
+      }
     },
     dispose(): void {
       disposed = true;
       stageRoot?.removeFromParent();
       stageRoot = null;
+      livingWorld.dispose();
       pyreflies.dispose();
       env.dispose();
       sky.dispose();

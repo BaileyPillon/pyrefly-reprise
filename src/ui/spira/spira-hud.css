@@ -26,42 +26,48 @@
   50% { box-shadow: 0 0 0 0.89px rgba(4, 12, 26, 0.9), 0 0 16px rgba(245, 210, 118, 0.85); }
 }
 
+@keyframes spiraBarFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
 /* ===================================================== Shared Crystal Tokens */
 
 body:not([data-hud='classic']) .ffxhud.ig,
 body:not([data-hud='classic']) .ffx2hud.ig {
-  --spira-glass: linear-gradient(152deg, rgba(10, 28, 58, 0.80) 0%, rgba(5, 14, 32, 0.88) 100%);
-  --spira-glass-acting: linear-gradient(152deg, rgba(16, 44, 88, 0.90) 0%, rgba(7, 19, 44, 0.94) 100%);
-  --spira-glass-pill: rgba(7, 20, 44, 0.72);
-  --spira-border: rgba(132, 224, 255, 0.34);
-  --spira-border-strong: rgba(242, 208, 122, 0.82);
+  --spira-glass: linear-gradient(154deg, rgba(8, 28, 64, 0.66) 0%, rgba(4, 13, 32, 0.78) 100%);
+  --spira-glass-acting: linear-gradient(154deg, rgba(16, 48, 98, 0.80) 0%, rgba(7, 21, 48, 0.88) 100%);
+  --spira-glass-pill: rgba(6, 20, 46, 0.64);
+  --spira-border: rgba(142, 230, 255, 0.38);
+  --spira-border-strong: rgba(246, 214, 126, 0.88);
   --spira-cyan: #7ee8ff;
   --spira-gold: #f0c96c;
-  --spira-ivory: #f4f8ff;
-  --spira-muted: #9dc2e0;
-  --spira-shadow: 0 4px 16px rgba(2, 8, 22, 0.58), inset 0 1px 0 rgba(210, 244, 255, 0.20);
-  --ig-ink-panel: rgba(8, 21, 45, 0.82);
-  --ig-ink-acting: rgba(12, 34, 68, 0.92);
-  --ig-ink-chip: rgba(7, 20, 42, 0.78);
+  --spira-ivory: #f6fbff;
+  --spira-muted: #a6cce8;
+  --spira-shadow: 0 6px 20px rgba(2, 8, 22, 0.56), inset 0 1px 0 rgba(196, 244, 255, 0.30);
+  --ig-ink-panel: rgba(7, 22, 50, 0.72);
+  --ig-ink-acting: rgba(13, 38, 78, 0.84);
+  --ig-ink-chip: rgba(6, 20, 44, 0.68);
   --ig-accent: #f0c96c;
   --ig-spira-sky: #84e4ff;
-  --ig-paper: #f4f8ff;
+  --ig-paper: #f6fbff;
   --ig-skew: -8deg;
   --ig-skew-inverse: 8deg;
 }
 
 body:not([data-hud='classic']) .ffx2hud.ig.ig--ffx2 {
-  --spira-glass: linear-gradient(152deg, rgba(38, 15, 56, 0.80) 0%, rgba(16, 8, 29, 0.89) 100%);
-  --spira-glass-acting: linear-gradient(152deg, rgba(58, 22, 82, 0.90) 0%, rgba(24, 10, 40, 0.94) 100%);
-  --spira-glass-pill: rgba(28, 11, 42, 0.72);
-  --spira-border: rgba(247, 182, 217, 0.36);
-  --spira-border-strong: rgba(255, 194, 230, 0.88);
+  --spira-glass: linear-gradient(154deg, rgba(38, 15, 62, 0.66) 0%, rgba(16, 7, 32, 0.79) 100%);
+  --spira-glass-acting: linear-gradient(154deg, rgba(60, 22, 92, 0.82) 0%, rgba(24, 10, 44, 0.89) 100%);
+  --spira-glass-pill: rgba(28, 11, 44, 0.64);
+  --spira-border: rgba(252, 186, 222, 0.42);
+  --spira-border-strong: rgba(255, 198, 232, 0.92);
   --spira-cyan: #d5b4ff;
   --spira-gold: #ffadd9;
-  --spira-shadow: 0 4px 16px rgba(10, 3, 20, 0.62), inset 0 1px 0 rgba(255, 220, 242, 0.22);
-  --ig-ink-panel: rgba(29, 12, 44, 0.82);
-  --ig-ink-acting: rgba(46, 18, 68, 0.92);
-  --ig-ink-chip: rgba(24, 10, 36, 0.78);
+  --spira-shadow: 0 6px 20px rgba(10, 3, 20, 0.60), inset 0 1px 0 rgba(255, 224, 244, 0.30);
+  --ig-ink-panel: rgba(29, 12, 48, 0.72);
+  --ig-ink-acting: rgba(48, 18, 74, 0.84);
+  --ig-ink-chip: rgba(24, 10, 38, 0.68);
   --ig-accent: #ffadd9;
   --ig-skew: 8deg;
   --ig-skew-inverse: -8deg;
@@ -208,13 +214,17 @@ body:not([data-hud='classic']) .ig .ig-stat__od {
 }
 
 body:not([data-hud='classic']) .ig .ig-stat__od i {
-  background: linear-gradient(90deg, #64d8ff 0%, #f5d173 100%);
-  box-shadow: 0 0 6px rgba(245, 209, 115, 0.55);
+  background: linear-gradient(90deg, #5cd6ff 0%, #f7d67c 50%, #8ef4ff 100%);
+  background-size: 200% 100%;
+  animation: spiraBarFlow 4.2s ease-in-out infinite;
+  box-shadow: 0 0 8px rgba(245, 209, 115, 0.62);
 }
 
 body:not([data-hud='classic']) .ig--ffx2 .ig-stat__od i {
-  background: linear-gradient(90deg, #b87dff 0%, #ff9dd5 100%);
-  box-shadow: 0 0 6px rgba(255, 157, 213, 0.6);
+  background: linear-gradient(90deg, #b87dff 0%, #ff9dd5 50%, #98f0ff 100%);
+  background-size: 200% 100%;
+  animation: spiraBarFlow 4.2s ease-in-out infinite;
+  box-shadow: 0 0 8px rgba(255, 157, 213, 0.65);
 }
 
 /* ========================================= Boss Gauges & Target Reticle Chrome */
@@ -349,20 +359,21 @@ body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd {
 body:not([data-hud='classic']) .hud-f1.f1-finish .ig-cmd::before {
   inset: 0 !important;
   border-radius: 1.5px;
-  background: linear-gradient(142deg, rgba(10, 28, 58, 0.86) 0%, rgba(5, 13, 30, 0.93) 100%) !important;
+  background: linear-gradient(144deg, rgba(8, 28, 64, 0.70) 0%, rgba(4, 13, 32, 0.82) 100%) !important;
   background-blend-mode: normal !important;
-  backdrop-filter: blur(12px) saturate(1.25);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25);
-  border: 0.65px solid rgba(132, 224, 255, 0.36);
-  border-left: 2px solid rgba(126, 232, 255, 0.72);
-  box-shadow: inset 0 0.75px 0 rgba(210, 244, 255, 0.22), 0 2px 10px rgba(2, 8, 22, 0.5) !important;
+  backdrop-filter: blur(16px) saturate(1.45);
+  -webkit-backdrop-filter: blur(16px) saturate(1.45);
+  border: 0.65px solid rgba(142, 230, 255, 0.42);
+  border-left: 2.2px solid rgba(126, 232, 255, 0.82);
+  box-shadow: inset 0 0.85px 0 rgba(196, 244, 255, 0.34), 0 4px 14px rgba(2, 8, 22, 0.52) !important;
 }
 
 body:not([data-hud='classic']) .ffx2hud.hud-f1.f1-finish .ig-cmd::before {
-  background: linear-gradient(142deg, rgba(38, 15, 58, 0.86) 0%, rgba(16, 7, 30, 0.93) 100%) !important;
-  border: 0.65px solid rgba(247, 182, 217, 0.40);
-  border-left: 0.65px solid rgba(247, 182, 217, 0.40);
-  border-right: 2px solid rgba(255, 173, 217, 0.82);
+  background: linear-gradient(144deg, rgba(40, 15, 64, 0.70) 0%, rgba(16, 7, 34, 0.82) 100%) !important;
+  border: 0.65px solid rgba(252, 186, 222, 0.44);
+  border-left: 0.65px solid rgba(252, 186, 222, 0.44);
+  border-right: 2.2px solid rgba(255, 178, 222, 0.88);
+  box-shadow: inset 0 0.85px 0 rgba(255, 224, 244, 0.34), 0 4px 14px rgba(10, 3, 20, 0.54) !important;
 }
 
 body:not([data-hud='classic']) .ffx2hud.hud-f1 .ig-cmd--overdrive,
@@ -456,11 +467,11 @@ body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--enemy {
 /* =================================== In-Battle Dialogue Box Spira Crystal Glass */
 
 body:not([data-hud='classic']) .dbox__slab {
-  background: linear-gradient(148deg, rgba(10, 26, 56, 0.92) 0%, rgba(5, 13, 30, 0.96) 100%) !important;
-  backdrop-filter: blur(16px) saturate(1.3);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  border: 1px solid rgba(132, 224, 255, 0.38);
-  box-shadow: 0 12px 32px rgba(2, 8, 22, 0.68), inset 0 1px 0 rgba(210, 244, 255, 0.22) !important;
+  background: linear-gradient(150deg, rgba(8, 26, 60, 0.80) 0%, rgba(4, 12, 30, 0.90) 100%) !important;
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  border: 1px solid rgba(142, 230, 255, 0.42);
+  box-shadow: 0 14px 36px rgba(2, 8, 22, 0.68), inset 0 1px 0 rgba(206, 246, 255, 0.34) !important;
 }
 
 body:not([data-hud='classic']) .dbox__edge {

@@ -64,6 +64,7 @@ const VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vSparkle;
 
   void main() {
     vec3 p = position;
@@ -81,11 +82,14 @@ const VERTEX_SHADER = /* glsl */ `
     float edgeFade = smoothstep(0.0, 0.14, normY) * (1.0 - smoothstep(0.80, 1.0, normY));
     float twinkle = 0.62 + 0.38 * sin(uTime * (2.1 + aSeed.y * 2.4) + phase * 2.0);
     vAlpha = edgeFade * twinkle;
-    vColor = aColor;
+    // Gentle FFX Farplane iridescence shifting subtly between sapphire-cyan and warm gold
+    float shift = 0.5 + 0.5 * sin(uTime * 1.1 + phase * 1.7);
+    vColor = mix(aColor, vec3(aColor.b * 0.95 + 0.12, aColor.g * 0.98 + 0.05, aColor.r * 0.92 + 0.12), shift * 0.22);
+    vSparkle = smoothstep(0.85, 1.9, aSize) * (0.55 + 0.45 * twinkle);
 
     vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
     float dist = max(1.5, -mvPos.z);
-    gl_PointSize = clamp(aSize * uSizeScale * (180.0 / dist), 2.5, 42.0);
+    gl_PointSize = clamp(aSize * uSizeScale * (195.0 / dist), 2.8, 48.0);
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -93,16 +97,22 @@ const VERTEX_SHADER = /* glsl */ `
 const FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vSparkle;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
     float d = length(uv) * 2.0;
     if (d > 1.0) discard;
-    float core = exp(-d * d * 7.5);
-    float halo = pow(max(0.0, 1.0 - d), 2.3) * 0.55;
-    float lum = core + halo;
-    vec3 col = mix(vColor, vec3(1.0, 0.99, 0.95), core * 0.65);
-    gl_FragColor = vec4(col * (1.15 + core * 0.6), lum * vAlpha);
+    float core = exp(-d * d * 9.5);
+    float halo = pow(max(0.0, 1.0 - d), 2.4) * 0.52;
+    // Delicate 4-point optical diffraction star-cross flare on hero-sized Spira pyreflies
+    float crossH = exp(-abs(uv.y) * 24.0) * exp(-abs(uv.x) * 4.5);
+    float crossV = exp(-abs(uv.x) * 24.0) * exp(-abs(uv.y) * 4.5);
+    float star = (crossH + crossV) * 0.42 * vSparkle * (1.0 - d);
+    float bokehRing = smoothstep(0.45, 0.72, d) * (1.0 - smoothstep(0.72, 0.96, d)) * 0.18 * vSparkle;
+    float lum = core + halo + star + bokehRing;
+    vec3 col = mix(vColor, vec3(1.0, 0.99, 0.94), clamp(core * 0.75 + star * 0.45, 0.0, 1.0));
+    gl_FragColor = vec4(col * (1.22 + core * 0.65), lum * vAlpha);
   }
 `;
 

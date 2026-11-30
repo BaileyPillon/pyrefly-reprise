@@ -45,6 +45,8 @@ export interface SpiraCameraConfig {
   readonly glyphs?: SpiraFaythGlyphs;
   readonly where: (id: string) => V3 | null;
   readonly onVictoryStart?: () => void;
+  /** Optional hook triggered on combat impacts & Overdrives to drive optical chromatic / light-flash surges. */
+  readonly onImpact?: (strength: number) => void;
 }
 
 const SPIRA_RIG = 'spira-cinematic';
@@ -255,6 +257,7 @@ export class SpiraCameraDirector {
         kind: 'opening',
         duration: 2.6,
         awaitAt: 2.0,
+        holdBreathing: true,
         fromPos: new Vector3(...k0.pos),
         fromLook: new Vector3(...k0.look),
         fromFov: k0.fov,
@@ -314,6 +317,11 @@ export class SpiraCameraDirector {
     actionOpen: (ctx: ActionShot): ShotAnswer => {
       const actorPos = this.cfg.where(ctx.actor.id);
       const targetPos = ctx.targets[0] ? this.cfg.where(ctx.targets[0].id) : null;
+      if (targetPos && ctx.targets[0]?.side === 'enemy') {
+        this.cfg.vfx?.setTargetAnchor(targetPos, 1.35);
+      } else {
+        this.cfg.vfx?.setTargetAnchor(null);
+      }
       const vfxKind = classifyAbilityVfx(ctx.action.abilityId, ctx.action.kind, ctx.actor.id);
       const isSummon = ctx.action.commandKind === 'summon' || ctx.action.kind === 'summon';
       const isCast = ctx.action.kind === 'cast' || vfxKind === 'fire' || vfxKind === 'ice' || vfxKind === 'thunder' || vfxKind === 'water' || vfxKind === 'holy' || vfxKind === 'dark' || vfxKind === 'heal' || vfxKind === 'buff';
@@ -420,11 +428,12 @@ export class SpiraCameraDirector {
 
     impact: (ctx: ImpactShot): boolean => {
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
-      // Punchy impact recoil + micro-shake + slight FOV kick on landed blows
+      // Punchy impact recoil + micro-shake + slight FOV kick + cinema chromatic surge on landed blows
       const strength = ctx.heavy || ctx.lethal ? 1.0 : ctx.hitIndex === 0 ? 0.58 : 0.36;
       this.impactPunch = Math.max(this.impactPunch, strength);
       this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * 0.022 * strength;
       this.cam.shake(ctx.heavy || ctx.lethal ? 0.14 : 0.055, ctx.heavy ? 240 : 130);
+      this.cfg.onImpact?.(strength);
       return true;
     },
 
@@ -490,6 +499,7 @@ export class SpiraCameraDirector {
       if (actorPos && !ctx.skipping) {
         this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.5, 1.55);
         this.cfg.vfx?.spawn('overdrive', actorPos, 1.45);
+        this.cfg.onImpact?.(0.95);
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
       const center = new Vector3(actorPos[0], actorPos[1] + 1.35, actorPos[2]);
@@ -518,6 +528,7 @@ export class SpiraCameraDirector {
 
     actionClose: (_ctx: ActorShot): ShotAnswer => {
       this.holdingBreath = false;
+      this.cfg.vfx?.setTargetAnchor(null);
       if (!this.cam) return false;
       this.cam.moveTo('idle', 480, 'cubicOut');
       return false;
@@ -526,6 +537,7 @@ export class SpiraCameraDirector {
     victory: (ctx: ShotCtx): ShotAnswer => {
       this.cfg.onVictoryStart?.();
       this.cfg.vfx?.setActiveAnchor(null);
+      this.cfg.vfx?.setTargetAnchor(null);
       this.holdingBreath = false;
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
       const focus = new Vector3(this.cfg.partySign * 2.2, 1.35, 0.5);

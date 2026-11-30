@@ -85,6 +85,16 @@ export interface ScenePalette {
   hazeSide?: number;
   /** Release 82 Real Spira 3D: enable ACES Filmic Tone Mapping + exact sRGB transfer curve in GradeShader (default false for 2D parity). */
   filmic?: boolean;
+  /** Release 84 Living Spira 2026: subtle horizontal anamorphic highlight streak (only when `filmic: true`). */
+  anamorphic?: number;
+  /** Release 84: tint RGB of the horizontal anamorphic streak. */
+  anamorphicTint?: [number, number, number];
+  /** Release 84: micro-optical corner chromatic dispersion (only when `filmic: true`). */
+  chroma?: number;
+  /** Release 84: screen-space optical sun/aurora/sin-core radial wash `[uvX, uvY, strength]`. */
+  sunGlow?: [number, number, number];
+  /** Release 84: linear RGB color of the optical radial wash. */
+  sunColor?: [number, number, number];
 }
 
 /**
@@ -123,6 +133,8 @@ export class Renderer {
   private readonly overlays = new Set<(renderer: WebGLRenderer) => void>();
   private readonly onWindowResize = (): void => this.resize();
   private disposed = false;
+  private impactPulse = 0;
+  private lastRenderTime = 0;
 
   constructor(opts: RendererOptions = {}) {
     const container =
@@ -324,6 +336,13 @@ export class Renderer {
     };
     num('uFilmic', isFilmic ? 1.0 : 0.0);
     num('uFilmicExposure', palette.exposure ?? 1.0);
+    num('uAnamorphic', isFilmic ? (palette.anamorphic ?? 0.22) : 0.0);
+    vec('uAnamorphicTint', palette.anamorphicTint ?? [0.78, 0.91, 1.0]);
+    num('uChroma', isFilmic ? (palette.chroma ?? 0.00055) : 0.0);
+    vec('uSunGlow', isFilmic ? (palette.sunGlow ?? [0.5, 0.78, 0]) : [0.5, 0.78, 0]);
+    vec('uSunColor', palette.sunColor ?? [1.0, 0.88, 0.68]);
+    this.impactPulse = 0;
+    num('uImpactPulse', 0);
     num('saturation', palette.saturation ?? (isFilmic ? 1.04 : undefined));
     num('vignette', palette.vignette);
     num('vignetteRadius', palette.vignetteRadius ?? (isFilmic ? 0.86 : undefined));
@@ -379,7 +398,22 @@ export class Renderer {
     this.msaaPass.camera = camera;
     this.crisp.beforeRender(scene, camera);
     const t = this.gradePass.uniforms['time'];
-    if (t) t.value = frameSeconds(); // MF-20: the frame's own timestamp, the same for every reader in the frame (`FrameClock.ts`)
+    const nowSec = frameSeconds();
+    const dtFrame = this.lastRenderTime > 0 ? Math.min(0.1, Math.max(0.001, nowSec - this.lastRenderTime)) : 0.016;
+    this.lastRenderTime = nowSec;
+    if (t) t.value = nowSec; // MF-20: the frame's own timestamp, the same for every reader in the frame (`FrameClock.ts`)
+    const queuedPulse = scene.userData['spiraImpactPulse'];
+    if (typeof queuedPulse === 'number' && queuedPulse > 0) {
+      this.impactPulse = Math.min(1.0, Math.max(this.impactPulse, queuedPulse));
+      scene.userData['spiraImpactPulse'] = 0;
+    }
+    if (this.impactPulse > 0.002) {
+      this.impactPulse *= Math.exp(-dtFrame * 7.5);
+    } else {
+      this.impactPulse = 0;
+    }
+    const impU = this.gradePass.uniforms['uImpactPulse'];
+    if (impU) impU.value = this.impactPulse;
     if (this.fxA || eyeCandy.on.a) (this.fxA ??= new GoldenHour(this)).update(scene, camera);
     if (this.look || lookWanted()) (this.look ??= new LookRig(this)).update(scene, camera);
     this.composer.render();

@@ -38,6 +38,7 @@ import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { loadSpiraHdActor, SPIRA_HD_HEIGHT, type SpiraHdActorId, type SpiraHdActorModel } from './SpiraHdPartySkin.ts';
+import { SpiraLivingWorld, type LivingWorldTheme } from './SpiraLivingWorld.ts';
 import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
@@ -179,6 +180,7 @@ export class Spira3dCutsceneStage {
   private readonly pyreflies: SpiraPyreflies;
   private readonly glyphs: SpiraFaythGlyphs;
   private readonly shadows: SpiraContactShadows;
+  private readonly livingWorld: SpiraLivingWorld;
   private readonly studioEnv: SpiraStudioEnv | null = null;
   private readonly lookBiome: SpiraLookBiome;
   private readonly lights: Array<{ dispose(): void }> = [];
@@ -314,7 +316,20 @@ export class Spira3dCutsceneStage {
     });
     this.glyphs = new SpiraFaythGlyphs();
     this.shadows = new SpiraContactShadows(0.014, 0.36);
-    this.scene.add(this.pyreflies.points, this.glyphs.group, this.shadows.group);
+    const livingTheme: LivingWorldTheme =
+      this.cfg.arena === 'bevelle-3d'
+        ? 'bevelle'
+        : this.cfg.arena === 'lake-macalania'
+          ? 'macalania'
+          : this.cfg.arena === 'fahrenheit'
+            ? 'fahrenheit'
+            : this.cfg.arena === 'zanarkand-dome'
+              ? 'zanarkand'
+              : this.cfg.arena === 'dreams-end'
+                ? 'dreams-end'
+                : 'gagazet';
+    this.livingWorld = new SpiraLivingWorld({ theme: livingTheme, lowEffects });
+    this.scene.add(this.pyreflies.points, this.glyphs.group, this.shadows.group, this.livingWorld.group);
 
     // Pre-register actor spatial anchors so speaker cuts work immediately even while GLBs stream in
     this.shadows.beginFrame();
@@ -602,6 +617,7 @@ export class Spira3dCutsceneStage {
     this.lakeStage?.update(this.clock);
     this.bevelleFloor?.update(this.clock);
     this.bevelleShafts?.update(this.clock);
+    this.livingWorld.update(this.clock, step);
     this.pyreflies.update(this.clock);
     this.glyphs.update(step);
 
@@ -646,6 +662,7 @@ export class Spira3dCutsceneStage {
     for (const m of this.bevelleVaultMats) m.dispose();
     this.studioEnv?.dispose();
     this.sky?.dispose();
+    this.livingWorld.dispose();
     this.shadows.dispose();
     this.pyreflies.dispose();
     this.glyphs.dispose();

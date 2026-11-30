@@ -5,6 +5,7 @@ import { LightRig } from '../engine/Lighting.ts';
 import { eyeCandy } from '../engine/fx/EyeCandy.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
 import { SpiraContactShadows } from '../engine/spira3d/SpiraContactShadows.ts';
+import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
@@ -174,7 +175,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   const vfx = new Spira3dVfx('ffx');
   const glyphs = new SpiraFaythGlyphs();
   const shadows = new SpiraContactShadows(0.014, 0.36);
-  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group);
+  const livingWorld = new SpiraLivingWorld({ theme: 'macalania', lowEffects: opts.quality === 'low' });
+  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group, livingWorld.group);
 
   const useMeshy = new URLSearchParams(search).get('lake') === 'meshy';
   const [{ SpiraHdPartySkin }, props] = await Promise.all([
@@ -257,7 +259,13 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       }
     },
     windup: (actorId: string, kind: string, lead: number, abilityId?: string) => skin.listener.windup?.(actorId, kind, lead, abilityId) ?? 0,
-    impact: (actorId: string, targetId: string | undefined, heavy: boolean) => skin.listener.impact?.(actorId, targetId, heavy),
+    impact: (actorId: string, targetId: string | undefined, heavy: boolean) => {
+      skin.listener.impact?.(actorId, targetId, heavy);
+      if (group.parent) {
+        const cur = Number(group.parent.userData['spiraImpactPulse'] ?? 0);
+        group.parent.userData['spiraImpactPulse'] = Math.max(cur, heavy ? 0.95 : 0.45);
+      }
+    },
     close: (actorId: string) => skin.listener.close?.(actorId),
   };
   const directed = tapDirector(director.shotDirector, vfxListener, windupFor);
@@ -288,7 +296,19 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     enemyHeight: WENDIGO_HEIGHT,
     ...WENDIGO_LAKE_3D_STAGING,
     shotDirector: directed,
-    palette: useMeshy ? LAKE_PALETTE : { ...LAKE_PALETTE, filmic: true, exposure: 1.06, bloomThreshold: 1.08, bloomStrength: 0.34 },
+    palette: useMeshy
+      ? LAKE_PALETTE
+      : {
+          ...LAKE_PALETTE,
+          filmic: true,
+          exposure: 1.06,
+          bloomThreshold: 1.08,
+          bloomStrength: 0.32,
+          anamorphic: 0.24,
+          anamorphicTint: [0.68, 0.96, 1.0],
+          sunGlow: [0.58, 0.80, 0.075],
+          sunColor: [0.58, 0.98, 0.88],
+        },
     ownGrade: true, // the palette above is the whole grade: the painted chapters' eye-candy post would blow the aurora out
     bindCamera(c: BattleCamera | null): void {
       cam = c;
@@ -299,6 +319,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       clock += dt;
       lights.update(dt);
       stage.update(clock);
+      livingWorld.update(clock, dt);
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);
@@ -329,6 +350,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
       skin.dispose(); // frees the models
+      livingWorld.dispose();
       shadows.dispose();
       glyphs.dispose();
       vfx.dispose();

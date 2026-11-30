@@ -36,6 +36,7 @@
 import { Vector3, type DirectionalLight, type Light, type Object3D } from 'three';
 import type { CameraRig } from '../engine/BattleCamera.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
+import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
@@ -118,6 +119,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let followed: YrpModels['models'] | null = null;
   let figureLights: Light[] = [];
   let pyreflies: SpiraPyreflies | null = null;
+  let livingWorld: SpiraLivingWorld | null = null;
   let vfx: Spira3dVfx | null = null;
   let glyphs: SpiraFaythGlyphs | null = null;
   const lastDress = new Map<string, string>();
@@ -158,9 +160,10 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     const stage = applyStage(base.group, base.backdrop.group, YRP_CAST);
     look = stage;
     pyreflies = new SpiraPyreflies({ theme: 'bevelle', count: opts.quality === 'low' ? 90 : 185, radius: 14, height: 8.5, center: [0, 0, -1.5] });
+    livingWorld = new SpiraLivingWorld({ theme: 'bevelle', lowEffects: opts.quality === 'low' });
     vfx = new Spira3dVfx('ffx2');
     glyphs = new SpiraFaythGlyphs();
-    base.group.add(pyreflies.points, vfx.group, glyphs.group);
+    base.group.add(pyreflies.points, livingWorld.group, vfx.group, glyphs.group);
     const whereYrp = (id: string): [number, number, number] | null => {
       const actor = base.group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
       if (!actor) return null;
@@ -209,6 +212,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       clock += dt;
       base.update(dt);
       room?.apply();
+      livingWorld?.update(clock, dt);
       pyreflies?.update(clock);
       glyphs?.update(dt);
       vfx?.update(dt);
@@ -234,6 +238,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
       glyphs?.dispose();
       vfx?.dispose();
+      livingWorld?.dispose();
       pyreflies?.dispose();
       look?.dispose();
       room?.restore();
