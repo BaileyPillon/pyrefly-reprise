@@ -1,0 +1,39 @@
+{
+  "mainSha": "498d12557",
+  "bundle": "CxQey1Fb",
+  "deployedAt": "2026-11-30T19:08:32.365Z",
+  "liveUrl": "https://echoesofspira.com/",
+  "artFiles": 5408,
+  "artifactHash": "a8dbd7dab3f6c6e625759c539c542dbb5b0053abf59cecb63e74bf2eaec8b27f",
+  "review": "deep",
+  "obligations": [
+    {
+      "kind": "live",
+      "status": "superseded-unverified",
+      "requires": "exact-artifact verification and real-input smoke on the live URL",
+      "note": "never verified: the build was replaced by 57ef1b5fe",
+      "at": "2026-11-30T20:11:39.420Z"
+    },
+    {
+      "kind": "focused",
+      "status": "superseded-unverified",
+      "requires": "acceptance of the changed area",
+      "note": "never verified: the build was replaced by 57ef1b5fe",
+      "at": "2026-11-30T20:11:39.420Z"
+    },
+    {
+      "kind": "deep",
+      "status": "carried",
+      "requires": "deep review of every affected chapter and system",
+      "carriedFrom": [
+        "193f6aef4",
+        "3fd64f576",
+        "b057971e9",
+        "19b7e4fa9"
+      ],
+      "carriedTo": "57ef1b5fe",
+      "at": "2026-11-30T20:11:39.420Z"
+    }
+  ],
+  "supersededBy": "57ef1b5fe"
+}

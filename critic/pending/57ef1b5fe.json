@@ -1,11 +1,11 @@
 {
-  "mainSha": "498d12557",
-  "bundle": "CxQey1Fb",
-  "deployedAt": "2026-11-30T19:08:32.365Z",
+  "mainSha": "57ef1b5fe",
+  "bundle": "jxHHte-8",
+  "deployedAt": "2026-11-30T20:11:39.420Z",
   "liveUrl": "https://echoesofspira.com/",
   "artFiles": 5408,
   "policyVersion": 2,
-  "artifactHash": "a8dbd7dab3f6c6e625759c539c542dbb5b0053abf59cecb63e74bf2eaec8b27f",
+  "artifactHash": "c980aa1e117b719961c96c4423e2674f07cfe74455b507c4642cc3d0418ca676",
   "review": "deep",
   "reasons": [
     "public/vistas/braskas-final-aeon.webp: unclassified product path is a shared system",
@@ -15,9 +15,11 @@
     "public/vistas/wendigo.webp: unclassified product path is a shared system",
     "public/vistas/yunalesca.webp: unclassified product path is a shared system",
     "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system",
-    "src/engine/Renderer.ts: global layout, input and boot is a shared system",
-    "src/ui/spira/spira-frontend.css: unclassified product path is a shared system",
-    "src/ui/spira/spira-hud.css: unclassified product path is a shared system",
+    "public/models-exp/spira-stages/stage-dome.glb: unclassified product path is a shared system",
+    "public/models-exp/spira-stages/stage-dreams-end.glb: unclassified product path is a shared system",
+    "public/models-exp/spira-stages/stage-fahrenheit.glb: unclassified product path is a shared system",
+    "public/models-exp/spira-stages/stage-gagazet.glb: unclassified product path is a shared system",
+    "public/models-exp/spira-stages/stage-zkrn00.glb: unclassified product path is a shared system",
     "public/models-exp/vistas/braskas-final-aeon.webp: unclassified product path is a shared system",
     "public/models-exp/vistas/evrae-airship.webp: unclassified product path is a shared system",
     "public/models-exp/vistas/ffx2-bahamut.webp: unclassified product path is a shared system",
@@ -27,7 +29,6 @@
   ],
   "systems": [
     "effects, lighting and sprites",
-    "global layout, input and boot",
     "title, chapter select, prep, pause and results screens, and the Pilgrimage run's own screens (a hidden prototype: src/app/pilgrim/)",
     "unclassified product path"
   ],
@@ -69,8 +70,8 @@
   ],
   "liveArtifact": {
     "result": "PASS",
-    "checked": 106,
-    "at": "2026-11-30T19:08:32.365Z"
+    "checked": 111,
+    "at": "2026-11-30T20:11:39.420Z"
   },
   "obligations": [
     {
@@ -91,13 +92,14 @@
         "193f6aef4",
         "3fd64f576",
         "b057971e9",
-        "19b7e4fa9"
+        "19b7e4fa9",
+        "498d12557"
       ]
     }
   ],
   "ownerOverride": {
-    "words": "Bailey approved Release 84 Living Spira 2026 visual breakthrough deploy",
-    "date": "2026-11-30T19:08:32.365Z",
+    "words": "Bailey approved Release 85 4x PBR Stages and 2026 Visual Breakthrough deploy",
+    "date": "2026-11-30T20:11:39.420Z",
     "report": null,
     "changedArea": null
   }
