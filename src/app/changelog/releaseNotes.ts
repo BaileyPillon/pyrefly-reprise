@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '85',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'FFX', text: 'All five 3D Spira arenas and the Zanarkand campfire now feature remastered 4x physically based stone, metal, snow, and ruin surface detail with real micro-relief and mineral shimmer.' },
+      { tag: 'FFX', text: 'The Zanarkand Ruins campfire now casts live flickering firelight shadows across Brotherhood’s flowing cerulean water blade, Auron’s katana, Yuna’s Besaid staff, and Wakka’s blitzball.' },
+      { tag: 'FFX', text: 'Frozen Lake Macalania now frames Macalania Temple against high-resolution sculpted alpine snow peaks lit by emerald aurora rim glow.' },
+      { tag: 'Both', text: 'Every hero and boss gains anisotropic silk and hair highlights, melee strikes carve luminous plasma slash ribbons, and 3D cutscenes finish loading their stage before opening.' },
+      { tag: 'FFX-2', text: 'Bevelle Underground adds warm studio key lighting for Yuna, Rikku, and Paine beside Dark Bahamut and refreshes all six 3D chapter atlas vistas.' },
+    ],
+  },
+  {
     release: '84',
     date: '2026-11-30',
     lines: [

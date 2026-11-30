@@ -26,10 +26,40 @@ import {
   OctahedronGeometry,
   PointLight,
   RingGeometry,
+  ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
+
+const SLASH_RIBBON_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SLASH_RIBBON_FRAG = /* glsl */ `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uProgress;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  void main() {
+    // Tapered glowing crescent ribbon sweeping smoothly from leading tip to fading wake
+    float sweepHead = clamp(uProgress * 1.35, 0.0, 1.15);
+    float trailMask = smoothstep(sweepHead - 0.72, sweepHead, vUv.x) * (1.0 - smoothstep(sweepHead, sweepHead + 0.14, vUv.x));
+    float endTaper = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
+    float coreBand = pow(sin(vUv.y * 3.14159265), 1.6);
+    float streaks = 0.72 + 0.28 * sin(vUv.y * 18.0 - uProgress * 10.0);
+    float alpha = clamp(trailMask * endTaper * coreBand * streaks * uOpacity, 0.0, 1.0);
+    if (alpha < 0.01) discard;
+    vec3 col = mix(uColorB, uColorA, smoothstep(0.25, 0.9, coreBand));
+    col = mix(col, vec3(1.0), pow(coreBand, 4.0) * 0.65);
+    gl_FragColor = vec4(col * 1.55, alpha);
+  }
+`;
 
 export type VfxKind =
   | 'slash'
@@ -554,33 +584,45 @@ export class Spira3dVfx {
 
   private spawnSlash(center: Vector3, floor: Vector3, scale: number): void {
     const g = new Group();
-    const arcMat = new MeshBasicMaterial({
-      color: this.game === 'ffx2' ? 0xffd0ea : 0xc8f4ff,
+    const arcMat = new ShaderMaterial({
+      vertexShader: SLASH_RIBBON_VERT,
+      fragmentShader: SLASH_RIBBON_FRAG,
       transparent: true,
-      opacity: 0.95,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
+      uniforms: {
+        uColorA: { value: new Color(this.game === 'ffx2' ? 0xffd0ea : 0x9ef4ff) },
+        uColorB: { value: new Color(this.game === 'ffx2' ? 0xb87dff : 0x38b6ff) },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0.98 },
+      },
     });
     const arc = new Mesh(this.slashArcGeo, arcMat);
     arc.position.copy(center);
     arc.rotation.set(0.35, -0.4 + (Math.random() - 0.5) * 0.5, -0.55);
-    arc.scale.setScalar(0.82 * scale);
+    arc.scale.setScalar(0.92 * scale);
     g.add(arc);
 
-    // Secondary cross-slash golden glint for weighty blade impact
-    const arc2Mat = new MeshBasicMaterial({
-      color: 0xffe494,
+    // Secondary cross-slash golden crescent ribbon for weighty 2026 blade impact
+    const arc2Mat = new ShaderMaterial({
+      vertexShader: SLASH_RIBBON_VERT,
+      fragmentShader: SLASH_RIBBON_FRAG,
       transparent: true,
-      opacity: 0.78,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
+      uniforms: {
+        uColorA: { value: new Color(0xfff0b0) },
+        uColorB: { value: new Color(0xffb84d) },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0.88 },
+      },
     });
     const arc2 = new Mesh(this.slashArcGeo, arc2Mat);
     arc2.position.copy(center);
     arc2.rotation.set(-0.42, 0.35, 0.85);
-    arc2.scale.setScalar(0.66 * scale);
+    arc2.scale.setScalar(0.74 * scale);
     g.add(arc2);
 
     const ringMat = new MeshBasicMaterial({
@@ -598,17 +640,17 @@ export class Spira3dVfx {
 
     const sparks: Array<{ mesh: Mesh; vel: Vector3 }> = [];
     const sparkMat = new MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false });
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 18; i++) {
       const m = new Mesh(this.shardGeo, sparkMat);
       m.position.copy(center);
-      m.scale.set(0.18, 0.62, 0.18);
-      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
-      const spd = 2.8 + Math.random() * 3.4;
-      sparks.push({ mesh: m, vel: new Vector3(Math.cos(ang) * spd, 1.3 + Math.random() * 2.7, Math.sin(ang) * spd) });
+      m.scale.set(0.18, 0.65, 0.18);
+      const ang = (i / 18) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 2.9 + Math.random() * 3.5;
+      sparks.push({ mesh: m, vel: new Vector3(Math.cos(ang) * spd, 1.3 + Math.random() * 2.8, Math.sin(ang) * spd) });
       g.add(m);
     }
 
-    const light = new PointLight(0xdbf6ff, 8.2, 12 * scale);
+    const light = new PointLight(0xdbf6ff, 8.6, 12.5 * scale);
     light.position.copy(center);
     g.add(light);
 
@@ -616,15 +658,17 @@ export class Spira3dVfx {
       group: g,
       light,
       age: 0,
-      duration: 0.48,
+      duration: 0.50,
       update: (p, dt) => {
-        arc.rotation.z = -0.7 + p * 2.6;
-        arc.scale.setScalar((0.65 + p * 0.85) * scale);
-        arcMat.opacity = Math.max(0, 1 - p * 1.15);
-        arc2.rotation.z = 0.85 - p * 2.2;
-        arc2.scale.setScalar((0.55 + p * 0.72) * scale);
-        arc2Mat.opacity = Math.max(0, 0.85 - p * 1.25);
-        ring.scale.setScalar((0.5 + p * 2.4) * scale);
+        arc.rotation.z = -0.75 + p * 2.5;
+        arc.scale.setScalar((0.72 + p * 0.92) * scale);
+        arcMat.uniforms['uProgress']!.value = p;
+        arcMat.uniforms['uOpacity']!.value = Math.max(0, 1.0 - p * 1.05);
+        arc2.rotation.z = 0.85 - p * 2.1;
+        arc2.scale.setScalar((0.60 + p * 0.76) * scale);
+        arc2Mat.uniforms['uProgress']!.value = Math.min(1, p * 1.12);
+        arc2Mat.uniforms['uOpacity']!.value = Math.max(0, 0.90 - p * 1.15);
+        ring.scale.setScalar((0.5 + p * 2.5) * scale);
         ringMat.opacity = Math.max(0, 0.78 * (1 - p));
         sparkMat.opacity = Math.max(0, 1 - p * 1.25);
         for (const s of sparks) {
@@ -632,7 +676,7 @@ export class Spira3dVfx {
           s.vel.y -= 6.8 * dt;
           s.mesh.rotation.x += dt * 10;
         }
-        light.intensity = 8.2 * Math.pow(1 - p, 2);
+        light.intensity = 8.6 * Math.pow(1 - p, 2);
       },
       dispose: () => {
         arcMat.dispose();

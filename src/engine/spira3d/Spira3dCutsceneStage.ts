@@ -33,7 +33,7 @@ import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
 import { makeStonePbrMaps } from './arenas/types.ts';
-import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraCharacterLook.ts';
+import { patchSpiraPbr, SpiraStudioEnv, updateBrotherhoodWater, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
@@ -43,6 +43,7 @@ import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './Sp
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
+import { updateSpiraStageTime, type SpiraStageBiome } from './SpiraStageLook.ts';
 import { computePosedBox, prepareFfxHdStage, type FfxStagePrepOptions } from './Spira3dStage.ts';
 
 interface CutsceneStageGlbSpec extends FfxStagePrepOptions {
@@ -166,6 +167,8 @@ interface ActorFocus {
 export class Spira3dCutsceneStage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(35, 16 / 9, 0.2, 420);
+  /** Resolves once the 3D stage GLB, party heroes, and boss have streamed & mounted (prevents floating-sky flashes on CDN). */
+  readonly ready: Promise<void>;
 
   private readonly cfg: CutsceneChapterConfig;
   private readonly sky: SpiraSkyDomeHandle | null = null;
@@ -353,7 +356,9 @@ export class Spira3dCutsceneStage {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    void this.loadCast();
+    this.ready = this.loadCast().catch(() => {
+      /* non-fatal fallback if offline */
+    });
   }
 
   private async loadCast(): Promise<void> {
@@ -364,26 +369,36 @@ export class Spira3dCutsceneStage {
     ]);
     const loader = new GLTFLoader();
 
-    // Load real compressed Square Enix FFX HD 3D stage for flagship FFX cutscenes (matches battle arena 1:1!)
-    if (this.cfg.stageGlb && !this.modular) {
-      const stageSpec = this.cfg.stageGlb;
-      void fetchGlb(`${base}${stageSpec.file}`).then(async (bytes) => {
-        if (!bytes || this.disposed) return;
-        try {
-          const gltf = await loader.parseAsync(bytes, '');
-          if (this.disposed) return;
-          const root = gltf.scene;
-          prepareFfxHdStage(root, stageSpec);
-          this.stageRoot = root;
-          this.scene.add(root);
-        } catch {
-          if (!this.disposed && !this.modular && this.cfg.arena !== 'lake-macalania' && this.cfg.arena !== 'bevelle-3d') {
-            this.modular = buildModularSpiraArena(this.cfg.arena, { quality: 'high' });
-            this.scene.add(this.modular.group);
-          }
-        }
-      });
-    }
+    // Load real compressed Square Enix FFX HD 3D stage in parallel with cast so both arrive before the screen wipe clears!
+    const stagePromise: Promise<void> =
+      this.cfg.stageGlb && !this.modular
+        ? (async () => {
+            const stageSpec = this.cfg.stageGlb!;
+            const bytes = await fetchGlb(`${base}${stageSpec.file}`);
+            if (!bytes || this.disposed) return;
+            try {
+              const gltf = await loader.parseAsync(bytes, '');
+              if (this.disposed) return;
+              const root = gltf.scene;
+              const stageBiome: SpiraStageBiome | undefined =
+                this.cfg.arena === 'fahrenheit' ||
+                this.cfg.arena === 'gagazet' ||
+                this.cfg.arena === 'dreams-end'
+                  ? this.cfg.arena
+                  : this.cfg.arena === 'zanarkand-dome'
+                    ? 'zanarkand'
+                    : undefined;
+              prepareFfxHdStage(root, { ...stageSpec, ...(stageBiome ? { biome: stageBiome } : {}) });
+              this.stageRoot = root;
+              this.scene.add(root);
+            } catch {
+              if (!this.disposed && !this.modular && this.cfg.arena !== 'lake-macalania' && this.cfg.arena !== 'bevelle-3d') {
+                this.modular = buildModularSpiraArena(this.cfg.arena, { quality: 'high' });
+                this.scene.add(this.modular.group);
+              }
+            }
+          })()
+        : Promise.resolve();
 
     if (this.cfg.arena === 'bevelle-3d') {
       // Load ALL THREE real animated FFX-2 Gullwings (Yuna, Rikku, Paine) playing their live idle clips (ZERO T-pose!)
@@ -548,6 +563,7 @@ export class Spira3dCutsceneStage {
         // Try next candidate cleanly
       }
     }
+    await stagePromise;
   }
 
   /** Smoothly frame the active speaking character in cinematic 3/4 view (or wide establishing shot for narration). */
@@ -611,6 +627,8 @@ export class Spira3dCutsceneStage {
     if (this.disposed) return;
     const step = Math.min(Math.max(dt, 0), 0.05);
     this.clock += step;
+    updateSpiraStageTime(this.clock);
+    updateBrotherhoodWater(this.clock);
 
     this.sky?.update(this.clock);
     this.modular?.update(this.clock, step);

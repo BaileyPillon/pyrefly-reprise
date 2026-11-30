@@ -35,15 +35,23 @@ function fbm(x: number, y: number, octaves = 4): number {
   }
   return s;
 }
-/** Ridged noise: sharp crests. */
+/** Smooth rotated-domain alpine ridge noise: 6 octaves of craggy peaks with zero straight lattice seams. */
 function ridged(x: number, y: number): number {
   let s = 0;
-  let a = 0.6;
-  for (let i = 0; i < 4; i++) {
-    s += a * (1 - Math.abs(noise(x, y) * 2 - 1));
-    x = x * 2.1 + 5.2;
-    y = y * 2.1 + 1.7;
-    a *= 0.5;
+  let a = 0.56;
+  let weight = 1;
+  for (let i = 0; i < 6; i++) {
+    const d = noise(x, y) * 2 - 1;
+    let r = 1 - Math.sqrt(d * d + 0.018);
+    r = r * r * weight;
+    weight = Math.min(1, Math.max(0.35, r * 1.45));
+    s += a * r;
+    // Rotate domain by ~37° each octave so ridges never align with the radial grid
+    const nx = (0.8 * x - 0.6 * y) * 2.08 + 5.2;
+    const ny = (0.6 * x + 0.8 * y) * 2.08 + 1.7;
+    x = nx;
+    y = ny;
+    a *= 0.52;
   }
   return s;
 }
@@ -58,7 +66,7 @@ export function shoreHeight(x: number, z: number): number {
   const bias = 0.28 + 0.72 * Math.max(north, side * 0.75); // low behind the camera
   const drift = (1 - Math.exp(-(r - ARENA.iceRadius) / 14)) * (2.6 + 5.5 * fbm(x * 0.045, z * 0.045));
   const range = Math.pow(Math.max(0, (r - 70) / 190), 1.25);
-  const mountain = range * (16 + 44 * ridged(x * 0.011 + 3, z * 0.011 + 8)) * bias * Math.min(1, range * 3);
+  const mountain = range * (16 + 56 * ridged(x * 0.0145 + 3.1, z * 0.0145 + 8.4)) * bias * Math.min(1, range * 3);
   return drift + mountain;
 }
 
@@ -80,7 +88,7 @@ export function buildShore(segments = 220, rings = 70): Shore {
   let k = 0;
   for (let j = 0; j <= rings; j++) {
     const t = j / rings;
-    const r = inner + (outer - inner) * Math.pow(t, 1.7); // dense near the ice, coarse far off
+    const r = inner + (outer - inner) * Math.pow(t, 1.42); // dense near ice AND smooth across the far alpine mountain peaks!
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
       const x = Math.sin(a) * r;
@@ -112,7 +120,54 @@ export function buildShore(segments = 220, rings = 70): Shore {
   geometry.setAttribute('color', new BufferAttribute(colours, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, fog: true });
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04, fog: true });
+  // 2026 Alpine Snow-Ridge Realism: procedural strata relief + cold moonlight rim + emerald aurora peak shimmer
+  const prevCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vShoreWp;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvShoreWp = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        [
+          '#include <common>',
+          'varying vec3 vShoreWp;',
+          'float shHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }',
+          'float shNoise( vec2 p ) {',
+          '  vec2 i = floor( p ); vec2 f = fract( p ); vec2 u = f * f * ( 3.0 - 2.0 * f );',
+          '  return mix( mix( shHash( i ), shHash( i + vec2( 1.0, 0.0 ) ), u.x ), mix( shHash( i + vec2( 0.0, 1.0 ) ), shHash( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );',
+          '}',
+        ].join('\n'),
+      )
+      .replace(
+        '#include <color_fragment>',
+        [
+          '#include <color_fragment>',
+          '{',
+          '  float n1 = shNoise( vShoreWp.xz * 0.14 );',
+          '  float n2 = shNoise( vShoreWp.xz * 0.42 + vec2( vShoreWp.y * 0.25 ) );',
+          '  float strata = smoothstep( 0.35, 0.82, n1 * 0.65 + n2 * 0.35 );',
+          '  float crest = smoothstep( 12.0, 48.0, vShoreWp.y );',
+          '  diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.84 + 0.30 * strata ), diffuseColor.rgb * vec3( 1.06, 1.14, 1.18 ), crest * 0.45 );',
+          '}',
+        ].join('\n'),
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        [
+          '#include <lights_fragment_end>',
+          '{',
+          '  vec3 shV = normalize( vViewPosition );',
+          '  float shFres = pow( 1.0 - clamp( dot( normal, shV ), 0.0, 1.0 ), 2.6 );',
+          '  float shPeak = smoothstep( 8.0, 52.0, vShoreWp.y );',
+          '  reflectedLight.indirectSpecular += vec3( 0.46, 0.94, 0.88 ) * shFres * ( 0.16 + 0.34 * shPeak );',
+          '}',
+        ].join('\n'),
+      );
+  };
+  material.customProgramCacheKey = () => 'lake-shore-alpine-2026';
   const mesh = new Mesh(geometry, material);
   mesh.name = 'lake-shore';
   mesh.frustumCulled = false;

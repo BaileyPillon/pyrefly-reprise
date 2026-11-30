@@ -50,12 +50,13 @@ import { shapeStage } from '../ffx3d/models.ts';
 import type { SceneBuild, SceneBuildOptions } from '../../scenes/types.ts';
 import type { Spot } from '../../scenes/index.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
-import { patchSpiraPbr, SpiraStudioEnv, type SpiraLookBiome } from './SpiraCharacterLook.ts';
+import { patchSpiraPbr, SpiraStudioEnv, updateBrotherhoodWater, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { SpiraHdPartySkin, type SpiraHdActorId } from './SpiraHdPartySkin.ts';
 import { SpiraLivingWorld, type LivingWorldTheme } from './SpiraLivingWorld.ts';
+import { patchSpiraStagePbr, updateSpiraStageTime, type SpiraStageBiome } from './SpiraStageLook.ts';
 import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
@@ -243,6 +244,7 @@ export interface FfxStagePrepOptions {
   readonly autoGroundFloor?: boolean;
   readonly emissiveLift?: number;
   readonly hiddenMeshes?: readonly RegExp[];
+  readonly biome?: SpiraStageBiome;
 }
 
 /** Configure an authentic Square Enix FFX HD 3D stage GLB with upright Y-up orientation, shadow reception, and clean PBR shading. */
@@ -280,9 +282,19 @@ export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions
     for (const m of mats) {
       const std = m as MeshStandardMaterial;
       if (std.isMeshStandardMaterial) {
-        std.roughness = 0.78;
-        std.metalness = 0.08;
-        std.envMapIntensity = 0.48;
+        const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap);
+        if (hasAuthoredPbr) {
+          // Preserve our 4x CUDA Real-ESRGAN PBR normal/roughness/metalness/occlusion maps!
+          std.roughness = 1.0;
+          std.metalness = 1.0;
+          std.envMapIntensity = opts.biome === 'fahrenheit' ? 0.96 : 0.84;
+          if (std.normalMap) std.normalMap.anisotropy = 8;
+          if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+        } else {
+          std.roughness = 0.78;
+          std.metalness = 0.08;
+          std.envMapIntensity = 0.48;
+        }
         std.side = DoubleSide;
         if (std.map) {
           std.map.anisotropy = 8;
@@ -291,6 +303,9 @@ export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions
             std.emissiveMap = std.map;
             std.emissiveIntensity = 1.0;
           }
+        }
+        if (opts.biome) {
+          patchSpiraStagePbr(std, opts.biome);
         }
       }
     }
@@ -721,6 +736,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     prepareFfxHdStage(stageRoot, {
       scale: spec.stageScale,
       offset: spec.stageOffset,
+      biome: livingTheme as SpiraStageBiome,
       ...(spec.stageYaw !== undefined ? { yaw: spec.stageYaw } : {}),
       ...(spec.stageFlipX !== undefined ? { flipX: spec.stageFlipX } : {}),
       ...(spec.isFahrenheitDeck !== undefined ? { isFahrenheitDeck: spec.isFahrenheitDeck } : {}),
@@ -948,6 +964,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     },
     update(dt: number): void {
       clock += dt;
+      updateSpiraStageTime(clock);
+      updateBrotherhoodWater(clock);
       skyDome.update(clock);
       modularArena?.update(clock, dt);
       livingWorld.update(clock, dt);

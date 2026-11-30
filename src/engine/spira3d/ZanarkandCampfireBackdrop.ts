@@ -19,6 +19,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   Group,
@@ -27,19 +28,23 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  OctahedronGeometry,
   PlaneGeometry,
   PointLight,
   Points,
   ShaderMaterial,
+  SphereGeometry,
   SRGBColorSpace,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { fetchGlb } from '../lake3d/load.ts';
-import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
+import { patchBrotherhoodWater, patchSpiraPbr, SpiraStudioEnv, updateBrotherhoodWater } from './SpiraCharacterLook.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, createVolumetricShafts } from './SpiraSkyDomes.ts';
+import { patchSpiraStagePbr, updateSpiraStageTime } from './SpiraStageLook.ts';
 
 /** Cracked incandescent charcoal & ash ember-bed texture for the campfire pit. */
 function makeCharcoalTexture(): CanvasTexture {
@@ -121,19 +126,49 @@ const FLAME_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uPhase;
   varying vec2 vUv;
+
+  float fHash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float fNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(fHash(i), fHash(i + vec2(1.0, 0.0)), u.x),
+      mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float fFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.55;
+    for (int i = 0; i < 4; i++) {
+      v += a * fNoise(p);
+      p = p * 2.08 + vec2(3.1, 1.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
     float cx = abs(vUv.x - 0.5) * 2.0;
-    float lick = sin(vUv.y * 11.0 - uTime * 12.0 + uPhase) * 0.14 + cos(vUv.y * 6.0 - uTime * 8.0 + uPhase) * 0.06;
-    float shape = 1.0 - smoothstep(0.0, 0.94 - vUv.y * 0.76 + lick, cx);
-    float vert = smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-    float mask = clamp(shape * vert, 0.0, 1.0);
-    if (mask < 0.02) discard;
-    vec3 inner = vec3(1.0, 0.96, 0.78);
-    vec3 mid = vec3(1.0, 0.54, 0.14);
-    vec3 tip = vec3(0.85, 0.16, 0.05);
-    vec3 col = mix(mid, inner, smoothstep(0.42, 0.92, mask * (1.0 - vUv.y * 0.42)));
-    col = mix(col, tip, smoothstep(0.56, 0.96, vUv.y));
-    gl_FragColor = vec4(col * 1.55, mask * 0.94);
+    vec2 nUv = vec2(vUv.x * 3.4 + uPhase, vUv.y * 4.2 - uTime * 3.6);
+    float turb = fFbm(nUv);
+    float turb2 = fFbm(nUv * 2.1 - vec2(0.0, uTime * 2.4));
+    float width = (0.86 - vUv.y * 0.74) * (0.72 + 0.56 * turb);
+    float edge = 1.0 - smoothstep(width * 0.25, max(0.05, width), cx);
+    float lick = smoothstep(0.18 + vUv.y * 0.52, 0.76, turb * 0.68 + turb2 * 0.38);
+    float vert = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.45, 0.98, vUv.y));
+    float mask = clamp(edge * vert * (0.45 + 0.85 * lick), 0.0, 1.0);
+    if (mask < 0.025) discard;
+    vec3 core = vec3(1.0, 0.92, 0.66);
+    vec3 mid = vec3(1.0, 0.44, 0.08);
+    vec3 outer = vec3(0.76, 0.11, 0.03);
+    float hot = smoothstep(0.46, 0.95, mask * (1.0 - vUv.y * 0.55));
+    vec3 col = mix(outer, mid, smoothstep(0.08, 0.55, mask));
+    col = mix(col, core, hot);
+    gl_FragColor = vec4(col * (1.08 + hot * 0.42), mask * 0.76);
   }
 `;
 
@@ -286,8 +321,16 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     group.add(flame);
   }
 
-  const fireLight = new PointLight(0xff842e, 14.0, 22, 1.45);
-  fireLight.position.set(FIRE_X, 1.15, FIRE_Z);
+  const fireLight = new PointLight(0xff842e, 15.5, 24, 1.42);
+  fireLight.position.set(FIRE_X, 1.12, FIRE_Z);
+  fireLight.castShadow = !lowEffects;
+  if (!lowEffects) {
+    fireLight.shadow.mapSize.set(1024, 1024);
+    fireLight.shadow.camera.near = 0.25;
+    fireLight.shadow.camera.far = 16;
+    fireLight.shadow.bias = -0.0012;
+    fireLight.shadow.normalBias = 0.025;
+  }
   const cliffWarmBounce = new PointLight(0xff9c4c, 5.2, 26, 1.4);
   cliffWarmBounce.position.set(FIRE_X - 0.8, 2.3, FIRE_Z + 3.6);
   const brotherhoodGlint = new PointLight(0x6ae6ff, 3.4, 6.2, 1.5);
@@ -325,6 +368,70 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   embers.frustumCulled = false;
   group.add(embers);
 
+  // 2b. Yuna's Iconic Besaid Summoner Staff (sculpted PBR rosewood shaft, hammered gold crescent head & Fayth crystal orb)
+  const yunaStaff = new Group();
+  yunaStaff.name = 'spira:yuna-summoner-staff';
+  const staffWoodMat = trackMat(
+    new MeshStandardMaterial({ color: 0x4b2a1c, roughness: 0.44, metalness: 0.12 }),
+  );
+  const staffGoldMat = trackMat(
+    new MeshStandardMaterial({
+      color: 0xe8c474,
+      roughness: 0.24,
+      metalness: 0.88,
+      emissive: 0x3a2409,
+      emissiveIntensity: 0.45,
+    }),
+  );
+  const staffSilkMat = trackMat(
+    new MeshStandardMaterial({ color: 0xd94b6b, roughness: 0.56, metalness: 0.08, side: DoubleSide }),
+  );
+  const staffOrbMat = trackMat(
+    new MeshStandardMaterial({
+      color: 0x7ef2ff,
+      roughness: 0.14,
+      metalness: 0.15,
+      emissive: 0x40d8ff,
+      emissiveIntensity: 1.45,
+    }),
+  );
+  patchSpiraPbr(staffWoodMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+  patchSpiraPbr(staffGoldMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+  patchSpiraPbr(staffSilkMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+
+  const addStaffPart = (geo: BufferGeometry, mat: MeshStandardMaterial, pos: [number, number, number], rot?: [number, number, number], scale?: [number, number, number]): Mesh => {
+    const m = new Mesh(trackGeo(geo), mat);
+    m.position.set(pos[0], pos[1], pos[2]);
+    if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
+    if (scale) m.scale.set(scale[0], scale[1], scale[2]);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    yunaStaff.add(m);
+    return m;
+  };
+  // Tapered rosewood shaft planted into Zanarkand soil
+  addStaffPart(new CylinderGeometry(0.022, 0.017, 1.56, 14), staffWoodMat, [0, 0.78, 0]);
+  // Gold ferrule rings + crimson silk grip wrap
+  addStaffPart(new CylinderGeometry(0.026, 0.026, 0.22, 14), staffSilkMat, [0, 0.96, 0]);
+  addStaffPart(new TorusGeometry(0.032, 0.0085, 10, 20), staffGoldMat, [0, 1.08, 0], [Math.PI / 2, 0, 0]);
+  addStaffPart(new TorusGeometry(0.034, 0.009, 10, 20), staffGoldMat, [0, 1.44, 0], [Math.PI / 2, 0, 0]);
+  // Lotus bell collar at top of shaft
+  addStaffPart(new CylinderGeometry(0.068, 0.026, 0.12, 16), staffGoldMat, [0, 1.52, 0]);
+  // Iconic curved gold Besaid crescent arch cradling the glowing cerulean Fayth orb
+  addStaffPart(new TorusGeometry(0.135, 0.018, 12, 28, Math.PI * 1.42), staffGoldMat, [0.015, 1.67, 0], [0, 0, -Math.PI * 0.22]);
+  // Secondary ornate outer gold flourish
+  addStaffPart(new TorusGeometry(0.072, 0.011, 10, 22, Math.PI * 1.3), staffGoldMat, [-0.07, 1.77, 0], [0, 0, Math.PI * 0.52]);
+  // Glowing aqua Besaid Fayth crystal suspended inside the crescent
+  addStaffPart(new OctahedronGeometry(0.052, 1), staffOrbMat, [0.015, 1.68, 0], [0.25, 0.4, 0.15]);
+  addStaffPart(new SphereGeometry(0.028, 12, 12), staffGoldMat, [0.135, 1.76, 0]);
+  // Softly draped crimson-pink summoner ribbon below collar
+  addStaffPart(new PlaneGeometry(0.055, 0.34, 2, 6), staffSilkMat, [-0.04, 1.32, 0.015], [0.08, 0.35, 0.24]);
+  addStaffPart(new PlaneGeometry(0.042, 0.28, 2, 6), staffSilkMat, [0.035, 1.34, -0.015], [-0.06, -0.25, -0.20]);
+
+  yunaStaff.position.set(FIRE_X + 0.48, 0.14, FIRE_Z - 0.44);
+  yunaStaff.rotation.set(0.05, -0.45, 0.12);
+  group.add(yunaStaff);
+
   // 3. Stream Real Square Enix FFX HD Zanarkand Ruins Stage (`stage-zkrn00.glb`) + Real FFX HD Signature Weapons!
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
@@ -353,16 +460,26 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
             for (const mat of mats) {
               const std = mat as MeshStandardMaterial;
               if (std?.isMeshStandardMaterial) {
-                std.roughness = 0.82;
-                std.metalness = 0.08;
-                std.envMapIntensity = 0.45;
+                const hasPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap);
+                if (hasPbr) {
+                  std.roughness = 1.0;
+                  std.metalness = 1.0;
+                  std.envMapIntensity = 0.78;
+                  if (std.normalMap) std.normalMap.anisotropy = 8;
+                  if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+                } else {
+                  std.roughness = 0.82;
+                  std.metalness = 0.08;
+                  std.envMapIntensity = 0.45;
+                }
                 std.side = DoubleSide;
                 if (std.map) {
                   std.map.anisotropy = 8;
-                  std.emissive.setRGB(0.04, 0.035, 0.05);
+                  std.emissive.setRGB(0.035, 0.03, 0.045);
                   std.emissiveMap = std.map;
                   std.emissiveIntensity = 1.0;
                 }
+                patchSpiraStagePbr(std, 'campfire');
               }
             }
           });
@@ -421,6 +538,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
                 std.emissiveIntensity = 1.45;
               }
               patchSpiraPbr(std, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+              if (rel.includes('tidus-weapon')) patchBrotherhoodWater(std);
             }
           }
         });
@@ -435,12 +553,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     };
 
     await Promise.all([
-      // Tidus's real FFX HD Brotherhood planted heroically beside the fire catching firelight & aqua crystal glow
+      // Tidus's real FFX HD Brotherhood planted heroically beside the fire catching firelight & flowing liquid water!
       mountHdWeapon('models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
       // Auron's massive real FFX HD Katana planted blade-down left of the firepit catching warm orange firelight
-      mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 0.96, 1.04, FIRE_Z - 0.18], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
-      // Wakka's iconic real FFX HD Official Blitzball resting on the Zanarkand ground in front of the campfire!
-      mountHdWeapon('models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.42, 0.17, FIRE_Z + 0.72], [0.24, 0.65, -0.18], 0.115),
+      mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 0.98, 1.04, FIRE_Z - 0.14], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
+      // Wakka's iconic real FFX HD Official Blitzball resting cleanly on the Zanarkand ground beside the firepit!
+      mountHdWeapon('models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
     ]);
   });
 
@@ -472,6 +590,8 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     baseCam: new Vector3(-2.15, 2.08, 3.65),
     baseLook: new Vector3(1.85, 1.05, -8.5),
     update(clock: number, dt: number): void {
+      updateSpiraStageTime(clock);
+      updateBrotherhoodWater(clock);
       sky.update(clock);
       pyreflies.update(clock);
       shafts.update(clock);
@@ -479,7 +599,13 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       emberMat.uniforms['uTime']!.value = clock;
       for (const fm of flameMats) fm.uniforms['uTime']!.value = clock;
       const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
-      fireLight.intensity = 13.5 * flicker;
+      fireLight.intensity = 15.0 * flicker;
+      // Subtle dancing flame centroid makes sword & staff shadows breathe organically across the ground!
+      fireLight.position.set(
+        FIRE_X + Math.sin(clock * 6.3) * 0.075,
+        1.08 + Math.cos(clock * 9.1) * 0.06,
+        FIRE_Z + Math.cos(clock * 5.7) * 0.065,
+      );
       coalMat.opacity = 0.84 + 0.14 * flicker;
       glowPoolMat.opacity = 0.56 + 0.18 * flicker;
       brotherhoodGlint.intensity = 2.8 + 0.65 * Math.sin(clock * 2.2);

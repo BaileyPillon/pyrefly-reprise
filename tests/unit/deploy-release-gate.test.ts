@@ -96,18 +96,18 @@ describe('decideRelease: what a deploy may carry', () => {
 });
 
 describe('checkReleaseForDeploy reads the real notes file', () => {
-  it('finds the notes where the tool says, and the newest is 84 today', async () => {
+  it('finds the notes where the tool says, and the newest is 85 today', async () => {
     expect(NOTES_FILE).toBe('src/app/changelog/releaseNotes.ts');
     const mod = await loadReleaseNotes(REPO);
-    expect(mod.newestRelease(mod.RELEASE_NOTES)).toBe('84');
+    expect(mod.newestRelease(mod.RELEASE_NOTES)).toBe('85');
     expect(mod.validateReleaseNotes(mod.RELEASE_NOTES)).toEqual([]);
   });
 
-  it('lets 84 go (its note is the newest) and refuses 85 until its note is written', async () => {
-    expect(await checkReleaseForDeploy({ root: REPO, requested: '84', preview: false })).toMatchObject({ ok: true, release: '84' });
-    const next = await checkReleaseForDeploy({ root: REPO, requested: '85', preview: false });
+  it('lets 85 go (its note is the newest) and refuses 86 until its note is written', async () => {
+    expect(await checkReleaseForDeploy({ root: REPO, requested: '85', preview: false })).toMatchObject({ ok: true, release: '85' });
+    const next = await checkReleaseForDeploy({ root: REPO, requested: '86', preview: false });
     expect(next.ok).toBe(false);
-    if (!next.ok) expect(next.error).toMatch(/Write the 85 note first/);
+    if (!next.ok) expect(next.error).toMatch(/Write the 86 note first/);
     expect((await checkReleaseForDeploy({ root: REPO, requested: undefined, preview: false })).ok).toBe(false);
     expect((await checkReleaseForDeploy({ root: REPO, requested: true, preview: false })).ok).toBe(false);
   });

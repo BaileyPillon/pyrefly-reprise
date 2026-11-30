@@ -86,7 +86,7 @@ export function buildLakeStage(opts: StageOptions = {}): LakeStage {
     follow.call(sky.mesh, renderer, scene, camera, geometry, material, batch);
     if (!env.ready) env.build(renderer, scene as Scene, camera);
   };
-  const shore = buildShore(quality === 'low' ? 140 : 220, quality === 'low' ? 44 : 70);
+  const shore = buildShore(quality === 'low' ? 160 : 400, quality === 'low' ? 48 : 108);
   const ice = new MirrorIce(quality);
   const air = buildAir();
   const crystals = buildCrystals(LOOK.key.toward);

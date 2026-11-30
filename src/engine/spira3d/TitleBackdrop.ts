@@ -18,6 +18,7 @@ import { prepareFfxHdStage } from './Spira3dStage.ts';
 import { SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
+import { updateSpiraStageTime } from './SpiraStageLook.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
@@ -147,6 +148,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
         autoGroundFloor: false,
         hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/],
         emissiveLift: 0.04,
+        biome: 'fahrenheit',
       });
       group.add(stageRoot);
     } catch {
@@ -164,6 +166,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     baseCam: new Vector3(17.5, 8.8, 17.5),
     baseLook: new Vector3(-0.5, 1.6, -5.5),
     update(clock: number, dt: number): void {
+      updateSpiraStageTime(clock);
       sky.update(clock);
       pyreflies.update(clock);
       livingWorld.update(clock, dt);

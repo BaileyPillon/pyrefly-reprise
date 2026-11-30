@@ -4,6 +4,7 @@ import type { BattleCamera, CameraRig } from '../engine/BattleCamera.ts';
 import { LightRig } from '../engine/Lighting.ts';
 import { eyeCandy } from '../engine/fx/EyeCandy.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
+import { updateBrotherhoodWater } from '../engine/spira3d/SpiraCharacterLook.ts';
 import { SpiraContactShadows } from '../engine/spira3d/SpiraContactShadows.ts';
 import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
@@ -317,6 +318,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     },
     update(dt: number): void {
       clock += dt;
+      updateBrotherhoodWater(clock);
       lights.update(dt);
       stage.update(clock);
       livingWorld.update(clock, dt);

@@ -262,10 +262,73 @@ export interface SpiraPbrPatchOptions {
 
 const f32 = (n: number): string => (Number.isInteger(n) ? `${n}.0` : n.toFixed(4));
 
+const BROTHERHOOD_TIME_UNIFORM = { value: 0 };
+
+/** Advance the shared flowing-water clock for Tidus's iconic Brotherhood crystal blade. */
+export function updateBrotherhoodWater(clockSec: number): void {
+  BROTHERHOOD_TIME_UNIFORM.value = clockSec;
+}
+
 /**
- * Enhances a `MeshStandardMaterial` with Painterly-Realistic PBR shading:
+ * Injects an authentic Final Fantasy X flowing translucent liquid-water & rising crystal-bubble
+ * shader onto Tidus's Brotherhood blade (strictly masked to its cerulean/aqua blade pixels so
+ * the orange cord grip and steel crossguard stay 100% crisp!).
+ */
+export function patchBrotherhoodWater(mat: MeshStandardMaterial): void {
+  const tag = 'spira-brotherhood-water-v1';
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+
+  mat.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(mat, shader, renderer);
+    shader.uniforms['uBrotherhoodTime'] = BROTHERHOOD_TIME_UNIFORM;
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBhLocalPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBhLocalPos = position;');
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        [
+          '#include <common>',
+          'uniform float uBrotherhoodTime;',
+          'varying vec3 vBhLocalPos;',
+        ].join('\n'),
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        [
+          '#include <lights_fragment_end>',
+          '{',
+          '  // Mask strictly to Brotherhood cerulean/aqua translucent water blade (leaves orange handle untouched!)',
+          '  float bhWaterMask = smoothstep( 0.06, 0.24, diffuseColor.b - diffuseColor.r * 0.85 ) * smoothstep( 0.14, 0.42, diffuseColor.b );',
+          '  if ( bhWaterMask > 0.01 ) {',
+          '    float bt = uBrotherhoodTime;',
+          '    vec2 bp = vec2( vBhLocalPos.x * 0.42 + vBhLocalPos.z * 0.25, vBhLocalPos.y * 0.55 );',
+          '    float w1 = sin( bp.x * 5.2 - bt * 3.4 + sin( bp.y * 4.5 + bt * 1.9 ) );',
+          '    float w2 = cos( bp.x * 8.6 - bt * 4.8 - bp.y * 6.0 );',
+          '    float caustic = pow( clamp( 0.5 + 0.5 * ( w1 * 0.6 + w2 * 0.4 ), 0.0, 1.0 ), 3.2 );',
+          '    float bubble = pow( max( 0.0, sin( bp.x * 16.0 - bt * 5.6 ) * cos( bp.y * 14.0 + bt * 2.4 ) ), 6.0 );',
+          '    vec3 bhV = normalize( vViewPosition );',
+          '    float bhFres = pow( 1.0 - clamp( dot( normal, bhV ), 0.0, 1.0 ), 2.2 );',
+          '    vec3 aquaGlow = mix( vec3( 0.18, 0.78, 1.0 ), vec3( 0.82, 0.98, 1.0 ), caustic * 0.65 + bubble * 0.5 );',
+          '    reflectedLight.directSpecular += aquaGlow * ( caustic * 0.48 + bubble * 0.65 + bhFres * 0.55 ) * bhWaterMask;',
+          '  }',
+          '}',
+        ].join('\n'),
+      );
+  };
+  mat.customProgramCacheKey = () => `${prevKey.call(mat)}|${tag}`;
+  mat.needsUpdate = true;
+}
+
+/**
+ * Enhances a `MeshStandardMaterial` with 2026 Painterly-Realistic PBR shading:
  *  - Soft subsurface wrap warmth in shadow terminators (eliminates dead grey clay shadows)
  *  - Grazing Fresnel rim highlight tinted by the active Spira biome
+ *  - Kajiya-Kay dual-lobe anisotropic hair & textile velvet grazing sheen
+ *  - Dual-hemisphere sky-vs-ground bounce integration so fighters feel grounded in every arena
  *  - Crisp environment map reflection boost & tangent normal strength
  *
  * Chains safely with `patchRim` (`yrp3d/rim.ts`) via a distinct `customProgramCacheKey`.
@@ -277,18 +340,18 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
   const groundCol = new Color(spec.ground);
   const skyCol = new Color(spec.horizon);
 
-  const sssStrength = opts.skinBoost ? 0.14 : opts.role === 'boss' ? 0.085 : 0.075;
-  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 0.98 : 0.68);
-  const rimPower = opts.role === 'boss' ? 3.0 : 3.2;
-  const sheenStrength = opts.role === 'boss' ? 0.11 : 0.15;
+  const sssStrength = opts.skinBoost ? 0.15 : opts.role === 'boss' ? 0.085 : 0.08;
+  const rimStrength = spec.rimStrength * (opts.role === 'boss' ? 1.0 : 0.72);
+  const rimPower = opts.role === 'boss' ? 2.95 : 3.15;
+  const sheenStrength = opts.role === 'boss' ? 0.12 : 0.17;
 
   // Respect authored GLB normalScale (gentle 0.42..0.68 on FFX HD faces/cloth!) instead of forcing deep-fried >=1.15 bumps
-  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 0.92 : 0.62) : 0.7;
+  mat.envMapIntensity = opts.role === 'boss' ? (opts.hasAuthoredPbr ? 0.94 : 0.64) : 0.74;
   if (mat.normalMap && !mat.normalScale) {
     mat.normalScale = new Vector2(0.55, 0.55);
   }
 
-  const tag = `spira-pbr3:${opts.biome}:${opts.role}:${opts.skinBoost ? 'sss' : 'std'}`;
+  const tag = `spira-pbr4:${opts.biome}:${opts.role}:${opts.skinBoost ? 'sss' : 'std'}`;
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
 
@@ -304,19 +367,23 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
       '  float spiraHeadroom = clamp( 1.0 - max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) ) * 0.72, 0.16, 1.0 );',
       '  float spiraRough = clamp( roughnessFactor, 0.0, 1.0 );',
       '  float spiraMetal = clamp( metalnessFactor, 0.0, 1.0 );',
-      '  float spiraSpecMask = mix( 1.32, 0.48, spiraRough );',
+      '  float spiraSpecMask = mix( 1.36, 0.50, spiraRough );',
       `  reflectedLight.directSpecular += vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ) * spiraFres * ${f32(rimStrength)} * spiraSpecMask * spiraHeadroom;`,
-      // 2026 Kajiya-Kay / Charlie fabric & hair grazing velvet sheen on non-metallic textiles & hair
-      '  float spiraClothMask = smoothstep( 0.25, 0.82, spiraRough ) * ( 1.0 - spiraMetal );',
+      // 2026 Kajiya-Kay Dual-Lobe Anisotropic Hair & Silk Velvet Grazing Sheen
+      '  vec3 spiraViewUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
+      '  vec3 spiraT = normalize( spiraViewUp - normal * dot( spiraViewUp, normal ) + vec3( 1e-4 ) );',
+      '  vec3 spiraH = normalize( spiraV + normalize( vec3( -0.35, 0.78, 0.52 ) ) );',
+      '  float spiraTdotH = dot( spiraT, spiraH );',
+      '  float spiraAniso = pow( sqrt( max( 0.0, 1.0 - spiraTdotH * spiraTdotH ) ), 26.0 );',
+      '  float spiraClothMask = smoothstep( 0.24, 0.84, spiraRough ) * ( 1.0 - spiraMetal );',
       '  float spiraSheen = pow( 1.0 - spiraNdotV, 2.2 ) * spiraClothMask * spiraHeadroom;',
       `  vec3 spiraSheenCol = mix( diffuseColor.rgb * 1.25 + vec3( 0.14 ), vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ), 0.42 );`,
-      `  reflectedLight.indirectSpecular += spiraSheenCol * spiraSheen * ${f32(sheenStrength)};`,
+      `  reflectedLight.indirectSpecular += spiraSheenCol * ( spiraSheen + spiraAniso * spiraClothMask * 0.48 * spiraHeadroom ) * ${f32(sheenStrength)};`,
       // Dual-hemisphere sky-vs-ground biome bounce so heroes & bosses feel physically embedded in their arena
-      '  vec3 spiraViewUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
       '  float spiraUpDot = dot( normal, spiraViewUp );',
       '  float spiraGroundMask = clamp( -spiraUpDot, 0.0, 1.0 );',
       '  float spiraSkyMask = clamp( spiraUpDot, 0.0, 1.0 );',
-      `  vec3 spiraBounce = vec3( ${f32(groundCol.r)}, ${f32(groundCol.g)}, ${f32(groundCol.b)} ) * spiraGroundMask * 0.16 + vec3( ${f32(skyCol.r)}, ${f32(skyCol.g)}, ${f32(skyCol.b)} ) * spiraSkyMask * 0.07;`,
+      `  vec3 spiraBounce = vec3( ${f32(groundCol.r)}, ${f32(groundCol.g)}, ${f32(groundCol.b)} ) * spiraGroundMask * 0.18 + vec3( ${f32(skyCol.r)}, ${f32(skyCol.g)}, ${f32(skyCol.b)} ) * spiraSkyMask * 0.08;`,
       '  reflectedLight.indirectDiffuse += diffuseColor.rgb * spiraBounce * ( 1.0 - spiraMetal ) * spiraHeadroom;',
       // Warm subsurface-scattering wrap fill strictly in deep shadow terminators
       '  float spiraWrap = clamp( 1.0 - max( dot( reflectedLight.directDiffuse, vec3( 0.333 ) ), 0.0 ) * 1.4, 0.0, 1.0 );',

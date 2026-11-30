@@ -33,7 +33,7 @@
  * The upright phone is not staged (Chapter IV's phone rig and slice fit are for its own layout); this chapter is a desktop experiment.
  */
 
-import { Vector3, type DirectionalLight, type Light, type Object3D } from 'three';
+import { PointLight, Vector3, type DirectionalLight, type Light, type Object3D } from 'three';
 import type { CameraRig } from '../engine/BattleCamera.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
 import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
@@ -155,6 +155,10 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     skin = made;
     followed = models.models;
     figureLights = rig.figureLights();
+    // Subtle studio portrait key-fill focused on the Gullwings trio (Yuna, Rikku, Paine) so faces & dresspheres gleam cleanly in Bevelle!
+    const yrpHeroFill = new PointLight(0xfff5ec, 2.25, 7.8, 1.45);
+    yrpHeroFill.position.set(1.35, 2.35, 3.85);
+    figureLights.push(yrpHeroFill);
     for (const light of figureLights) base.group.add(light, ...((light as DirectionalLight).target ? [(light as DirectionalLight).target] : []));
     room = rig.dimRoom(base.group, base.lights);
     const stage = applyStage(base.group, base.backdrop.group, YRP_CAST);

@@ -29,7 +29,7 @@ import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { fetchGlb } from '../lake3d/load.ts';
 import { hidePaintedFigure, internalsOf, requestedPose, type PaintedInternals } from '../lake3d/skin.ts';
 import type { BeatListener } from '../lake3d/beats.ts';
-import { patchSpiraPbr, type SpiraLookBiome } from './SpiraCharacterLook.ts';
+import { patchBrotherhoodWater, patchSpiraPbr, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { computePosedBox } from './Spira3dStage.ts';
 
 export type SpiraHdHeroId = 'tidus' | 'yuna' | 'auron' | 'kimahri' | 'wakka' | 'lulu' | 'rikku';
@@ -115,6 +115,7 @@ function prepareSpiraHdMaterials(
   role: 'hero' | 'boss',
   isWeapon: boolean,
   records: MatRecord[],
+  isBrotherhood = false,
 ): void {
   root.traverse((o) => {
     const mesh = o as Mesh;
@@ -143,6 +144,7 @@ function prepareSpiraHdMaterials(
         }
         const skinBoost = !isWeapon && /sss|skin|face|flesh|body/i.test(std.name || '');
         patchSpiraPbr(std, { biome, role, skinBoost, hasAuthoredPbr: true });
+        if (isBrotherhood) patchBrotherhoodWater(std);
         records.push({
           mat: std,
           baseColor: std.color.clone(),
@@ -233,7 +235,7 @@ export class SpiraHdActorModel {
     // Mount authentic FFX HD weapon onto the exact skeleton hand bone
     if (weaponScene && isHeroId(id)) {
       const spec = SPIRA_HD_WEAPONS[id];
-      prepareSpiraHdMaterials(weaponScene, biome, 'hero', true, this.materials);
+      prepareSpiraHdMaterials(weaponScene, biome, 'hero', true, this.materials, id === 'tidus');
       const bone = bodyScene.getObjectByName(spec.attachNode);
       if (bone) {
         weaponScene.quaternion.set(spec.quat[0], spec.quat[1], spec.quat[2], spec.quat[3]);
