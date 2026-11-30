@@ -131,6 +131,36 @@
   max-width: min(560px, 88vw);
   margin: auto 0;
   animation: spiraTitleFadeUp 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spira-title__foot-cinema {
+  display: none;
+}
+
+.spira-title--cinema {
+  background: linear-gradient(to bottom, rgba(3, 8, 20, 0) 0%, rgba(3, 8, 20, 0) 86%, rgba(3, 8, 20, 0.42) 100%);
+  cursor: grab;
+}
+
+.spira-title--cinema:active {
+  cursor: grabbing;
+}
+
+.spira-title--cinema .spira-title__hero,
+.spira-title--cinema .spira-title__eyebrow {
+  animation: none !important;
+  opacity: 0 !important;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+
+.spira-title--cinema .spira-title__foot-nav {
+  display: none;
+}
+
+.spira-title--cinema .spira-title__foot-cinema {
+  display: inline;
 }
 
 .spira-title__wordmark {
@@ -335,8 +365,8 @@
 
 .fe-cselect--3d .fe-cselect__veil {
   background:
-    radial-gradient(85% 95% at 32% 44%, rgba(6, 16, 36, 0.14) 0%, rgba(4, 10, 24, 0.62) 100%),
-    linear-gradient(to bottom, rgba(4, 10, 24, 0.56) 0%, rgba(4, 10, 24, 0.12) 26%, rgba(4, 10, 24, 0.68) 100%) !important;
+    radial-gradient(85% 95% at 48% 46%, rgba(4, 12, 28, 0.06) 0%, rgba(4, 10, 24, 0.48) 100%),
+    linear-gradient(to bottom, rgba(4, 10, 24, 0.44) 0%, rgba(4, 10, 24, 0.06) 28%, rgba(4, 10, 24, 0.54) 100%) !important;
 }
 
 .cs-art--spira3d .cs-art__vista3d {

@@ -798,7 +798,15 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     return [p.x, p.y, p.z];
   };
 
-  // 7. Expedition 33 Dynamic 3D Camera Director + Beat Tap + Spiran Fayth Glyphs
+  // 7. Expedition 33 Dynamic 3D Camera Director + Beat Tap + Spiran Fayth Glyphs + World-Reactive Action Light
+  const worldActionLight = new PointLight(0x92ecff, 0, 32, 1.35);
+  worldActionLight.position.set(0, 2.5, 0);
+  group.add(worldActionLight);
+  const baseKeyIntensity = key.intensity;
+  const baseHemiIntensity = hemi.intensity;
+  let worldLightEnergy = 0;
+  let worldEclipse = 0;
+
   const camDirector = new SpiraCameraDirector({
     opening: spec.openingFlight,
     idle: spec.idleKey,
@@ -815,6 +823,12 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         const cur = Number(group.parent.userData['spiraImpactPulse'] ?? 0);
         group.parent.userData['spiraImpactPulse'] = Math.max(cur, strength);
       }
+    },
+    onWorldReaction: ({ color, pos, intensity, eclipse }) => {
+      worldActionLight.color.setHex(color);
+      worldActionLight.position.set(pos[0], pos[1], pos[2]);
+      worldLightEnergy = Math.max(worldLightEnergy, intensity);
+      worldEclipse = Math.max(worldEclipse, eclipse);
     },
   });
 
@@ -975,6 +989,18 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         stageRoot.rotation.z = Math.sin(clock * 0.62) * 0.0038;
       }
       lights.update(dt);
+      if (worldLightEnergy > 0.02 || worldEclipse > 0.005) {
+        worldLightEnergy *= Math.exp(-dt * 4.2);
+        worldEclipse *= Math.exp(-dt * 2.1);
+        worldActionLight.intensity = worldLightEnergy;
+        const dim = 1 - Math.min(0.62, worldEclipse);
+        key.intensity = baseKeyIntensity * dim;
+        hemi.intensity = baseHemiIntensity * (0.45 + 0.55 * dim);
+      } else if (worldActionLight.intensity > 0 || key.intensity !== baseKeyIntensity) {
+        worldActionLight.intensity = 0;
+        key.intensity = baseKeyIntensity;
+        hemi.intensity = baseHemiIntensity;
+      }
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);
@@ -1003,6 +1029,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       rim.dispose();
       fill.dispose();
       hemi.dispose();
+      worldActionLight.dispose();
       lights.dispose();
       backdrop.dispose();
       stageRoot?.removeFromParent();

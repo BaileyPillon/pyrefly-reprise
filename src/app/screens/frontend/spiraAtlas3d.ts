@@ -38,12 +38,14 @@ export function mountAtlasBackdrop(
       exposure: 1.05,
       saturation: 1.06,
       bloomThreshold: 1.02,
-      bloomStrength: 0.26,
-      bloomRadius: 0.58,
-      vignette: 0.26,
-      vignetteRadius: 0.84,
+      bloomStrength: 0.28,
+      bloomRadius: 0.60,
+      vignette: 0.24,
+      vignetteRadius: 0.86,
       grain: 0.006,
       tiltMaxBlur: 0,
+      anamorphic: 0.22,
+      anamorphicTint: [0.78, 0.94, 1.0],
     });
     window.addEventListener('resize', onResize, { passive: true });
     return backdrop;

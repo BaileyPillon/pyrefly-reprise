@@ -24,6 +24,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
+  PlaneGeometry,
   PointLight,
   RingGeometry,
   ShaderMaterial,
@@ -58,6 +59,27 @@ const SLASH_RIBBON_FRAG = /* glsl */ `
     vec3 col = mix(uColorB, uColorA, smoothstep(0.25, 0.9, coreBand));
     col = mix(col, vec3(1.0), pow(coreBand, 4.0) * 0.65);
     gl_FragColor = vec4(col * 1.55, alpha);
+  }
+`;
+
+const SHOCKWAVE_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uProgress;
+  varying vec2 vUv;
+  void main() {
+    vec2 d = (vUv - 0.5) * 2.0;
+    float r = length(d);
+    if (r > 1.0) discard;
+    float front = clamp(uProgress * 0.96, 0.02, 0.98);
+    float mainRing = exp(-pow((r - front) * 14.0, 2.0));
+    float innerRing = exp(-pow((r - front * 0.68) * 18.0, 2.0)) * 0.55;
+    float ang = atan(d.y, d.x);
+    float rays = 0.72 + 0.28 * sin(ang * 16.0 + uProgress * 6.0);
+    float fade = (1.0 - smoothstep(0.55, 1.0, uProgress)) * smoothstep(0.0, 0.08, uProgress);
+    float alpha = clamp((mainRing + innerRing) * rays * fade, 0.0, 1.0);
+    if (alpha < 0.01) discard;
+    vec3 col = mix(uColor, vec3(1.0, 0.98, 0.94), mainRing * 0.58);
+    gl_FragColor = vec4(col * 1.5, alpha * 0.82);
   }
 `;
 
@@ -154,6 +176,7 @@ export class Spira3dVfx {
   private readonly domeGeo = new IcosahedronGeometry(1.15, 1);
   private readonly slashArcGeo = new TorusGeometry(1.05, 0.068, 8, 28, Math.PI * 0.92);
   private readonly shockRingGeo = new RingGeometry(0.55, 0.85, 32);
+  private readonly shockPlaneGeo = new PlaneGeometry(1, 1);
   private readonly auraRingGeo = new TorusGeometry(0.68, 0.025, 8, 32);
 
   constructor(private readonly game: 'ffx' | 'ffx2' = 'ffx') {
@@ -1018,6 +1041,41 @@ export class Spira3dVfx {
     });
   }
 
+  /** Real-time GLSL expanding planar floor shockwave ring (elemental blasts, heavy strikes, Aeon summons & Overdrives). */
+  spawnGroundShockwave(pos: readonly [number, number, number], colorHex: number, maxRadius = 4.2, duration = 0.68): void {
+    const g = new Group();
+    const mat = new ShaderMaterial({
+      vertexShader: SLASH_RIBBON_VERT,
+      fragmentShader: SHOCKWAVE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uColor: { value: new Color(colorHex) },
+        uProgress: { value: 0 },
+      },
+    });
+    const plane = new Mesh(this.shockPlaneGeo, mat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(pos[0], pos[1] + 0.045, pos[2]);
+    plane.scale.setScalar(maxRadius * 2);
+    g.add(plane);
+
+    this.addBurst({
+      group: g,
+      light: null,
+      age: 0,
+      duration,
+      update: (p) => {
+        mat.uniforms['uProgress']!.value = p;
+      },
+      dispose: () => {
+        mat.dispose();
+      },
+    });
+  }
+
   update(dt: number): void {
     this.clock += dt;
     if (this.activeRing.visible) {
@@ -1084,6 +1142,7 @@ export class Spira3dVfx {
     this.domeGeo.dispose();
     this.slashArcGeo.dispose();
     this.shockRingGeo.dispose();
+    this.shockPlaneGeo.dispose();
     this.auraRingGeo.dispose();
     this.group.removeFromParent();
   }

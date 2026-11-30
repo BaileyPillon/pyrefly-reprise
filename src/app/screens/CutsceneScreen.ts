@@ -213,11 +213,11 @@ export class CutsceneScreen extends Screen {
 
     this.root.className = `screen cutscene ig${this.stage3d ? ' cutscene--3d' : ''}`;
     const sceneKey = backdropFileOf(this.opts.backdropKey ?? chapter?.sceneKey); // a code key names its plate (`artNamespace.ts#SCENE_BACKDROP_FILE`)
-    // Wait cleanly for the live 3D stage + cast to finish streaming (capped at 4.2s) so CDN viewers never see floating actors in empty sky!
+    // Wait cleanly for the live 3D stage + cast to finish streaming (capped at 8.5s) so even cold CDN viewers see the complete 3D arena on frame 1!
     const opening = this.stage3d
       ? this.opts.startSkipped === true
         ? null
-        : Promise.race([this.stage3d.ready, new Promise<void>((r) => window.setTimeout(r, 4200))])
+        : Promise.race([this.stage3d.ready, new Promise<void>((r) => window.setTimeout(r, 8500))])
       : stageScene(this.root, this.opts.script ?? DEMO_CUTSCENE_SCRIPT, sceneKey, this.opts.startSkipped === true, () => this.gone);
     if (chapter?.game === 'ffx2') this.root.classList.add('ig--ffx2');
 

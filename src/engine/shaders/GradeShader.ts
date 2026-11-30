@@ -226,6 +226,22 @@ export const GradeShader = {
           c += streak * uAnamorphicTint * (ana * 0.65);
         }
 
+        // 2b. Release 86 35mm Cinema Halation: delicate warm red-amber film emulsion scatter around extreme HDR highlights (fire, spells, blades)
+        {
+          vec3 hal = vec3(0.0);
+          float hTh = 1.54;
+          vec2 h1 = vec2(0.0042, 0.0030);
+          vec2 h2 = vec2(0.0092, 0.0066);
+          hal += max(texture2D(tDiffuse, clamp(vUv + h1, 0.001, 0.999)).rgb - hTh, 0.0);
+          hal += max(texture2D(tDiffuse, clamp(vUv - h1, 0.001, 0.999)).rgb - hTh, 0.0);
+          hal += max(texture2D(tDiffuse, clamp(vUv + vec2(h1.x, -h1.y), 0.001, 0.999)).rgb - hTh, 0.0);
+          hal += max(texture2D(tDiffuse, clamp(vUv + vec2(-h1.x, h1.y), 0.001, 0.999)).rgb - hTh, 0.0);
+          hal += max(texture2D(tDiffuse, clamp(vUv + h2, 0.001, 0.999)).rgb - hTh, 0.0) * 0.55;
+          hal += max(texture2D(tDiffuse, clamp(vUv - h2, 0.001, 0.999)).rgb - hTh, 0.0) * 0.55;
+          float halLuma = dot(hal, vec3(0.2126, 0.7152, 0.0722));
+          c += vec3(1.0, 0.48, 0.28) * halLuma * 0.030;
+        }
+
         // 3. Silky atmospheric radial sun/aurora/sin-core optical scatter wash in linear light
         if (uSunGlow.z > 0.002) {
           vec2 sd = (vUv - uSunGlow.xy) * vec2(1.42, 1.0);
@@ -234,8 +250,14 @@ export const GradeShader = {
           c += uSunColor * sunHalo * uSunGlow.z;
         }
 
-        // Brief bright energy flash kick on heavy impacts / Overdrives
+        // 4. Kinetic radial speed-focus + bright energy surge on heavy impacts, Overdrives & Aeon Summons
         if (uImpactPulse > 0.005) {
+          vec2 fromC = vUv - 0.5;
+          float radEdge = smoothstep(0.18, 0.65, length(fromC));
+          vec2 rStep = fromC * (0.018 * uImpactPulse * radEdge);
+          vec3 blurA = max(texture2D(tDiffuse, clamp(vUv - rStep, 0.001, 0.999)).rgb, 0.0);
+          vec3 blurB = max(texture2D(tDiffuse, clamp(vUv - rStep * 2.0, 0.001, 0.999)).rgb, 0.0);
+          c = mix(c, (c + blurA + blurB) / 3.0, clamp(uImpactPulse * radEdge * 0.62, 0.0, 0.55));
           c *= 1.0 + uImpactPulse * 0.16;
         }
 

@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '86',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'FFX', text: 'Tidus, Yuna, and Auron now stand quiet vigil around the live 3D Zanarkand Ruins campfire beside Brotherhood, Auron’s katana, Yuna’s Besaid staff, and Wakka’s blitzball under rising heat shimmer.' },
+      { tag: 'Both', text: 'Press H on the title screen to enter borderless 3D Cinema View, click and drag to orbit around the campfire or vista, and sweep the pointer to swirl Spira pyreflies in a Sending vortex.' },
+      { tag: 'Both', text: 'The Spira 3D Atlas now runs over a live rotating 3D Sphere Grid constellation with glowing Fayth astrolabe rings, six biome memory spheres, and automatic background stage pre-warming.' },
+      { tag: 'FFX', text: 'Spells, Aeon summons, Overdrives, and heavy strikes now trigger world-reactive dynamic arena lighting, dramatic Fayth eclipses, and expanding 3D shockwave rings across the stage floor.' },
+      { tag: 'Both', text: 'Upgraded 3D cinema optics add 35mm highlight halation and kinetic radial edge focus on heavy impacts, while 3D cutscenes hold smoothly until their full arena streams in.' },
+    ],
+  },
+  {
     release: '85',
     date: '2026-11-30',
     lines: [

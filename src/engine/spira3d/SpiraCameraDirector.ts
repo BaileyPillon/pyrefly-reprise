@@ -47,7 +47,23 @@ export interface SpiraCameraConfig {
   readonly onVictoryStart?: () => void;
   /** Optional hook triggered on combat impacts & Overdrives to drive optical chromatic / light-flash surges. */
   readonly onImpact?: (strength: number) => void;
+  /** Optional hook triggered on spells, Aeon summons, Overdrives & heavy hits to flash world lighting & Fayth eclipse. */
+  readonly onWorldReaction?: (reaction: { color: number; pos: V3; intensity: number; eclipse: number }) => void;
 }
+
+const VFX_ELEMENT_LIGHT: Readonly<Record<string, number>> = {
+  fire: 0xff6e2b,
+  ice: 0x7eeaff,
+  thunder: 0xd8c8ff,
+  water: 0x3ed4ff,
+  heal: 0x6bffae,
+  buff: 0xffdf80,
+  holy: 0xfff0b4,
+  dark: 0xa65cff,
+  overdrive: 0xffd978,
+  slash: 0x8beeff,
+  blitzball: 0xffc66e,
+};
 
 const SPIRA_RIG = 'spira-cinematic';
 
@@ -329,13 +345,18 @@ export class SpiraCameraDirector {
       if (actorPos) {
         this.cfg.vfx?.setActiveAnchor(actorPos);
 
-        // Authentic FFX/FFX-2 Spiran Fayth glyphs & Aeon Sending pillar underfoot!
+        // Authentic FFX/FFX-2 Spiran Fayth glyphs & Aeon Sending pillar underfoot + World-Reactive Lighting!
         if (this.cfg.glyphs && !ctx.skipping) {
           if (isSummon) {
             this.cfg.glyphs.spawnSummonPillar(actorPos, 1.35);
+            this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffe296, 5.8, 0.92);
+            this.cfg.onWorldReaction?.({ color: 0xffe296, pos: [actorPos[0], actorPos[1] + 2.6, actorPos[2]], intensity: 14.5, eclipse: 0.64 });
+            this.cfg.onImpact?.(0.88);
           } else if (isCast) {
             const school = classifyFaythSchool(ctx.action.abilityId, ctx.action.kind, this.cfg.game ?? 'ffx');
             this.cfg.glyphs.spawnCastGlyph(actorPos, school, 1.05, 1.15);
+            const elemColor = VFX_ELEMENT_LIGHT[vfxKind] ?? 0x92ecff;
+            this.cfg.onWorldReaction?.({ color: elemColor, pos: [actorPos[0], actorPos[1] + 1.8, actorPos[2]], intensity: 9.2, eclipse: 0.22 });
           }
         }
       }
@@ -362,11 +383,21 @@ export class SpiraCameraDirector {
             if (ctx.targets.length > 1) {
               for (const t of ctx.targets) {
                 const tp = this.cfg.where(t.id);
-                if (tp) this.cfg.vfx?.spawn(vfxKind, tp, isBig ? 1.25 : 1.0);
+                if (tp) {
+                  this.cfg.vfx?.spawn(vfxKind, tp, isBig ? 1.25 : 1.0);
+                  this.cfg.vfx?.spawnGroundShockwave(tp, VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff, isBig ? 4.4 : 3.2, 0.64);
+                }
               }
             } else {
               this.cfg.vfx?.spawn(vfxKind, at, isBig ? 1.35 : 1.05);
+              this.cfg.vfx?.spawnGroundShockwave(at, VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff, isBig ? 4.8 : 3.4, 0.66);
             }
+            this.cfg.onWorldReaction?.({
+              color: VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff,
+              pos: [at[0], at[1] + 1.9, at[2]],
+              intensity: isBig ? 12.5 : 8.2,
+              eclipse: isBig ? 0.34 : 0.14,
+            });
           }, Math.max(35, ctx.ms(delayMs)));
         }
       }
@@ -434,6 +465,12 @@ export class SpiraCameraDirector {
       this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * 0.022 * strength;
       this.cam.shake(ctx.heavy || ctx.lethal ? 0.14 : 0.055, ctx.heavy ? 240 : 130);
       this.cfg.onImpact?.(strength);
+      const tPos = this.cfg.where(ctx.target.id);
+      if (tPos && (ctx.heavy || ctx.lethal || ctx.hitIndex === 0)) {
+        const col = ctx.heavy || ctx.lethal ? 0xffdc7a : 0x88ecff;
+        this.cfg.vfx?.spawnGroundShockwave(tPos, col, ctx.heavy || ctx.lethal ? 4.2 : 2.8, 0.56);
+        this.cfg.onWorldReaction?.({ color: col, pos: [tPos[0], tPos[1] + 1.5, tPos[2]], intensity: ctx.heavy || ctx.lethal ? 10.5 : 6.2, eclipse: ctx.heavy || ctx.lethal ? 0.24 : 0 });
+      }
       return true;
     },
 
@@ -499,6 +536,8 @@ export class SpiraCameraDirector {
       if (actorPos && !ctx.skipping) {
         this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.5, 1.55);
         this.cfg.vfx?.spawn('overdrive', actorPos, 1.45);
+        this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffdf78, 5.8, 0.9);
+        this.cfg.onWorldReaction?.({ color: 0xffdf78, pos: [actorPos[0], actorPos[1] + 2.2, actorPos[2]], intensity: 14.0, eclipse: 0.58 });
         this.cfg.onImpact?.(0.95);
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;

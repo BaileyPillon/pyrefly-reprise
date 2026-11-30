@@ -15,6 +15,7 @@
 
 import {
   AdditiveBlending,
+  AnimationMixer,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -24,6 +25,7 @@ import {
   DoubleSide,
   Group,
   HemisphereLight,
+  LoopRepeat,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -32,6 +34,7 @@ import {
   PlaneGeometry,
   PointLight,
   Points,
+  Raycaster,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
@@ -39,7 +42,10 @@ import {
   Vector3,
 } from 'three';
 import { fetchGlb } from '../lake3d/load.ts';
+import { disposeSkeletonsUnder } from '../skeletons.ts';
+import { computePosedBox } from './Spira3dStage.ts';
 import { patchBrotherhoodWater, patchSpiraPbr, SpiraStudioEnv, updateBrotherhoodWater } from './SpiraCharacterLook.ts';
+import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
@@ -199,6 +205,41 @@ const EMBER_FRAG = /* glsl */ `
   }
 `;
 
+const HEAT_SHIMMER_VERT = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec3 p = position;
+    float sway = sin(uTime * 3.8 + uv.y * 5.2) * 0.085 * uv.y;
+    p.x += sway;
+    p.z += cos(uTime * 3.1 + uv.y * 4.4) * 0.06 * uv.y;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  }
+`;
+
+const HEAT_SHIMMER_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vUv;
+  float hHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float hNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hHash(i), hHash(i + vec2(1.0, 0.0)), u.x), mix(hHash(i + vec2(0.0, 1.0)), hHash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  void main() {
+    float cx = abs(vUv.x - 0.5) * 2.0;
+    float radial = 1.0 - smoothstep(0.1, 0.96, cx);
+    float vert = smoothstep(0.0, 0.22, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+    float w1 = hNoise(vec2(vUv.x * 5.0, vUv.y * 4.5 - uTime * 2.4));
+    float w2 = hNoise(vec2(vUv.x * 9.5 + 2.1, vUv.y * 8.0 - uTime * 3.6));
+    float wisp = smoothstep(0.32, 0.86, w1 * 0.6 + w2 * 0.4);
+    float alpha = radial * vert * wisp * 0.24;
+    if (alpha < 0.008) discard;
+    vec3 col = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.84, 0.52), w2);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export interface TitleVistaHandle {
   readonly id: 'zanarkand' | 'macalania' | 'fahrenheit';
   readonly label: string;
@@ -208,6 +249,9 @@ export interface TitleVistaHandle {
   readonly fogFar: number;
   readonly baseCam: Vector3;
   readonly baseLook: Vector3;
+  /** Optional orbit pivot for Cinema View drag-orbit (defaults to baseLook). */
+  readonly orbitPivot?: Vector3;
+  setPointer?(nx: number, ny: number): void;
   update(clock: number, dt: number): void;
   dispose(): void;
 }
@@ -222,7 +266,34 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const geometries: BufferGeometry[] = [];
   const materials: Array<{ dispose(): void }> = [];
   const loadedRoots: Object3D[] = [];
+  const mixers: AnimationMixer[] = [];
+  const heroSlots: Array<{ id: string; wrapper: Group; x: number; z: number; radius: number }> = [];
+  let stagePivotRef: Object3D | null = null;
   let disposed = false;
+
+  const shadows = new SpiraContactShadows();
+  group.add(shadows.group);
+
+  const groundRay = new Raycaster();
+  const rayOrigin = new Vector3();
+  const rayDown = new Vector3(0, -1, 0);
+  const sampleGroundY = (x: number, z: number, fallback: number): number => {
+    if (!stagePivotRef) return fallback;
+    stagePivotRef.updateMatrixWorld(true);
+    rayOrigin.set(x, 6.0, z);
+    groundRay.set(rayOrigin, rayDown);
+    const hits = groundRay.intersectObject(stagePivotRef, true);
+    for (const h of hits) {
+      if (h.point.y > -1.5 && h.point.y < 3.5) return h.point.y;
+    }
+    return fallback;
+  };
+  const regroundHeroes = (): void => {
+    for (const h of heroSlots) {
+      const gy = sampleGroundY(h.x, h.z, 0.14);
+      h.wrapper.position.y = gy;
+    }
+  };
 
   const trackGeo = <T extends BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -319,6 +390,26 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     flame.rotation.y = (i / 5) * Math.PI;
     flame.scale.setScalar(i === 0 ? 1.06 : 0.74 + (i % 2) * 0.14);
     group.add(flame);
+  }
+
+  // Rising convective campfire heat-haze shimmer wisps directly above the flames
+  const heatMat = trackMat(
+    new ShaderMaterial({
+      vertexShader: HEAT_SHIMMER_VERT,
+      fragmentShader: HEAT_SHIMMER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: { uTime: { value: 0 } },
+    }),
+  );
+  const heatGeo = trackGeo(new PlaneGeometry(1.18, 1.95, 4, 12));
+  for (let i = 0; i < 2; i++) {
+    const heat = new Mesh(heatGeo, heatMat);
+    heat.position.set(FIRE_X, 1.55, FIRE_Z);
+    heat.rotation.y = i * (Math.PI * 0.5) + 0.35;
+    group.add(heat);
   }
 
   const fireLight = new PointLight(0xff842e, 15.5, 24, 1.42);
@@ -503,13 +594,15 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
           pivot.rotation.y = -0.98;
           group.add(pivot);
           loadedRoots.push(pivot);
+          stagePivotRef = pivot;
+          regroundHeroes();
         }
       } catch (e) {
         console.warn('[title] failed to parse stage-zkrn00.glb:', e);
       }
     }
 
-    // 3b. Real Square Enix FFX HD Weapons beside the Campfire (Brotherhood, Auron's Katana, Yuna's Staff)
+    // 3b. Real Square Enix FFX HD Weapons beside the Campfire (Brotherhood, Auron's Katana, Wakka's Blitzball)
     const mountHdWeapon = async (
       rel: string,
       pos: readonly [number, number, number],
@@ -552,14 +645,94 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       }
     };
 
+    // 3c. Living Zanarkand Campfire Vigil: Real Square Enix FFX HD Tidus, Yuna & Auron breathing quietly around the fire!
+    const mountCampfireHero = async (
+      id: 'tidus' | 'yuna' | 'auron',
+      x: number,
+      z: number,
+      yaw: number,
+      targetHeight: number,
+      tempo: number,
+    ): Promise<void> => {
+      const bytes = await fetchGlb(`${base}models-exp/spira-hd/${id}.glb`);
+      if (!bytes || disposed) return;
+      try {
+        const gltf = await loader.parseAsync(bytes, '');
+        if (disposed) return;
+        const body = gltf.scene;
+        body.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          const rawMats = Array.isArray(m.material) ? m.material : [m.material];
+          if (rawMats.every((mat) => /cloth_ribbon/i.test(mat?.name || ''))) {
+            m.visible = false;
+            return;
+          }
+          m.frustumCulled = false;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          for (const mat of rawMats) {
+            const std = mat as MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial) {
+              std.side = DoubleSide;
+              patchSpiraPbr(std, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+            }
+          }
+        });
+
+        let mixer: AnimationMixer | null = null;
+        if (gltf.animations.length > 0) {
+          mixer = new AnimationMixer(body);
+          const pick =
+            gltf.animations.find((c) => /^idle_down$/i.test(c.name)) ??
+            gltf.animations.find((c) => /^idle$/i.test(c.name)) ??
+            gltf.animations.find((c) => /idle/i.test(c.name)) ??
+            gltf.animations[0]!;
+          const act = mixer.clipAction(pick);
+          act.setLoop(LoopRepeat, Infinity);
+          act.timeScale = tempo;
+          act.play();
+          mixer.update(0.15 + (id === 'yuna' ? 0.8 : id === 'auron' ? 1.5 : 0));
+          mixers.push(mixer);
+        }
+
+        const box = computePosedBox(body);
+        const fit = new Group();
+        if (!box.isEmpty()) {
+          const size = box.getSize(new Vector3());
+          const center = box.getCenter(new Vector3());
+          const s = targetHeight / Math.max(size.y, 0.1);
+          body.position.set(-center.x, -box.min.y, -center.z);
+          fit.scale.setScalar(s);
+        }
+        fit.add(body);
+
+        const wrapper = new Group();
+        wrapper.name = `campfire-hero:${id}`;
+        wrapper.position.set(x, sampleGroundY(x, z, 0.14), z);
+        wrapper.rotation.y = yaw;
+        wrapper.add(fit);
+        group.add(wrapper);
+        loadedRoots.push(wrapper);
+        heroSlots.push({ id, wrapper, x, z, radius: id === 'auron' ? 0.62 : 0.54 });
+      } catch {
+        // Non-fatal cosmetic campfire vigil cast
+      }
+    };
+
     await Promise.all([
       // Tidus's real FFX HD Brotherhood planted heroically beside the fire catching firelight & flowing liquid water!
       mountHdWeapon('models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
       // Auron's massive real FFX HD Katana planted blade-down left of the firepit catching warm orange firelight
-      mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 0.98, 1.04, FIRE_Z - 0.14], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
+      mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 1.04, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
       // Wakka's iconic real FFX HD Official Blitzball resting cleanly on the Zanarkand ground beside the firepit!
       mountHdWeapon('models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
+      // Real 3D FFX HD Pilgrimage Party standing quiet vigil around the Zanarkand Ruins fire!
+      mountCampfireHero('auron', FIRE_X - 1.56, FIRE_Z - 1.32, 0.76, 1.80, 0.68),
+      mountCampfireHero('yuna', FIRE_X + 0.08, FIRE_Z - 1.72, 0.06, 1.58, 0.72),
+      mountCampfireHero('tidus', FIRE_X + 1.50, FIRE_Z - 0.84, -0.86, 1.72, 0.74),
     ]);
+    regroundHeroes();
   });
 
   // 4. Rising Golden & Cyan Spira Pyreflies + Soft Twilight Horizon Shafts
@@ -580,6 +753,11 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const livingWorld = new SpiraLivingWorld({ theme: 'campfire', lowEffects });
   group.add(shafts.group, livingWorld.group);
 
+  let vortexTargetX = FIRE_X;
+  let vortexTargetY = 1.6;
+  let vortexTargetZ = FIRE_Z - 0.8;
+  let vortexEnergy = 0;
+
   return {
     id: 'zanarkand',
     label: 'Zanarkand Ruins · Campfire',
@@ -589,18 +767,36 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     fogFar: 320,
     baseCam: new Vector3(-2.15, 2.08, 3.65),
     baseLook: new Vector3(1.85, 1.05, -8.5),
+    orbitPivot: new Vector3(FIRE_X, 0.95, FIRE_Z - 0.5),
+    setPointer(nx: number, ny: number): void {
+      vortexTargetX = FIRE_X + nx * 4.2;
+      vortexTargetY = 1.65 - ny * 1.45;
+      vortexTargetZ = FIRE_Z - 0.5 - ny * 1.2;
+      vortexEnergy = 1.0;
+    },
     update(clock: number, dt: number): void {
       updateSpiraStageTime(clock);
       updateBrotherhoodWater(clock);
       sky.update(clock);
+      if (vortexEnergy > 0.005) {
+        vortexEnergy = Math.max(0, vortexEnergy - dt * 0.45);
+      }
+      pyreflies.setVortex(vortexTargetX, vortexTargetY, vortexTargetZ, vortexEnergy * 0.95);
       pyreflies.update(clock);
       shafts.update(clock);
       livingWorld.update(clock, dt);
+      heatMat.uniforms['uTime']!.value = clock;
       emberMat.uniforms['uTime']!.value = clock;
       for (const fm of flameMats) fm.uniforms['uTime']!.value = clock;
+      for (const mx of mixers) mx.update(dt);
+      shadows.beginFrame();
+      for (const h of heroSlots) {
+        shadows.sync(h.id, h.wrapper.position.x, h.wrapper.position.y, h.wrapper.position.z, h.radius, 0.85);
+      }
+      shadows.endFrame();
       const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
-      fireLight.intensity = 15.0 * flicker;
-      // Subtle dancing flame centroid makes sword & staff shadows breathe organically across the ground!
+      fireLight.intensity = 15.6 * flicker;
+      // Subtle dancing flame centroid makes sword, staff & guardian shadows breathe organically across the ground!
       fireLight.position.set(
         FIRE_X + Math.sin(clock * 6.3) * 0.075,
         1.08 + Math.cos(clock * 9.1) * 0.06,
@@ -612,8 +808,15 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     },
     dispose(): void {
       disposed = true;
-      for (const r of loadedRoots) r.removeFromParent();
+      for (const mx of mixers) mx.stopAllAction();
+      mixers.length = 0;
+      for (const r of loadedRoots) {
+        disposeSkeletonsUnder(r);
+        r.removeFromParent();
+      }
       loadedRoots.length = 0;
+      heroSlots.length = 0;
+      shadows.dispose();
       livingWorld.dispose();
       pyreflies.dispose();
       shafts.dispose();

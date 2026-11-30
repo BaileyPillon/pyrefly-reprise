@@ -73,6 +73,11 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
   const livingWorld = new SpiraLivingWorld({ theme: 'macalania', lowEffects });
   group.add(pyreflies.points, livingWorld.group);
 
+  let mVortexX = 4;
+  let mVortexY = 2.4;
+  let mVortexZ = -12;
+  let mVortexEnergy = 0;
+
   return {
     id: 'macalania',
     label: 'Frozen Lake Macalania',
@@ -82,8 +87,17 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     fogFar: LOOK.fog.far,
     baseCam: new Vector3(-7.5, 2.25, 11.5),
     baseLook: new Vector3(5.5, 3.8, -42),
+    orbitPivot: new Vector3(5.5, 2.2, -16),
+    setPointer(nx: number, ny: number): void {
+      mVortexX = 4 + nx * 10;
+      mVortexY = 3.2 - ny * 2.8;
+      mVortexZ = -14;
+      mVortexEnergy = 1;
+    },
     update(clock: number, dt: number): void {
       stage.update(clock);
+      if (mVortexEnergy > 0.005) mVortexEnergy = Math.max(0, mVortexEnergy - dt * 0.45);
+      pyreflies.setVortex(mVortexX, mVortexY, mVortexZ, mVortexEnergy * 0.9);
       pyreflies.update(clock);
       livingWorld.update(clock, dt);
     },
@@ -197,6 +211,13 @@ export class TitleBackdrop {
   private vista: TitleVistaHandle;
   private readonly pointer = new Vector2(0, 0);
   private readonly smoothPointer = new Vector2(0, 0);
+  private orbitYaw = 0;
+  private orbitPitch = 0;
+  private targetOrbitYaw = 0;
+  private targetOrbitPitch = 0;
+  private dragging = false;
+  private cinemaMode = false;
+  private cinemaBlend = 0;
   private clock = 0;
   private disposed = false;
 
@@ -243,7 +264,29 @@ export class TitleBackdrop {
   }
 
   setPointer(nx: number, ny: number): void {
-    this.pointer.set(Math.max(-1, Math.min(1, nx)), Math.max(-1, Math.min(1, ny)));
+    const cx = Math.max(-1, Math.min(1, nx));
+    const cy = Math.max(-1, Math.min(1, ny));
+    this.pointer.set(cx, cy);
+    this.vista.setPointer?.(cx, cy);
+  }
+
+  /** Interactive click-drag orbit around the live 3D Spira vista. */
+  setDragging(active: boolean): void {
+    this.dragging = active;
+  }
+
+  addOrbitDelta(dyaw: number, dpitch: number): void {
+    this.targetOrbitYaw = Math.max(-1.05, Math.min(1.05, this.targetOrbitYaw + dyaw));
+    this.targetOrbitPitch = Math.max(-0.26, Math.min(0.32, this.targetOrbitPitch + dpitch));
+  }
+
+  /** Toggle borderless 3D Cinema View (smooth orbital hero sweep + center framing). */
+  setCinemaMode(on: boolean): void {
+    this.cinemaMode = on;
+    if (!on) {
+      this.targetOrbitYaw = 0;
+      this.targetOrbitPitch = 0;
+    }
   }
 
   resize(width: number, height: number): void {
@@ -261,22 +304,51 @@ export class TitleBackdrop {
     if (!reducedMotion) {
       this.clock += step;
       this.smoothPointer.lerp(this.pointer, 1 - Math.exp(-step * 3.2));
+      if (!this.dragging && !this.cinemaMode) {
+        const decay = Math.exp(-step * 2.2);
+        this.targetOrbitYaw *= decay;
+        this.targetOrbitPitch *= decay;
+      }
+      const orbitSmooth = 1 - Math.exp(-step * 5.2);
+      this.orbitYaw += (this.targetOrbitYaw - this.orbitYaw) * orbitSmooth;
+      this.orbitPitch += (this.targetOrbitPitch - this.orbitPitch) * orbitSmooth;
+      this.cinemaBlend += ((this.cinemaMode ? 1 : 0) - this.cinemaBlend) * (1 - Math.exp(-step * 3.0));
     }
     this.vista.update(this.clock, reducedMotion ? 0 : step);
 
     const portraitShift = this.camera.aspect < 0.85 && this.vista.id === 'zanarkand' ? 1.05 : 0;
     const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.22) * 0.42;
     const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.17) * 0.14;
-    this.camera.position.set(
+    const autoCinemaYaw = !reducedMotion && this.cinemaBlend > 0.01 ? Math.sin(this.clock * 0.24) * 0.36 * this.cinemaBlend : 0;
+    const totalYaw = this.orbitYaw + autoCinemaYaw;
+    const totalPitch = this.orbitPitch;
+
+    const basePos = new Vector3(
       this.vista.baseCam.x + driftX + this.smoothPointer.x * 0.85 + portraitShift * 0.6,
       this.vista.baseCam.y + driftY - this.smoothPointer.y * 0.26,
       this.vista.baseCam.z + portraitShift * 0.9,
     );
-    this.camera.lookAt(
+    const baseTarget = new Vector3(
       this.vista.baseLook.x + this.smoothPointer.x * 1.4 + portraitShift,
       this.vista.baseLook.y - this.smoothPointer.y * 0.55,
       this.vista.baseLook.z,
     );
+    const pivot = this.vista.orbitPivot ?? baseTarget;
+    if (Math.abs(totalYaw) > 0.001 || Math.abs(totalPitch) > 0.001 || this.cinemaBlend > 0.005) {
+      // Orbit smoothly around the campfire / temple pivot, gently framing center in Cinema View!
+      const rel = basePos.clone().sub(pivot);
+      const cy = Math.cos(totalYaw);
+      const sy = Math.sin(totalYaw);
+      const rx = rel.x * cy + rel.z * sy;
+      const rz = -rel.x * sy + rel.z * cy;
+      rel.set(rx, Math.max(0.55, rel.y + totalPitch * 5.2), rz);
+      this.camera.position.copy(pivot).add(rel);
+      const look = baseTarget.clone().lerp(pivot, 0.52 * this.cinemaBlend + Math.min(0.45, Math.abs(totalYaw) * 0.5));
+      this.camera.lookAt(look);
+    } else {
+      this.camera.position.copy(basePos);
+      this.camera.lookAt(baseTarget);
+    }
   }
 
   dispose(): void {

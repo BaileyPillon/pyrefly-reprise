@@ -93,6 +93,10 @@ export class TitleScreen extends Screen {
   /** Real-time 3D Spira water/pyrefly backdrop (Path A). Null when `?title=2d` is requested or in non-WebGL tests. */
   private backdrop3d: TitleBackdrop | null = null;
   private menuIndex = 0;
+  private cinemaMode = false;
+  private draggingOrbit = false;
+  private lastDragX = 0;
+  private lastDragY = 0;
 
   private readonly onResize = (): void => this.layout();
 
@@ -100,7 +104,37 @@ export class TitleScreen extends Screen {
     const { x, y } = normalisePointer(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
     this.parallax?.setPointer(x, y);
     this.backdrop3d?.setPointer(x, y);
+    if (this.draggingOrbit && this.backdrop3d) {
+      const dx = e.clientX - this.lastDragX;
+      const dy = e.clientY - this.lastDragY;
+      this.lastDragX = e.clientX;
+      this.lastDragY = e.clientY;
+      this.backdrop3d.addOrbitDelta(-dx * 0.0045, dy * 0.0024);
+    }
   };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (!this.backdrop3d || this.reduceMotion || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, [data-action]')) return;
+    this.draggingOrbit = true;
+    this.lastDragX = e.clientX;
+    this.lastDragY = e.clientY;
+    this.backdrop3d.setDragging(true);
+  };
+
+  private readonly onPointerUp = (): void => {
+    if (!this.draggingOrbit) return;
+    this.draggingOrbit = false;
+    this.backdrop3d?.setDragging(false);
+  };
+
+  private setCinemaMode(on: boolean): void {
+    if (!this.backdrop3d || this.cinemaMode === on) return;
+    this.cinemaMode = on;
+    this.backdrop3d.setCinemaMode(on);
+    this.root?.querySelector('.spira-title')?.classList.toggle('spira-title--cinema', on);
+  }
 
   /**
    * `B` fetches the briefing back.
@@ -131,6 +165,14 @@ export class TitleScreen extends Screen {
       if (!e.repeat) this.cycleArt();
       return;
     }
+    if (e.code === 'KeyH' && this.backdrop3d) {
+      if (!e.repeat) this.setCinemaMode(!this.cinemaMode);
+      return;
+    }
+    if (e.code === 'Escape' && this.cinemaMode) {
+      this.setCinemaMode(false);
+      return;
+    }
     // Dark launch: no chip, no key (`ui/coach/coachState.ts` ONBOARDING_LIVE).
     if (e.code === 'KeyB' && onboardingLive()) void this.replayBriefing();
   };
@@ -151,6 +193,9 @@ export class TitleScreen extends Screen {
     window.addEventListener('keydown', this.onKey);
     if (!this.reduceMotion) {
       this.root.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.root.addEventListener('pointerdown', this.onPointerDown);
+      window.addEventListener('pointerup', this.onPointerUp, { passive: true });
+      window.addEventListener('pointercancel', this.onPointerUp, { passive: true });
     }
     this.layout();
 
@@ -367,7 +412,8 @@ export class TitleScreen extends Screen {
         </nav>
       </div>
       <div class="spira-title__foot">
-        <span><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>T</b> Vista · <b>L</b> Chronicle</span>
+        <span class="spira-title__foot-nav"><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>T</b> Vista · <b>H</b> Cinema · <b>L</b> Chronicle</span>
+        <span class="spira-title__foot-cinema"><b>H</b> Show Menu · <b>T</b> Switch Vista · <b>Drag</b> Orbit Camera</span>
         ${footRight}
       </div>
     `;
@@ -418,6 +464,9 @@ export class TitleScreen extends Screen {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKey);
     this.root.removeEventListener('pointermove', this.onPointerMove);
+    this.root.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     this.motes?.dispose();
     this.motes = null;
     this.parallax = null;

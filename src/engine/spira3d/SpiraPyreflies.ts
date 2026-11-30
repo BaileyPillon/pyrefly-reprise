@@ -13,6 +13,7 @@ import {
   Color,
   Points,
   ShaderMaterial,
+  Vector3,
 } from 'three';
 
 export type PyreflyTheme =
@@ -59,6 +60,8 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uSpeed;
   uniform float uDrift;
   uniform float uSizeScale;
+  uniform vec3 uVortexPos;
+  uniform float uVortexStrength;
   attribute vec3 aSeed;
   attribute vec3 aColor;
   attribute float aSize;
@@ -77,19 +80,38 @@ const VERTEX_SHADER = /* glsl */ `
     p.x += sin(swayT) * uDrift * (0.35 + aSeed.z * 0.65);
     p.z += cos(swayT * 0.83 + aSeed.y * 5.0) * uDrift * (0.35 + aSeed.x * 0.65);
 
+    // Interactive FFX Sending pyrefly curl-vortex responding to pointer/focus in 3D space
+    float vortexGlow = 0.0;
+    if (uVortexStrength > 0.005) {
+      vec3 toV = p - uVortexPos;
+      float d = length(toV);
+      float pull = exp(-d * d * 0.042) * uVortexStrength;
+      if (pull > 0.005) {
+        float ang = pull * (1.8 + aSeed.x * 1.4);
+        float ca = cos(ang);
+        float sa = sin(ang);
+        vec2 rotXZ = vec2(toV.x * ca - toV.z * sa, toV.x * sa + toV.z * ca);
+        p.x = uVortexPos.x + rotXZ.x * (1.0 - pull * 0.22);
+        p.z = uVortexPos.z + rotXZ.y * (1.0 - pull * 0.22);
+        p.y += pull * (0.65 + aSeed.y * 0.75);
+        vortexGlow = clamp(pull * 1.35, 0.0, 1.0);
+      }
+    }
+
     // Softly fade in near the floor and fade out near the top of the rise band
     float normY = rise / max(uHeight, 0.001);
     float edgeFade = smoothstep(0.0, 0.14, normY) * (1.0 - smoothstep(0.80, 1.0, normY));
     float twinkle = 0.62 + 0.38 * sin(uTime * (2.1 + aSeed.y * 2.4) + phase * 2.0);
-    vAlpha = edgeFade * twinkle;
+    vAlpha = clamp(edgeFade * twinkle * (1.0 + vortexGlow * 0.55), 0.0, 1.35);
     // Gentle FFX Farplane iridescence shifting subtly between sapphire-cyan and warm gold
     float shift = 0.5 + 0.5 * sin(uTime * 1.1 + phase * 1.7);
     vColor = mix(aColor, vec3(aColor.b * 0.95 + 0.12, aColor.g * 0.98 + 0.05, aColor.r * 0.92 + 0.12), shift * 0.22);
-    vSparkle = smoothstep(0.85, 1.9, aSize) * (0.55 + 0.45 * twinkle);
+    vColor = mix(vColor, vec3(0.75, 0.96, 1.0), vortexGlow * 0.38);
+    vSparkle = smoothstep(0.85, 1.9, aSize) * (0.55 + 0.45 * twinkle) + vortexGlow * 0.75;
 
     vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
     float dist = max(1.5, -mvPos.z);
-    gl_PointSize = clamp(aSize * uSizeScale * (195.0 / dist), 2.8, 48.0);
+    gl_PointSize = clamp(aSize * uSizeScale * (1.0 + vortexGlow * 0.35) * (195.0 / dist), 2.8, 52.0);
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -196,6 +218,8 @@ export class SpiraPyreflies {
         uSpeed: { value: palette.speed },
         uDrift: { value: palette.drift },
         uSizeScale: { value: opts.sizeScale ?? 1.0 },
+        uVortexPos: { value: new Vector3(0, -999, 0) },
+        uVortexStrength: { value: 0 },
       },
     });
 
@@ -203,6 +227,12 @@ export class SpiraPyreflies {
     this.points.name = `spira-pyreflies:${opts.theme}`;
     this.points.frustumCulled = false;
     this.points.renderOrder = 25;
+  }
+
+  /** Swirl nearby pyreflies in a gentle 3D FFX Sending curl-vortex (strength 0..1). */
+  setVortex(x: number, y: number, z: number, strength: number): void {
+    (this.material.uniforms['uVortexPos']!.value as Vector3).set(x, y, z);
+    this.material.uniforms['uVortexStrength']!.value = Math.max(0, Math.min(1.5, strength));
   }
 
   update(timeSec: number): void {
