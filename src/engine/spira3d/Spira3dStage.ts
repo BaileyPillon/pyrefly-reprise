@@ -804,8 +804,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   group.add(worldActionLight);
   const baseKeyIntensity = key.intensity;
   const baseHemiIntensity = hemi.intensity;
+  const baseRimIntensity = rim.intensity;
   let worldLightEnergy = 0;
   let worldEclipse = 0;
+  let crisisBlend = 0;
 
   const camDirector = new SpiraCameraDirector({
     opening: spec.openingFlight,
@@ -829,6 +831,12 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       worldActionLight.position.set(pos[0], pos[1], pos[2]);
       worldLightEnergy = Math.max(worldLightEnergy, intensity);
       worldEclipse = Math.max(worldEclipse, eclipse);
+    },
+    onSlowMo: (durationMs: number) => {
+      if (group.parent) {
+        const cur = Number(group.parent.userData['spiraSlowMoMs'] ?? 0);
+        group.parent.userData['spiraSlowMoMs'] = Math.max(cur, durationMs);
+      }
     },
   });
 
@@ -1001,6 +1009,11 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         key.intensity = baseKeyIntensity;
         hemi.intensity = baseHemiIntensity;
       }
+      // Dynamic Boss Crisis atmosphere evolution: pyreflies accelerate & glow while arena rim intensifies
+      const targetCrisis = Math.max(0, Math.min(1, Number(group.parent?.userData['spiraBossCrisis'] ?? 0)));
+      crisisBlend += (targetCrisis - crisisBlend) * (1 - Math.exp(-dt * 2.4));
+      pyreflies.setIntensity(1 + crisisBlend * 1.15, 1 + crisisBlend * 0.45);
+      rim.intensity = baseRimIntensity * (1 + crisisBlend * 0.55);
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);

@@ -49,6 +49,8 @@ export interface SpiraCameraConfig {
   readonly onImpact?: (strength: number) => void;
   /** Optional hook triggered on spells, Aeon summons, Overdrives & heavy hits to flash world lighting & Fayth eclipse. */
   readonly onWorldReaction?: (reaction: { color: number; pos: V3; intensity: number; eclipse: number }) => void;
+  /** Optional hook triggered on lethal enemy finishing blows to cue dramatic 3D bullet-time slow-motion. */
+  readonly onSlowMo?: (durationMs: number) => void;
 }
 
 const VFX_ELEMENT_LIGHT: Readonly<Record<string, number>> = {
@@ -460,13 +462,21 @@ export class SpiraCameraDirector {
     impact: (ctx: ImpactShot): boolean => {
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
       // Punchy impact recoil + micro-shake + slight FOV kick + cinema chromatic surge on landed blows
-      const strength = ctx.heavy || ctx.lethal ? 1.0 : ctx.hitIndex === 0 ? 0.58 : 0.36;
+      const isFinisher = Boolean(ctx.lethal && ctx.target.side === 'enemy');
+      const strength = isFinisher || ctx.heavy || ctx.lethal ? 1.0 : ctx.hitIndex === 0 ? 0.58 : 0.36;
       this.impactPunch = Math.max(this.impactPunch, strength);
-      this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * 0.022 * strength;
-      this.cam.shake(ctx.heavy || ctx.lethal ? 0.14 : 0.055, ctx.heavy ? 240 : 130);
+      this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * (isFinisher ? 0.032 : 0.022) * strength;
+      this.cam.shake(isFinisher ? 0.18 : ctx.heavy || ctx.lethal ? 0.14 : 0.055, isFinisher ? 280 : ctx.heavy ? 240 : 130);
       this.cfg.onImpact?.(strength);
       const tPos = this.cfg.where(ctx.target.id);
-      if (tPos && (ctx.heavy || ctx.lethal || ctx.hitIndex === 0)) {
+      if (isFinisher) {
+        this.cfg.onSlowMo?.(650);
+        if (tPos) {
+          this.cfg.vfx?.spawn('overdrive', tPos, 1.65);
+          this.cfg.vfx?.spawnGroundShockwave(tPos, 0xffe494, 7.2, 1.15);
+          this.cfg.onWorldReaction?.({ color: 0xffe494, pos: [tPos[0], tPos[1] + 2.0, tPos[2]], intensity: 16.0, eclipse: 0.72 });
+        }
+      } else if (tPos && (ctx.heavy || ctx.lethal || ctx.hitIndex === 0)) {
         const col = ctx.heavy || ctx.lethal ? 0xffdc7a : 0x88ecff;
         this.cfg.vfx?.spawnGroundShockwave(tPos, col, ctx.heavy || ctx.lethal ? 4.2 : 2.8, 0.56);
         this.cfg.onWorldReaction?.({ color: col, pos: [tPos[0], tPos[1] + 1.5, tPos[2]], intensity: ctx.heavy || ctx.lethal ? 10.5 : 6.2, eclipse: ctx.heavy || ctx.lethal ? 0.24 : 0 });

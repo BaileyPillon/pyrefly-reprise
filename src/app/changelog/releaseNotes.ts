@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '87',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'FFX', text: 'All seven FFX guardians now gather around the live 3D Zanarkand Ruins campfire, loading in parallel for faster arrival alongside Brotherhood, Auron’s katana, Yuna’s staff, and Wakka’s blitzball.' },
+      { tag: 'FFX', text: 'Tidus and Yuna now stand together on the crystal mirror ice of Frozen Lake Macalania with live upside-down reflections, while Evrae soars and banks overhead above the sunlit Fahrenheit airship.' },
+      { tag: 'Both', text: 'Pause any 3D battle and press F to enter borderless 360-degree 3D Photo Mode with full orbital camera drag, scroll-wheel dolly zoom, and R reset.' },
+      { tag: 'Both', text: 'Party Prep now runs over a live rotating 3D Spira Sphere Grid constellation and biome sky that sends glowing AP energy ripples across the grid whenever you switch tabs.' },
+      { tag: 'FFX', text: 'As bosses weaken into crisis, arena pyreflies surge faster and shine brighter while lethal finishing blows trigger dramatic 3D bullet-time slow-motion with a Sending shockwave.' },
+    ],
+  },
+  {
     release: '86',
     date: '2026-11-30',
     lines: [

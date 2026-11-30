@@ -39,6 +39,8 @@ export interface PauseOverlayHost {
   refresh: () => void;
   /** The player backed out of a page: put the cursor back on the row that opened it (`credits`, `eyeCandy`, `presentation`). */
   pageClosed?: (rowId: string) => void;
+  /** True on Flagship 3D battles so Photo Mode unlocks full 360-degree orbit & scroll-wheel dolly zoom. */
+  free3d?: boolean;
 }
 
 export class PauseOverlays {
@@ -79,6 +81,7 @@ export class PauseOverlays {
       chrome,
       root,
       onExit: () => this.exitPhoto(),
+      ...(this.host.free3d ? { free3d: true } : {}),
     });
     this.hideScreensBelow();
     this.host.setBaselineVisible(false);
@@ -92,6 +95,10 @@ export class PauseOverlays {
     this.restoreScreensBelow();
     this.host.setBaselineVisible(true);
     audio.playSfx('cancel');
+  }
+
+  resetPhoto(): void {
+    this.photo?.reset();
   }
 
   update(dt: number): void {

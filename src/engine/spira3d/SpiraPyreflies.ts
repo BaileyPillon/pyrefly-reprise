@@ -117,6 +117,7 @@ const VERTEX_SHADER = /* glsl */ `
 `;
 
 const FRAGMENT_SHADER = /* glsl */ `
+  uniform float uGlowBoost;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vSparkle;
@@ -134,7 +135,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     float bokehRing = smoothstep(0.45, 0.72, d) * (1.0 - smoothstep(0.72, 0.96, d)) * 0.18 * vSparkle;
     float lum = core + halo + star + bokehRing;
     vec3 col = mix(vColor, vec3(1.0, 0.99, 0.94), clamp(core * 0.75 + star * 0.45, 0.0, 1.0));
-    gl_FragColor = vec4(col * (1.22 + core * 0.65), lum * vAlpha);
+    gl_FragColor = vec4(col * (1.22 + core * 0.65) * uGlowBoost, lum * vAlpha);
   }
 `;
 
@@ -153,6 +154,9 @@ export class SpiraPyreflies {
   readonly points: Points;
   private readonly geometry: BufferGeometry;
   private readonly material: ShaderMaterial;
+  private speedMult = 1.0;
+  private phaseTime = 0;
+  private lastTimeSec: number | null = null;
 
   constructor(opts: PyreflyOptions) {
     const palette = THEMES[opts.theme];
@@ -220,6 +224,7 @@ export class SpiraPyreflies {
         uSizeScale: { value: opts.sizeScale ?? 1.0 },
         uVortexPos: { value: new Vector3(0, -999, 0) },
         uVortexStrength: { value: 0 },
+        uGlowBoost: { value: 1.0 },
       },
     });
 
@@ -235,8 +240,21 @@ export class SpiraPyreflies {
     this.material.uniforms['uVortexStrength']!.value = Math.max(0, Math.min(1.5, strength));
   }
 
+  /** Scale pyrefly rise velocity & luminescence smoothly (e.g., as a boss enters crisis phase). */
+  setIntensity(speedMult: number, glowMult: number): void {
+    this.speedMult = Math.max(0.25, Math.min(3.0, speedMult));
+    this.material.uniforms['uGlowBoost']!.value = Math.max(0.5, Math.min(2.2, glowMult));
+  }
+
   update(timeSec: number): void {
-    this.material.uniforms['uTime']!.value = timeSec;
+    if (this.lastTimeSec === null) {
+      this.phaseTime = timeSec;
+    } else {
+      const dt = Math.max(0, Math.min(0.1, timeSec - this.lastTimeSec));
+      this.phaseTime += dt * this.speedMult;
+    }
+    this.lastTimeSec = timeSec;
+    this.material.uniforms['uTime']!.value = this.phaseTime;
   }
 
   dispose(): void {

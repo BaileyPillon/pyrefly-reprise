@@ -9,13 +9,30 @@
  *  3. `fahrenheit` — Sunlit Fahrenheit Airship Foredeck over the Spira Cloud Sea
  */
 
-import { Color, DirectionalLight, Fog, Group, HemisphereLight, Object3D, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
+import {
+  AnimationMixer,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  Fog,
+  Group,
+  HemisphereLight,
+  LoopRepeat,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector2,
+  Vector3,
+} from 'three';
 import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { fetchGlb } from '../lake3d/load.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { LOOK } from '../lake3d/look.ts';
-import { prepareFfxHdStage } from './Spira3dStage.ts';
-import { SpiraStudioEnv } from './SpiraCharacterLook.ts';
+import { disposeSkeletonsUnder } from '../skeletons.ts';
+import { computePosedBox, prepareFfxHdStage } from './Spira3dStage.ts';
+import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { updateSpiraStageTime } from './SpiraStageLook.ts';
@@ -32,6 +49,8 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
   group.name = 'title-vista:macalania';
   let disposed = false;
   let props: Props | null = null;
+  const castRoots: Object3D[] = [];
+  const castMixers: AnimationMixer[] = [];
 
   const stage: LakeStage = buildLakeStage({ quality: lowEffects ? 'low' : 'high' });
   stage.crystals.mesh.visible = false;
@@ -61,6 +80,73 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     group.add(p.group);
   });
 
+  // Living Lake Macalania Moment: Tidus & Yuna standing together on the crystal mirror ice reflected upside down in real time!
+  void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
+    const loader = new GLTFLoader();
+    const mountIceHero = async (id: 'tidus' | 'yuna', x: number, z: number, yaw: number, height: number, phase: number): Promise<void> => {
+      const bytes = await fetchGlb(`${base}models-exp/spira-hd/${id}.glb`);
+      if (!bytes || disposed) return;
+      try {
+        const gltf = await loader.parseAsync(bytes, '');
+        if (disposed) return;
+        const body = gltf.scene;
+        body.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          if (mats.every((mat) => /cloth_ribbon/i.test(mat?.name || ''))) {
+            m.visible = false;
+            return;
+          }
+          m.frustumCulled = false;
+          for (const mat of mats) {
+            const std = mat as MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial) {
+              std.side = DoubleSide;
+              patchSpiraPbr(std, { biome: 'macalania', role: 'hero', hasAuthoredPbr: true });
+            }
+          }
+        });
+        if (gltf.animations.length > 0) {
+          const mx = new AnimationMixer(body);
+          const pick =
+            gltf.animations.find((c) => /^victory_loop$/i.test(c.name)) ??
+            gltf.animations.find((c) => /^idle2$/i.test(c.name)) ??
+            gltf.animations.find((c) => /idle/i.test(c.name)) ??
+            gltf.animations[0]!;
+          const act = mx.clipAction(pick);
+          act.setLoop(LoopRepeat, Infinity);
+          act.timeScale = 0.56;
+          act.play();
+          mx.update(phase);
+          castMixers.push(mx);
+        }
+        const box = computePosedBox(body);
+        const fit = new Group();
+        if (!box.isEmpty()) {
+          const sz = box.getSize(new Vector3());
+          const ctr = box.getCenter(new Vector3());
+          body.position.set(-ctr.x, -box.min.y, -ctr.z);
+          fit.scale.setScalar(height / Math.max(sz.y, 0.1));
+        }
+        fit.add(body);
+        const wrap = new Group();
+        wrap.name = `macalania-hero:${id}`;
+        wrap.position.set(x, 0.01, z);
+        wrap.rotation.y = yaw;
+        wrap.add(fit);
+        group.add(wrap);
+        castRoots.push(wrap);
+      } catch {
+        // Non-fatal cosmetic vista cast
+      }
+    };
+    await Promise.all([
+      mountIceHero('tidus', 1.48, -0.68, -0.18, 1.75, 0.3),
+      mountIceHero('yuna', 2.32, -0.88, -0.62, 1.61, 1.1),
+    ]);
+  });
+
   const pyreflies = new SpiraPyreflies({
     theme: 'title',
     count: lowEffects ? 95 : 240,
@@ -87,7 +173,7 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     fogFar: LOOK.fog.far,
     baseCam: new Vector3(-7.5, 2.25, 11.5),
     baseLook: new Vector3(5.5, 3.8, -42),
-    orbitPivot: new Vector3(5.5, 2.2, -16),
+    orbitPivot: new Vector3(2.4, 1.4, -3.2),
     setPointer(nx: number, ny: number): void {
       mVortexX = 4 + nx * 10;
       mVortexY = 3.2 - ny * 2.8;
@@ -96,6 +182,7 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     },
     update(clock: number, dt: number): void {
       stage.update(clock);
+      for (const mx of castMixers) mx.update(dt);
       if (mVortexEnergy > 0.005) mVortexEnergy = Math.max(0, mVortexEnergy - dt * 0.45);
       pyreflies.setVortex(mVortexX, mVortexY, mVortexZ, mVortexEnergy * 0.9);
       pyreflies.update(clock);
@@ -103,6 +190,13 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
     },
     dispose(): void {
       disposed = true;
+      for (const mx of castMixers) mx.stopAllAction();
+      castMixers.length = 0;
+      for (const r of castRoots) {
+        disposeSkeletonsUnder(r);
+        r.removeFromParent();
+      }
+      castRoots.length = 0;
       livingWorld.dispose();
       pyreflies.dispose();
       props?.dispose();
@@ -118,6 +212,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
   group.name = 'title-vista:fahrenheit';
   let disposed = false;
   let stageRoot: Object3D | null = null;
+  let evraePivot: Group | null = null;
+  let evraeMixer: AnimationMixer | null = null;
 
   const sky = createSpiraSkyDome('fahrenheit-daylight', 260);
   sky.mesh.rotation.y = 1.95;
@@ -147,27 +243,81 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
 
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
-    const bytes = await fetchGlb(`${base}models-exp/spira-stages/stage-fahrenheit.glb`);
-    if (!bytes || disposed) return;
-    try {
-      const gltf = await new GLTFLoader().parseAsync(bytes, '');
-      if (disposed) return;
-      stageRoot = gltf.scene;
-      prepareFfxHdStage(stageRoot, {
-        scale: 0.42,
-        offset: [2.8, -3.2, -5.5],
-        yaw: Math.PI * 0.58,
-        flipX: true,
-        isFahrenheitDeck: false,
-        autoGroundFloor: false,
-        hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/],
-        emissiveLift: 0.04,
-        biome: 'fahrenheit',
-      });
-      group.add(stageRoot);
-    } catch {
-      // Optional airship deck load
-    }
+    const loader = new GLTFLoader();
+    const loadAirship = async (): Promise<void> => {
+      const bytes = await fetchGlb(`${base}models-exp/spira-stages/stage-fahrenheit.glb`);
+      if (!bytes || disposed) return;
+      try {
+        const gltf = await loader.parseAsync(bytes, '');
+        if (disposed) return;
+        stageRoot = gltf.scene;
+        prepareFfxHdStage(stageRoot, {
+          scale: 0.42,
+          offset: [2.8, -3.2, -5.5],
+          yaw: Math.PI * 0.58,
+          flipX: true,
+          isFahrenheitDeck: false,
+          autoGroundFloor: false,
+          hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/],
+          emissiveLift: 0.04,
+          biome: 'fahrenheit',
+        });
+        group.add(stageRoot);
+      } catch {
+        // Optional airship deck load
+      }
+    };
+
+    // Living Cloud Sea Guardian: Evrae soaring & wheeling live above the Fahrenheit in real 3D!
+    const loadEvrae = async (): Promise<void> => {
+      const bytes = await fetchGlb(`${base}models-exp/spira-pbr/evrae.glb`);
+      if (!bytes || disposed) return;
+      try {
+        const gltf = await loader.parseAsync(bytes, '');
+        if (disposed) return;
+        const body = gltf.scene;
+        body.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          m.frustumCulled = false;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            const std = mat as MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial) {
+              std.side = DoubleSide;
+              patchSpiraPbr(std, { biome: 'fahrenheit', role: 'boss', hasAuthoredPbr: true });
+            }
+          }
+        });
+        if (gltf.animations.length > 0) {
+          evraeMixer = new AnimationMixer(body);
+          const pick = gltf.animations.find((c) => /idle|fly/i.test(c.name)) ?? gltf.animations[0]!;
+          const act = evraeMixer.clipAction(pick);
+          act.setLoop(LoopRepeat, Infinity);
+          act.timeScale = 0.85;
+          act.play();
+          evraeMixer.update(0.2);
+        }
+        const box = computePosedBox(body);
+        const fit = new Group();
+        if (!box.isEmpty()) {
+          const sz = box.getSize(new Vector3());
+          const ctr = box.getCenter(new Vector3());
+          body.position.set(-ctr.x, -ctr.y, -ctr.z);
+          fit.scale.setScalar(6.2 / Math.max(sz.y, 0.1));
+        }
+        fit.add(body);
+        evraePivot = new Group();
+        evraePivot.name = 'fahrenheit-hero:evrae';
+        evraePivot.position.set(6.5, 6.2, -9.5);
+        evraePivot.add(fit);
+        group.add(evraePivot);
+      } catch {
+        // Optional cosmetic soaring Evrae
+      }
+    };
+
+    await Promise.all([loadAirship(), loadEvrae()]);
   });
 
   return {
@@ -179,18 +329,39 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     fogFar: 250,
     baseCam: new Vector3(17.5, 8.8, 17.5),
     baseLook: new Vector3(-0.5, 1.6, -5.5),
+    orbitPivot: new Vector3(1.5, 1.5, -5.5),
     update(clock: number, dt: number): void {
       updateSpiraStageTime(clock);
       sky.update(clock);
       pyreflies.update(clock);
       livingWorld.update(clock, dt);
+      evraeMixer?.update(dt);
       if (stageRoot) {
         stageRoot.position.y = -3.2 + Math.sin(clock * 0.9) * 0.10;
         stageRoot.rotation.z = Math.sin(clock * 0.58) * 0.009;
       }
+      if (evraePivot) {
+        // Graceful aerial figure-8 soaring cleanly framed above the sunlit Fahrenheit foredeck
+        const t = clock * 0.34;
+        const x = 4.6 + Math.sin(t) * 5.4;
+        const z = -9.2 + Math.sin(t * 2.0) * 3.0;
+        const y = 5.9 + Math.cos(t * 1.4) * 1.15;
+        const dx = Math.cos(t) * 5.4;
+        const dz = Math.cos(t * 2.0) * 6.0;
+        evraePivot.position.set(x, y, z);
+        evraePivot.rotation.y = Math.atan2(dx, dz) + Math.PI * 0.12;
+        evraePivot.rotation.z = -Math.cos(t) * 0.22;
+      }
     },
     dispose(): void {
       disposed = true;
+      evraeMixer?.stopAllAction();
+      evraeMixer = null;
+      if (evraePivot) {
+        disposeSkeletonsUnder(evraePivot);
+        evraePivot.removeFromParent();
+        evraePivot = null;
+      }
       stageRoot?.removeFromParent();
       stageRoot = null;
       livingWorld.dispose();

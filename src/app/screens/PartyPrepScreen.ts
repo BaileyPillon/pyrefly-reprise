@@ -1,25 +1,11 @@
 /**
- * The prep step between choosing a chapter and fighting it.
- *
- * This is a **shell**. It owns the frame, the tab strip, the keyboard routing
- * and the "begin" / "back" contract with the flow; the panels inside it — FFX's
- * Party / Sphere Grid / Equipment / Items / Overdrive modes, FFX-2's Garment
- * Grid and dresspheres — are built by the UI agents and plugged in with
- * {@link registerPrepPanel}.
- *
- * A chapter with no panels registered is still playable: the shell shows the
- * party as it comes out of the build and Enter starts the fight.
- *
- * COMPOSING INTO THE FRAME. The shell draws the approved Ink & Gold frame —
- * backdrop, roster column, tab strip, START BATTLE, field slots — and a panel
- * that sets `fullScreen: false` supplies only the body on the ivory sheet.
- * Register one panel per tab: each gets its own container, so returning to a
- * visited tab shows that tab, not whichever was drawn last. The roster cursor
- * is the shell's; a panel hears about it through `ctx.memberId` at mount and
- * `selectMember()` afterwards.
+ * The prep step between choosing a chapter and fighting it: owns the frame, tab strip,
+ * keyboard routing, and begin/back contract while UI panels plug in via {@link registerPrepPanel}.
+ * On Flagship 3D chapters, mounts a live 3D Spira Sphere Grid & biome sky behind the crystal glass frame.
  */
 
 import '../../ui/common/party-prep.css';
+import type { Camera, Scene } from 'three';
 import type { GameId } from '../../battle/common/types.ts';
 import type { Chapter } from '../../data/encounters.ts';
 import { artNamespaceOfScene, backdropFileOf } from '../../data/art/artNamespace.ts';
@@ -32,6 +18,8 @@ import { escapeHtml } from '../../ui/common/html.ts'; import { keyHint } from '.
 import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
 import { rosterHtml, slotsHtml, statSheetHtml } from './PartyPrepContent.ts';
 import { spira3dVistaUrl } from './frontend/chapterPlates.ts';
+import { mountPrep3dBackdrop } from './frontend/spiraAtlas3d.ts';
+import type { Atlas3dBackdrop } from '../../engine/spira3d/Atlas3dBackdrop.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { installPhonePrep, type PhonePrep } from './party-prep/phonePrep.ts';
 import { labelPrepPanel, prepTabsHtml, PREP_PANEL_ID } from './party-prep/prepTabs.ts'; // the strip as a real tab list (release 68)
@@ -123,6 +111,10 @@ export class PartyPrepScreen extends Screen implements FlowScreen<boolean> {
   private body: HTMLElement | null = null;
   private stage: Stage | null = null;
   private phone: PhonePrep | null = null; // PR-0127: the phone-width stacked CHAPTER page
+  private backdrop3d: Atlas3dBackdrop | null = null;
+  private readonly onResize3d = (): void => {
+    this.backdrop3d?.resize(window.innerWidth || 1280, window.innerHeight || 720);
+  };
   /** Which roster member the sheet is showing. Up/Down moves it. */
   private member = 0;
 
@@ -161,6 +153,8 @@ export class PartyPrepScreen extends Screen implements FlowScreen<boolean> {
     if (this.chapter.game === 'ffx2') this.stage.el.classList.add('ig--ffx2');
     const vista3d = spira3dVistaUrl(this.chapter.id);
     if (vista3d) this.stage.el.classList.add('prep--spira3d');
+    this.backdrop3d = mountPrep3dBackdrop(this.app, this.chapter.id, this.onResize3d);
+    if (this.backdrop3d) this.stage.el.classList.add('prep--spira3d-live');
     const washBg = vista3d ?? artUrl(`art/backdrops/${backdropFileOf(this.chapter.sceneKey)}.png`);
 
     this.stage.stage.innerHTML = `
@@ -316,6 +310,7 @@ export class PartyPrepScreen extends Screen implements FlowScreen<boolean> {
     const n = this.tabs.length;
     this.index = (this.index + dir + n) % n;
     audio.playSfx('cursor-move');
+    this.backdrop3d?.setThemeForChapter(this.chapter.id);
     this.renderTabs();
     this.renderBody();
     this.renderPanelHint();
@@ -369,12 +364,23 @@ export class PartyPrepScreen extends Screen implements FlowScreen<boolean> {
     return false;
   }
 
+  override update(dt: number): void {
+    this.backdrop3d?.update(dt, document.documentElement.classList.contains('reduce-motion'));
+  }
+
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.backdrop3d ? { scene: this.backdrop3d.scene, camera: this.backdrop3d.camera } : null;
+  }
+
   override exit(): void {
     for (const panel of this.tabs) {
       if (this.mounted.has(panel.id)) panel.unmount?.();
     }
     this.mounted.clear();
     this.phone?.destroy();
+    window.removeEventListener('resize', this.onResize3d);
+    this.backdrop3d?.dispose();
+    this.backdrop3d = null;
     this.stage?.destroy();
     this.stage = null;
     this.settle(false);

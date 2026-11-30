@@ -285,6 +285,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   const enemySlots = WENDIGO_LAKE_SLOTS.enemy.map((s) => new Vector3(s[0], s[1], s[2]));
 
   let clock = 0;
+  let crisisBlend = 0;
   const build: SceneBuild = {
     group,
     backdrop,
@@ -322,6 +323,9 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       lights.update(dt);
       stage.update(clock);
       livingWorld.update(clock, dt);
+      const targetCrisis = Math.max(0, Math.min(1, Number(group.parent?.userData['spiraBossCrisis'] ?? 0)));
+      crisisBlend += (targetCrisis - crisisBlend) * (1 - Math.exp(-dt * 2.4));
+      pyreflies.setIntensity(1 + crisisBlend * 1.15, 1 + crisisBlend * 0.45);
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);

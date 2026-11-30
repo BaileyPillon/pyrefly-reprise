@@ -61,11 +61,17 @@ export class BattleScreen extends BattleScreenEncounter {
     if (!this.preview && this.opts.chapter.experimental) addExperimentPlayTime(this.opts.chapter.id, dt * 1000);
     else if (!this.preview && !this.opts.attract) this.app.save.addPlayTime(this.opts.chapter.id, dt * 1000); // R61: the attract reel is no one's play time
 
-    const fieldDt = this.spectacle?.stageDt(animDt) ?? animDt; // option C's hit-stop holds the field, never the engine or the HUD
+    let fieldDt = this.spectacle?.stageDt(animDt) ?? animDt; // option C's hit-stop holds the field, never the engine or the HUD
     if (this.scene?.scene?.userData && this.engine) {
       const liveState = this.engine.state();
       const statusMap: Record<string, readonly string[]> = {};
+      let enemyHp = 0;
+      let enemyMaxHp = 0;
       for (const [cid, c] of Object.entries(liveState.combatants)) {
+        if (c.side === 'enemy' && c.stats.maxHp > 0) {
+          enemyHp += Math.max(0, c.hp);
+          enemyMaxHp += c.stats.maxHp;
+        }
         const raw = (c as unknown as { statuses?: unknown }).statuses;
         if (Array.isArray(raw) && raw.length > 0) {
           statusMap[cid] = raw
@@ -79,6 +85,17 @@ export class BattleScreen extends BattleScreenEncounter {
         }
       }
       this.scene.scene.userData['spiraStatuses'] = statusMap;
+      const enemyRatio = enemyMaxHp > 0 ? enemyHp / enemyMaxHp : 1;
+      this.scene.scene.userData['spiraBossCrisis'] = Math.max(0, Math.min(1, (0.65 - enemyRatio) / 0.5));
+    }
+    if (this.scene?.scene?.userData) {
+      const slowRem = Number(this.scene.scene.userData['spiraSlowMoMs'] ?? 0);
+      if (slowRem > 0) {
+        const nextRem = Math.max(0, slowRem - animDt * 1000);
+        this.scene.scene.userData['spiraSlowMoMs'] = nextRem;
+        const slowScale = nextRem > 220 ? 0.24 : 0.24 + (1 - nextRem / 220) * 0.76;
+        fieldDt *= slowScale;
+      }
     }
     this.scene?.update(fieldDt);
     updateLivingScene(fieldDt, animDt); // eye-candy option B: drift, weather, lamps (after the rig, before the render); the KO's cross runs on the real frame time (a hit-stop never freezes it)

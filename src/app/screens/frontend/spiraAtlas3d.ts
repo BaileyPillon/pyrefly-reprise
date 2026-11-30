@@ -5,6 +5,7 @@
 
 import { Atlas3dBackdrop } from '../../../engine/spira3d/Atlas3dBackdrop.ts';
 import { vault2dEnabled } from '../../../engine/spira3d/SpiraPbrManifest.ts';
+import { classic2dForced } from '../../../scenes/spira-flagship-scenes.ts';
 import { readSetting } from '../../SaveData.ts';
 import type { App } from '../../App.ts';
 import { FLAGSHIP_3D_SET } from './chapterGrid.ts';
@@ -45,6 +46,41 @@ export function mountAtlasBackdrop(
       grain: 0.006,
       tiltMaxBlur: 0,
       anamorphic: 0.22,
+      anamorphicTint: [0.78, 0.94, 1.0],
+    });
+    window.addEventListener('resize', onResize, { passive: true });
+    return backdrop;
+  } catch {
+    return null;
+  }
+}
+
+/** Mount a live 3D Spira Sphere Grid & biome sky behind Party Prep on Flagship 3D chapters. */
+export function mountPrep3dBackdrop(
+  app: App,
+  chapterId: string,
+  onResize: () => void,
+): Atlas3dBackdrop | null {
+  const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
+  if (!hasRenderer || typeof document === 'undefined' || !FLAGSHIP_3D_SET.has(chapterId) || classic2dForced()) {
+    return null;
+  }
+  try {
+    const backdrop = new Atlas3dBackdrop(chapterId, readSetting('lowEffects') === true);
+    backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
+    app.renderer.applyPalette({
+      name: 'spira-prep-3d',
+      filmic: true,
+      exposure: 1.0,
+      saturation: 1.04,
+      bloomThreshold: 1.05,
+      bloomStrength: 0.24,
+      bloomRadius: 0.56,
+      vignette: 0.26,
+      vignetteRadius: 0.85,
+      grain: 0.005,
+      tiltMaxBlur: 0,
+      anamorphic: 0.18,
       anamorphicTint: [0.78, 0.94, 1.0],
     });
     window.addEventListener('resize', onResize, { passive: true });

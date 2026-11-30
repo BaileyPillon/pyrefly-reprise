@@ -61,6 +61,8 @@ export interface PhotoModeOptions {
   root: HTMLElement;
   /** Called when the player backs out (Esc, or a click on the hint). */
   onExit: () => void;
+  /** True on Flagship 3D battles: unlocks full 360-degree orbital free-cam, scroll-wheel zoom & R camera reset! */
+  free3d?: boolean;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -102,6 +104,8 @@ export class PhotoMode {
     this.startRadius = this.spherical.radius;
 
     opts.chrome.dataset['photo'] = 'on';
+    const pauseRoot = opts.root.closest<HTMLElement>('.pause');
+    if (pauseRoot) pauseRoot.dataset['photoActive'] = 'on';
     this.mountHint();
     this.attachPointer();
   }
@@ -110,8 +114,9 @@ export class PhotoMode {
   private mountHint(): void {
     const el = document.createElement('div');
     el.className = 'pause__photo-hint';
-    el.innerHTML =
-      '<b>&#9664; &#9654; &#9650; &#9660;</b> LOOK <span>&middot;</span> <b>DRAG</b> LOOK <span>&middot;</span> <b>Z</b> ZOOM <span>&middot;</span> <b data-action="photo:exit" role="button" tabindex="0">ESC</b> BACK';
+    el.innerHTML = this.opts.free3d
+      ? '<b>&#9664; &#9654; &#9650; &#9660;</b> ORBIT <span>&middot;</span> <b>DRAG</b> 360&deg; <span>&middot;</span> <b>SCROLL / Z</b> ZOOM <span>&middot;</span> <b>R</b> RESET <span>&middot;</span> <b data-action="photo:exit" role="button" tabindex="0">ESC</b> BACK'
+      : '<b>&#9664; &#9654; &#9650; &#9660;</b> LOOK <span>&middot;</span> <b>DRAG</b> LOOK <span>&middot;</span> <b>Z</b> ZOOM <span>&middot;</span> <b data-action="photo:exit" role="button" tabindex="0">ESC</b> BACK';
     this.opts.root.appendChild(el);
     this.hintEl = el;
   }
@@ -121,7 +126,36 @@ export class PhotoMode {
     canvasRoot.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    if (this.opts.free3d) {
+      window.addEventListener('wheel', this.onWheel, { passive: false });
+      window.addEventListener('keydown', this.onFreeKey, true);
+    }
   }
+
+  /** Reset orbit yaw, elevation, and zoom back to the original frozen battle frame. */
+  reset(): void {
+    if (this.disposed) return;
+    this.spherical.theta = this.startTheta;
+    this.spherical.phi = this.startPhi;
+    this.spherical.radius = this.startRadius;
+    this.apply();
+  }
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    if (this.disposed) return;
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.07 : 0.93;
+    this.dolly(factor);
+  };
+
+  private readonly onFreeKey = (e: KeyboardEvent): void => {
+    if (this.disposed || e.repeat) return;
+    if (e.code === 'KeyR') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.reset();
+    }
+  };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (this.hintEl?.contains(e.target as Node)) return;
@@ -147,24 +181,32 @@ export class PhotoMode {
    * allowed to see, and write the result back to the camera.
    */
   private orbit(dTheta: number, dPhi: number): void {
-    this.spherical.theta = clamp(
-      this.spherical.theta + dTheta,
-      this.startTheta - YAW_LIMIT,
-      this.startTheta + YAW_LIMIT,
-    );
-    this.spherical.phi = clamp(
-      this.spherical.phi + dPhi,
-      this.startPhi - PITCH_LIMIT,
-      this.startPhi + PITCH_LIMIT,
-    );
+    if (this.opts.free3d) {
+      // Full 360-degree 3D arena inspection on Flagship 3D battles (keep above ground plane & clear of zenith pole)
+      this.spherical.theta += dTheta;
+      this.spherical.phi = clamp(this.spherical.phi + dPhi, 0.16, Math.PI * 0.485);
+    } else {
+      this.spherical.theta = clamp(
+        this.spherical.theta + dTheta,
+        this.startTheta - YAW_LIMIT,
+        this.startTheta + YAW_LIMIT,
+      );
+      this.spherical.phi = clamp(
+        this.spherical.phi + dPhi,
+        this.startPhi - PITCH_LIMIT,
+        this.startPhi + PITCH_LIMIT,
+      );
+    }
     this.apply();
   }
 
   private dolly(factor: number): void {
+    const minZ = this.opts.free3d ? 0.36 : ZOOM_MIN;
+    const maxZ = this.opts.free3d ? 1.95 : ZOOM_MAX;
     this.spherical.radius = clamp(
       this.spherical.radius * factor,
-      this.startRadius * ZOOM_MIN,
-      this.startRadius * ZOOM_MAX,
+      this.startRadius * minZ,
+      this.startRadius * maxZ,
     );
     this.apply();
   }
@@ -209,11 +251,15 @@ export class PhotoMode {
     camera.quaternion.copy(this.startQuaternion);
     camera.updateMatrixWorld();
     delete this.opts.chrome.dataset['photo'];
+    const pauseRoot = this.opts.root.closest<HTMLElement>('.pause');
+    if (pauseRoot) delete pauseRoot.dataset['photoActive'];
     this.hintEl?.remove();
     this.hintEl = null;
     document.body.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('wheel', this.onWheel);
+    window.removeEventListener('keydown', this.onFreeKey, true);
   }
 
   /** Back out. The screen supplies what "back" does. */

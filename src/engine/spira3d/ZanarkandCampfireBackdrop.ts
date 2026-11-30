@@ -523,84 +523,84 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   yunaStaff.rotation.set(0.05, -0.45, 0.12);
   group.add(yunaStaff);
 
-  // 3. Stream Real Square Enix FFX HD Zanarkand Ruins Stage (`stage-zkrn00.glb`) + Real FFX HD Signature Weapons!
+  // 3. Stream Real Square Enix FFX HD Zanarkand Ruins Stage + Weapons + ALL 7 Guardians IN PARALLEL!
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
     const loader = new GLTFLoader();
 
     // 3a. Real FFX HD Zanarkand Ruins Campfire Stage (`stage-zkrn00.glb`)
-    const stageBytes = await fetchGlb(`${base}models-exp/spira-stages/stage-zkrn00.glb`);
-    if (stageBytes && !disposed) {
+    const loadStage = async (): Promise<void> => {
+      const stageBytes = await fetchGlb(`${base}models-exp/spira-stages/stage-zkrn00.glb`);
+      if (!stageBytes || disposed) return;
       try {
         const gltf = await loader.parseAsync(stageBytes, '');
-        if (!disposed) {
-          const root = gltf.scene;
-          root.name = 'ffx-hd:stage-zkrn00';
-          // Rotate from FFX Y-down `(x, y, z)` to Three.js Y-up `(x, -y, -z)` so ruined Zanarkand towers rise straight ahead at -Z!
-          root.rotation.x = Math.PI;
-          const ffxSky = root.getObjectByName('sky');
-          if (ffxSky) ffxSky.visible = false;
+        if (disposed) return;
+        const root = gltf.scene;
+        root.name = 'ffx-hd:stage-zkrn00';
+        // Rotate from FFX Y-down `(x, y, z)` to Three.js Y-up `(x, -y, -z)` so ruined Zanarkand towers rise straight ahead at -Z!
+        root.rotation.x = Math.PI;
+        const ffxSky = root.getObjectByName('sky');
+        if (ffxSky) ffxSky.visible = false;
 
-          root.traverse((o) => {
-            const m = o as Mesh;
-            if (!m.isMesh) return;
-            m.frustumCulled = false;
-            m.receiveShadow = true;
-            m.castShadow = false;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) {
-              const std = mat as MeshStandardMaterial;
-              if (std?.isMeshStandardMaterial) {
-                const hasPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap);
-                if (hasPbr) {
-                  std.roughness = 1.0;
-                  std.metalness = 1.0;
-                  std.envMapIntensity = 0.78;
-                  if (std.normalMap) std.normalMap.anisotropy = 8;
-                  if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
-                } else {
-                  std.roughness = 0.82;
-                  std.metalness = 0.08;
-                  std.envMapIntensity = 0.45;
-                }
-                std.side = DoubleSide;
-                if (std.map) {
-                  std.map.anisotropy = 8;
-                  std.emissive.setRGB(0.035, 0.03, 0.045);
-                  std.emissiveMap = std.map;
-                  std.emissiveIntensity = 1.0;
-                }
-                patchSpiraStagePbr(std, 'campfire');
+        root.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          m.frustumCulled = false;
+          m.receiveShadow = true;
+          m.castShadow = false;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            const std = mat as MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial) {
+              const hasPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap);
+              if (hasPbr) {
+                std.roughness = 1.0;
+                std.metalness = 1.0;
+                std.envMapIntensity = 0.78;
+                if (std.normalMap) std.normalMap.anisotropy = 8;
+                if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+              } else {
+                std.roughness = 0.82;
+                std.metalness = 0.08;
+                std.envMapIntensity = 0.45;
               }
+              std.side = DoubleSide;
+              if (std.map) {
+                std.map.anisotropy = 8;
+                std.emissive.setRGB(0.035, 0.03, 0.045);
+                std.emissiveMap = std.map;
+                std.emissiveIntensity = 1.0;
+              }
+              patchSpiraStagePbr(std, 'campfire');
             }
-          });
-
-          // Rotate gently around Y so the ruined Zanarkand skyscrapers frame the center-right sky behind the campfire!
-          const pivot = new Group();
-          pivot.name = 'ffx-hd:stage-zkrn00-pivot';
-          const stageScale = 2.6;
-          root.scale.setScalar(stageScale);
-          root.updateMatrixWorld(true);
-          const hearth = root.getObjectByName('FBXASC057_0Shape');
-          if (hearth) {
-            const hb = new Box3().setFromObject(hearth);
-            const hc = hb.getCenter(new Vector3());
-            root.position.set(-hc.x, -hb.max.y + 0.22, -hc.z);
-          } else {
-            root.position.set(-1.43, -0.25, -5.72);
           }
-          pivot.add(root);
-          pivot.position.set(FIRE_X, 0, FIRE_Z);
-          pivot.rotation.y = -0.98;
-          group.add(pivot);
-          loadedRoots.push(pivot);
-          stagePivotRef = pivot;
-          regroundHeroes();
+        });
+
+        // Rotate gently around Y so the ruined Zanarkand skyscrapers frame the center-right sky behind the campfire!
+        const pivot = new Group();
+        pivot.name = 'ffx-hd:stage-zkrn00-pivot';
+        const stageScale = 2.6;
+        root.scale.setScalar(stageScale);
+        root.updateMatrixWorld(true);
+        const hearth = root.getObjectByName('FBXASC057_0Shape');
+        if (hearth) {
+          const hb = new Box3().setFromObject(hearth);
+          const hc = hb.getCenter(new Vector3());
+          root.position.set(-hc.x, -hb.max.y + 0.22, -hc.z);
+        } else {
+          root.position.set(-1.43, -0.25, -5.72);
         }
+        pivot.add(root);
+        pivot.position.set(FIRE_X, 0, FIRE_Z);
+        pivot.rotation.y = -0.98;
+        group.add(pivot);
+        loadedRoots.push(pivot);
+        stagePivotRef = pivot;
+        regroundHeroes();
       } catch (e) {
         console.warn('[title] failed to parse stage-zkrn00.glb:', e);
       }
-    }
+    };
 
     // 3b. Real Square Enix FFX HD Weapons beside the Campfire (Brotherhood, Auron's Katana, Wakka's Blitzball)
     const mountHdWeapon = async (
@@ -645,14 +645,16 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       }
     };
 
-    // 3c. Living Zanarkand Campfire Vigil: Real Square Enix FFX HD Tidus, Yuna & Auron breathing quietly around the fire!
+    // 3c. Living Zanarkand Campfire Vigil: ALL 7 Square Enix FFX HD Guardians breathing quietly around the fire!
     const mountCampfireHero = async (
-      id: 'tidus' | 'yuna' | 'auron',
+      id: 'tidus' | 'yuna' | 'auron' | 'wakka' | 'lulu' | 'kimahri' | 'rikku',
       x: number,
       z: number,
       yaw: number,
       targetHeight: number,
       tempo: number,
+      phaseOffset: number,
+      preferClip: 'victory_loop' | 'idle' = 'victory_loop',
     ): Promise<void> => {
       const bytes = await fetchGlb(`${base}models-exp/spira-hd/${id}.glb`);
       if (!bytes || disposed) return;
@@ -683,16 +685,17 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         let mixer: AnimationMixer | null = null;
         if (gltf.animations.length > 0) {
           mixer = new AnimationMixer(body);
+          // Prefer calm upright `victory_loop` stance (or `idle` for Lulu's regal upright posture) at the campfire vigil!
           const pick =
-            gltf.animations.find((c) => /^idle_down$/i.test(c.name)) ??
+            gltf.animations.find((c) => c.name.toLowerCase() === preferClip) ??
+            gltf.animations.find((c) => /^victory_loop$/i.test(c.name)) ??
             gltf.animations.find((c) => /^idle$/i.test(c.name)) ??
-            gltf.animations.find((c) => /idle/i.test(c.name)) ??
             gltf.animations[0]!;
           const act = mixer.clipAction(pick);
           act.setLoop(LoopRepeat, Infinity);
           act.timeScale = tempo;
           act.play();
-          mixer.update(0.15 + (id === 'yuna' ? 0.8 : id === 'auron' ? 1.5 : 0));
+          mixer.update(0.15 + phaseOffset);
           mixers.push(mixer);
         }
 
@@ -714,25 +717,35 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         wrapper.add(fit);
         group.add(wrapper);
         loadedRoots.push(wrapper);
-        heroSlots.push({ id, wrapper, x, z, radius: id === 'auron' ? 0.62 : 0.54 });
+        heroSlots.push({ id, wrapper, x, z, radius: id === 'kimahri' ? 0.68 : id === 'auron' ? 0.62 : 0.52 });
+        regroundHeroes();
       } catch {
         // Non-fatal cosmetic campfire vigil cast
       }
     };
 
+    // Wave 1 (Simultaneous parallel fetch — 2x faster cold CDN arrival!): Stage + Iconic Weapons + Lead Trio (Auron, Yuna, Tidus)
     await Promise.all([
-      // Tidus's real FFX HD Brotherhood planted heroically beside the fire catching firelight & flowing liquid water!
+      loadStage(),
       mountHdWeapon('models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
-      // Auron's massive real FFX HD Katana planted blade-down left of the firepit catching warm orange firelight
       mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 1.04, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
-      // Wakka's iconic real FFX HD Official Blitzball resting cleanly on the Zanarkand ground beside the firepit!
       mountHdWeapon('models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
-      // Real 3D FFX HD Pilgrimage Party standing quiet vigil around the Zanarkand Ruins fire!
-      mountCampfireHero('auron', FIRE_X - 1.56, FIRE_Z - 1.32, 0.76, 1.80, 0.68),
-      mountCampfireHero('yuna', FIRE_X + 0.08, FIRE_Z - 1.72, 0.06, 1.58, 0.72),
-      mountCampfireHero('tidus', FIRE_X + 1.50, FIRE_Z - 0.84, -0.86, 1.72, 0.74),
+      mountCampfireHero('auron', FIRE_X - 1.48, FIRE_Z - 1.05, 0.58, 1.80, 0.58, 1.5),
+      mountCampfireHero('yuna', FIRE_X + 0.12, FIRE_Z - 1.58, 0.04, 1.58, 0.62, 0.8),
+      mountCampfireHero('tidus', FIRE_X + 1.62, FIRE_Z - 0.72, -0.68, 1.72, 0.60, 0.0),
     ]);
     regroundHeroes();
+
+    // Wave 2 (Seamless background arrival): Complete the Full 7-Guardian Amphitheater Semicircle (zero overlapping silhouettes!)
+    if (!disposed && !lowEffects) {
+      await Promise.all([
+        mountCampfireHero('wakka', FIRE_X - 2.18, FIRE_Z - 1.72, 0.72, 1.84, 0.58, 0.4),
+        mountCampfireHero('lulu', FIRE_X - 0.68, FIRE_Z - 2.28, 0.28, 1.66, 0.58, 1.1, 'idle'),
+        mountCampfireHero('rikku', FIRE_X + 1.24, FIRE_Z - 2.02, -0.38, 1.54, 0.64, 1.9),
+        mountCampfireHero('kimahri', FIRE_X + 2.86, FIRE_Z - 1.15, -0.92, 2.06, 0.54, 0.6),
+      ]);
+      regroundHeroes();
+    }
   });
 
   // 4. Rising Golden & Cyan Spira Pyreflies + Soft Twilight Horizon Shafts

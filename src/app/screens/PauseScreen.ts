@@ -115,6 +115,7 @@ export class PauseScreen extends Screen {
       },
       refresh: () => this.refresh(),
       pageClosed: (rowId) => this.focusRow('options', rowId), // CREDITS, EYE CANDY or PRESENTATION
+      free3d: FLAGSHIP_3D_SET.has(this.opts.chapter.id) && !classic2dForced(),
     });
     // "The active party member first": the leading tab is the first member on
     // the field, and it is the one the menu opens on.
@@ -296,6 +297,10 @@ export class PauseScreen extends Screen {
 
   private readonly onClaimedKey = (e: KeyboardEvent): void => {
     if (e.repeat || this.closing || this.overlays?.briefingUp) return;
+    if (this.overlays?.photoUp && e.code === 'KeyR') {
+      this.overlays.resetPhoto();
+      return;
+    }
     const { intent, suppress } = pauseKeyIntent(e.code, e.shiftKey);
     // A key that means nothing here but still carries an abstract button — Shift, which
     // `KEY_MAP` binds to `triangle`. Dropping it first is what stops "hold Shift, press Tab"
