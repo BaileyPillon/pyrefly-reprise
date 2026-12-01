@@ -1,0 +1,582 @@
+/*
+ * SPIRA CINEMATIC BOSS INTRO TITLE CARDS & OVERKILL CREST STAMP
+ * (`src/ui/spira/spira-boss-intro.css`)
+ *
+ * 1. FFVII Rebirth x FFX HD Theatrical Boss Intro Title Banner (`.spira-boss-intro`):
+ *    - Upper-center safe zone, 100% `pointer-events: none` (never intercepts input).
+ *    - Luminous obsidian-sapphire crystalline veil, sweeping hairline gold divider,
+ *      Spiran serif uppercase title, epithet subtitle, and authentic Sensor intel chips.
+ * 2. Metallic Gold-Cyan OVERKILL! Crest Stamp (`.spira-overkill`):
+ *    - Upper-center theatrical stamp with conic starburst light rays, crisp FFX
+ *      metallic gold-cyan typography, and graceful auto-dissolve.
+ * 3. Full `prefers-reduced-motion` and `.reduce-motion` compliance.
+ */
+
+/* ============================================================ KEYFRAMES */
+
+@keyframes spiraBossIntroIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes spiraBossIntroOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -8px, 0) scale(0.985);
+  }
+}
+
+@keyframes spiraBossTitleTrack {
+  0% {
+    letter-spacing: 0.24em;
+    opacity: 0;
+  }
+  100% {
+    letter-spacing: 0.14em;
+    opacity: 1;
+  }
+}
+
+@keyframes spiraBossRuleExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes spiraBossSheen {
+  0% {
+    transform: translateX(-130%) skewX(-22deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes spiraBossChipsRise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spiraOverkillPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -10px, 0) scale(1.42);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-50%, 1px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes spiraOverkillOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -12px, 0) scale(1.06);
+  }
+}
+
+@keyframes spiraOverkillRays {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+  }
+  24% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.42;
+    transform: translate(-50%, -50%) scale(1.18) rotate(36deg);
+  }
+}
+
+@keyframes spiraOverkillFlare {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+/* ===================================== 1. BOSS INTRO TITLE CARD BANNER */
+
+.spira-boss-intro {
+  --sbi-gold: #f0c96c;
+  --sbi-gold-hi: #fff3c6;
+  --sbi-cyan: #8ceaff;
+  --sbi-veil-mid: rgba(7, 20, 48, 0.86);
+  --sbi-veil-edge: rgba(4, 12, 32, 0.72);
+  --sbi-border-top: rgba(146, 232, 255, 0.42);
+  --sbi-border-bot: rgba(240, 201, 108, 0.56);
+  --sbi-glow: rgba(126, 232, 255, 0.32);
+
+  position: absolute;
+  top: clamp(42px, 7.6vh, 80px);
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  z-index: 46;
+  width: min(640px, 68vw);
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: spiraBossIntroIn 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spira-boss-intro--ffx2 {
+  --sbi-gold: #ffbeea;
+  --sbi-gold-hi: #fff2fb;
+  --sbi-cyan: #c4a8ff;
+  --sbi-veil-mid: rgba(30, 12, 54, 0.88);
+  --sbi-veil-edge: rgba(16, 7, 34, 0.72);
+  --sbi-border-top: rgba(208, 174, 255, 0.46);
+  --sbi-border-bot: rgba(255, 184, 230, 0.62);
+  --sbi-glow: rgba(212, 148, 255, 0.38);
+}
+
+.spira-boss-intro--out {
+  animation: spiraBossIntroOut 460ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.spira-boss-intro__veil {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 40px 14px;
+  text-align: center;
+  background: linear-gradient(
+    90deg,
+    rgba(4, 10, 26, 0) 0%,
+    var(--sbi-veil-edge) 16%,
+    var(--sbi-veil-mid) 50%,
+    var(--sbi-veil-edge) 84%,
+    rgba(4, 10, 26, 0) 100%
+  );
+  backdrop-filter: blur(8px) saturate(1.26);
+  -webkit-backdrop-filter: blur(8px) saturate(1.26);
+}
+
+.spira-boss-intro__veil::before,
+.spira-boss-intro__veil::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  pointer-events: none;
+}
+
+.spira-boss-intro__veil::before {
+  top: 0;
+  background: linear-gradient(90deg, transparent 0%, var(--sbi-border-top) 28%, var(--sbi-gold-hi) 50%, var(--sbi-border-top) 72%, transparent 100%);
+}
+
+.spira-boss-intro__veil::after {
+  bottom: 0;
+  background: linear-gradient(90deg, transparent 0%, var(--sbi-border-bot) 26%, var(--sbi-cyan) 50%, var(--sbi-border-bot) 74%, transparent 100%);
+}
+
+.spira-boss-intro__halo {
+  position: absolute;
+  inset: -30% 18%;
+  background: radial-gradient(ellipse at 50% 45%, var(--sbi-glow) 0%, rgba(240, 201, 108, 0.1) 42%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.spira-boss-intro__sheen {
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  width: 34%;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 248, 224, 0.22) 48%,
+    rgba(148, 238, 255, 0.16) 64%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: spiraBossSheen 1250ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.spira-boss-intro__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.spira-boss-intro__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--ig-font-display, 'Chakra Petch', 'Segoe UI', sans-serif);
+  font-size: clamp(9.5px, 0.8vw, 11.5px);
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--sbi-cyan);
+  text-shadow: 0 1px 10px rgba(2, 10, 26, 0.94), 0 0 12px var(--sbi-glow);
+  line-height: 1.2;
+}
+
+.spira-boss-intro__eyebrow-gem {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  transform: rotate(45deg);
+  background: var(--sbi-gold);
+  box-shadow: 0 0 8px var(--sbi-gold);
+}
+
+.spira-boss-intro__title {
+  margin: 4px 0 0;
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: clamp(26px, 3.1vw, 44px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.08;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #ffffff 0%, var(--sbi-gold-hi) 48%, var(--sbi-gold) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 12px rgba(2, 8, 22, 0.96)) drop-shadow(0 0 18px rgba(240, 201, 108, 0.36));
+  animation: spiraBossTitleTrack 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.spira-boss-intro__rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(440px, 78%);
+  margin: 6px 0 5px;
+  transform-origin: center;
+  animation: spiraBossRuleExpand 480ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+}
+
+.spira-boss-intro__rule-line {
+  flex: 1;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent 0%, var(--sbi-gold) 68%, var(--sbi-gold-hi) 100%);
+  box-shadow: 0 0 10px rgba(240, 201, 108, 0.45);
+}
+
+.spira-boss-intro__rule-line--right {
+  background: linear-gradient(270deg, transparent 0%, var(--sbi-gold) 68%, var(--sbi-gold-hi) 100%);
+}
+
+.spira-boss-intro__gem {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #ffffff 0%, var(--sbi-gold) 55%, var(--sbi-cyan) 100%);
+  box-shadow: 0 0 12px var(--sbi-gold), 0 0 18px var(--sbi-cyan);
+}
+
+.spira-boss-intro__epithet {
+  margin: 0;
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: clamp(13.5px, 1.24vw, 17.5px);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #edf7ff;
+  text-shadow: 0 2px 10px rgba(2, 8, 22, 0.94);
+  line-height: 1.2;
+}
+
+.spira-boss-intro__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  animation: spiraBossChipsRise 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.spira-boss-intro__chip {
+  --chip-dot: var(--sbi-gold);
+  --chip-border: rgba(240, 201, 108, 0.44);
+  --chip-bg: rgba(8, 22, 50, 0.72);
+  --chip-fg: #eef7ff;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 9px 3px;
+  border-radius: 2px;
+  border: 1px solid var(--chip-border);
+  background: var(--chip-bg);
+  font-family: var(--ig-font-display, 'Chakra Petch', 'Segoe UI', sans-serif);
+  font-size: clamp(8.5px, 0.72vw, 10.5px);
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--chip-fg);
+  text-shadow: 0 1px 4px rgba(2, 8, 22, 0.9);
+  box-shadow: 0 2px 10px rgba(2, 8, 22, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.spira-boss-intro__chip::before {
+  content: '';
+  width: 4.5px;
+  height: 4.5px;
+  flex: none;
+  transform: rotate(45deg);
+  background: var(--chip-dot);
+  box-shadow: 0 0 7px var(--chip-dot);
+}
+
+.spira-boss-intro__chip--weak {
+  --chip-dot: #ffcf6e;
+  --chip-border: rgba(255, 207, 110, 0.56);
+  --chip-bg: rgba(44, 24, 12, 0.72);
+  --chip-fg: #fff4d6;
+}
+
+.spira-boss-intro__chip--immune {
+  --chip-dot: #7ce8ff;
+  --chip-border: rgba(124, 232, 255, 0.48);
+  --chip-bg: rgba(8, 28, 56, 0.74);
+  --chip-fg: #dff8ff;
+}
+
+.spira-boss-intro__chip--phase {
+  --chip-dot: #dba8ff;
+  --chip-border: rgba(219, 168, 255, 0.52);
+  --chip-bg: rgba(34, 14, 56, 0.72);
+  --chip-fg: #f4e6ff;
+}
+
+/* ========================================== 2. OVERKILL! CREST STAMP */
+
+.spira-overkill {
+  position: absolute;
+  top: clamp(74px, 14vh, 136px);
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  z-index: 48;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform, opacity;
+  animation: spiraOverkillPop 340ms cubic-bezier(0.18, 0.89, 0.32, 1.18) forwards;
+}
+
+.spira-overkill--out {
+  animation: spiraOverkillOut 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.spira-overkill__rays {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  width: clamp(250px, 32vw, 420px);
+  height: clamp(160px, 20vw, 250px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+  background:
+    conic-gradient(
+      from 12deg,
+      transparent 0deg 14deg,
+      rgba(255, 224, 126, 0.44) 17deg,
+      transparent 20deg 38deg,
+      rgba(126, 238, 255, 0.42) 41deg,
+      transparent 44deg 64deg,
+      rgba(255, 224, 126, 0.38) 67deg,
+      transparent 70deg 92deg,
+      rgba(126, 238, 255, 0.44) 95deg,
+      transparent 98deg 122deg,
+      rgba(255, 224, 126, 0.42) 125deg,
+      transparent 128deg 152deg,
+      rgba(126, 238, 255, 0.38) 155deg,
+      transparent 158deg 184deg,
+      rgba(255, 224, 126, 0.44) 187deg,
+      transparent 190deg 214deg,
+      rgba(126, 238, 255, 0.42) 217deg,
+      transparent 220deg 248deg,
+      rgba(255, 224, 126, 0.38) 251deg,
+      transparent 254deg 282deg,
+      rgba(126, 238, 255, 0.44) 285deg,
+      transparent 288deg 318deg,
+      rgba(255, 224, 126, 0.42) 321deg,
+      transparent 324deg 360deg
+    );
+  -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 1) 12%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 74%);
+  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 1) 12%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 74%);
+  animation: spiraOverkillRays 1650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spira-overkill__badge {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  padding: 6px 26px 8px;
+  transform: skewX(-11deg);
+  border-top: 1.5px solid rgba(255, 234, 158, 0.85);
+  border-bottom: 1.5px solid rgba(132, 236, 255, 0.85);
+  background: linear-gradient(
+    90deg,
+    rgba(6, 18, 44, 0) 0%,
+    rgba(6, 18, 44, 0.84) 18%,
+    rgba(10, 26, 58, 0.92) 50%,
+    rgba(6, 18, 44, 0.84) 82%,
+    rgba(6, 18, 44, 0) 100%
+  );
+  box-shadow:
+    0 10px 30px rgba(2, 8, 24, 0.72),
+    0 0 28px rgba(126, 234, 255, 0.34);
+}
+
+.spira-overkill__flare {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 248, 212, 0.55) 48%,
+    rgba(154, 244, 255, 0.34) 64%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: spiraOverkillFlare 820ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+.spira-overkill__label {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--ig-font-display, 'Chakra Petch', 'Segoe UI', sans-serif);
+  font-size: clamp(30px, 3.8vw, 52px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-transform: uppercase;
+  background: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    #fff3b8 28%,
+    #f2c24b 54%,
+    #8ef0ff 84%,
+    #e8fcff 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 3px 0 rgba(4, 14, 34, 0.94))
+    drop-shadow(0 6px 18px rgba(2, 8, 24, 0.9))
+    drop-shadow(0 0 22px rgba(126, 234, 255, 0.52));
+}
+
+.spira-overkill__sub {
+  position: relative;
+  z-index: 2;
+  margin-top: 5px;
+  padding: 2px 12px;
+  border-radius: 2px;
+  background: rgba(5, 16, 40, 0.78);
+  border: 1px solid rgba(240, 201, 108, 0.45);
+  font-family: var(--ig-font-numeral, 'Rajdhani', 'Chakra Petch', sans-serif);
+  font-size: clamp(10.5px, 0.92vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #fff2c6;
+  text-shadow: 0 1px 6px rgba(2, 8, 22, 0.92);
+}
+
+/* ============================================ 3. REDUCED MOTION SAFETY */
+
+.spira-boss-intro--reduced,
+.reduce-motion .spira-boss-intro,
+.spira-overkill--reduced,
+.reduce-motion .spira-overkill {
+  animation: none !important;
+  transition: opacity 220ms ease;
+  opacity: 1;
+}
+
+.spira-boss-intro--reduced.spira-boss-intro--out,
+.reduce-motion .spira-boss-intro--out,
+.spira-overkill--reduced.spira-overkill--out,
+.reduce-motion .spira-overkill--out {
+  animation: none !important;
+  opacity: 0;
+}
+
+.spira-boss-intro--reduced *,
+.reduce-motion .spira-boss-intro *,
+.spira-overkill--reduced *,
+.reduce-motion .spira-overkill * {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spira-boss-intro,
+  .spira-overkill {
+    animation: none !important;
+    transition: opacity 220ms ease;
+  }
+
+  .spira-boss-intro--out,
+  .spira-overkill--out {
+    opacity: 0;
+  }
+
+  .spira-boss-intro *,
+  .spira-overkill * {
+    animation: none !important;
+  }
+}

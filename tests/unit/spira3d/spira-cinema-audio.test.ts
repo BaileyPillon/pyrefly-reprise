@@ -256,15 +256,19 @@ const CINEMA_CUES = [
   { name: 'ultimate-charge', approxDur: 0.55 },
   { name: 'ultimate-impact', approxDur: 0.68 },
   { name: 'dressphere-swap', approxDur: 0.42 },
+  { name: 'sending-chime', approxDur: 1.6 },
+  { name: 'boss-intro-horn', approxDur: 1.5 },
 ] as const;
 
 describe('Spira Cinema procedural DSP SFX cues', () => {
-  it('registers all 4 cinema SFX cues via hasSfx(), resolveSfx(), and getSfx()', () => {
+  it('registers all 6 cinema SFX cues via hasSfx(), resolveSfx(), and getSfx()', () => {
     expect(spiraCinemaSfxNames()).toEqual([
       'glass-shatter',
       'ultimate-charge',
       'ultimate-impact',
       'dressphere-swap',
+      'sending-chime',
+      'boss-intro-horn',
     ]);
     for (const { name } of CINEMA_CUES) {
       expect(hasSfx(name), name).toBe(true);
@@ -512,5 +516,75 @@ describe('AudioManager adaptive battle intensity & cinema SFX integration', () =
     expect(am.battleIntensity).toBe(0);
 
     am.dispose();
+  });
+
+  it('exposes safe frequency energy, live AnalyserNode readings, current cue, and ambience toggle', async () => {
+    const am = new AudioManager({ useWorker: false, synthOnly: true });
+
+    // Headless / pre-unlock safety: returns zeros and tracks queued cue
+    expect(am.getCurrentMusicCue()).toBeNull();
+    const cold = am.getFrequencyEnergy();
+    expect(cold.bass).toBe(0);
+    expect(cold.mid).toBe(0);
+    expect(cold.treble).toBe(0);
+    expect(cold.peak).toBe(0);
+    expect(cold.bins).toHaveLength(64);
+    expect(cold.bins.every((b) => b === 0)).toBe(true);
+
+    await am.playMusic('title');
+    expect(am.getCurrentMusicCue()).toBe('title');
+    am.stopMusic(0.05);
+    expect(am.getCurrentMusicCue()).toBeNull();
+
+    // Unlocked context with mock AnalyserNode returns normalized [0..1] bands
+    const mock = createMockAudioContext('running');
+    const analyserMock = {
+      fftSize: 2048,
+      smoothingTimeConstant: 0.8,
+      frequencyBinCount: 64,
+      connect() {},
+      disconnect() {},
+      getByteFrequencyData(arr: Uint8Array) {
+        arr.fill(0);
+        arr[0] = 255;
+        arr[1] = 204;
+        arr[6] = 153;
+        arr[20] = 102;
+      },
+    };
+    const rawWithAnalyser = Object.assign(mock.raw, {
+      createAnalyser: () => analyserMock,
+    });
+    vi.stubGlobal('window', { AudioContext: function FakeCtx() { return rawWithAnalyser; } });
+
+    const live = new AudioManager({ useWorker: false, synthOnly: true });
+    (live as unknown as Record<string, unknown>)['warmSfx'] = () => {};
+    (live as unknown as Record<string, unknown>)['loadManifest'] = async () => {};
+    expect(live.unlock()).toBe(true);
+    expect(analyserMock.fftSize).toBe(128);
+    expect(analyserMock.smoothingTimeConstant).toBeCloseTo(0.82, 3);
+
+    const energy = live.getFrequencyEnergy();
+    expect(energy.bass).toBeGreaterThan(0.4);
+    expect(energy.bass).toBeLessThanOrEqual(1);
+    expect(energy.mid).toBeGreaterThan(0);
+    expect(energy.treble).toBeGreaterThan(0);
+    expect(energy.peak).toBeCloseTo(1, 5);
+    expect(energy.bins).toHaveLength(64);
+
+    // Muting forces zeros immediately
+    live.setMuted(true);
+    expect(live.getFrequencyEnergy().peak).toBe(0);
+    live.setMuted(false);
+
+    // Ambience toggle flips cleanly without throwing
+    expect(live.isAmbienceEnabled).toBe(true);
+    live.setAmbienceEnabled(false);
+    expect(live.isAmbienceEnabled).toBe(false);
+    live.setAmbienceEnabled(true);
+    expect(live.isAmbienceEnabled).toBe(true);
+
+    am.dispose();
+    live.dispose();
   });
 });

@@ -1,0 +1,634 @@
+/*
+ * SPIRA SPHERE THEATER · INTERACTIVE MUSIC SPHERE
+ *
+ * Obsidian-and-gold Spiran glass drawer with a live 60fps audio-reactive
+ * Fayth Spectrum Halo, curated 4-tab soundtrack library, and instant
+ * Mute / Biome Ambience controls. Designed to float along the right edge
+ * without obscuring the 3D scene behind it.
+ */
+
+@keyframes spiraMsPulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes spiraMsDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes spiraMsGlowDot {
+  0%, 100% {
+    opacity: 0.65;
+    box-shadow: 0 0 6px rgba(126, 232, 255, 0.7);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 12px rgba(246, 213, 126, 0.95), 0 0 18px rgba(126, 232, 255, 0.65);
+  }
+}
+
+/* =================================================== 1. COMPACT TRIGGER PILL */
+
+.spira-ms-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(10, 22, 48, 0.80), rgba(16, 18, 36, 0.86));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(240, 201, 108, 0.44);
+  color: #f6e4b4;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: auto;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.spira-ms-trigger:hover,
+.spira-ms-trigger:focus-visible {
+  outline: none;
+  border-color: rgba(246, 216, 134, 0.92);
+  background: linear-gradient(135deg, rgba(22, 38, 72, 0.90), rgba(28, 24, 52, 0.92));
+  color: #fffaf0;
+  box-shadow: 0 0 16px rgba(240, 201, 108, 0.28), 0 0 12px rgba(126, 232, 255, 0.20);
+}
+
+.spira-ms-trigger--open {
+  border-color: rgba(126, 232, 255, 0.88);
+  background: linear-gradient(135deg, rgba(240, 201, 108, 0.28), rgba(18, 42, 78, 0.92));
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(126, 232, 255, 0.34), inset 0 1px 0 rgba(255, 246, 216, 0.35);
+}
+
+.spira-ms-trigger--floating {
+  position: absolute;
+  top: clamp(18px, 3vh, 30px);
+  right: clamp(20px, 3.2vw, 44px);
+  z-index: 42;
+}
+
+.spira-ms-trigger__note {
+  color: #7ee8ff;
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 0 10px rgba(126, 232, 255, 0.72);
+}
+
+.spira-ms-trigger__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7ee8ff;
+  animation: spiraMsGlowDot 2.4s ease-in-out infinite;
+}
+
+.spira-ms-trigger--muted .spira-ms-trigger__dot {
+  background: rgba(180, 198, 222, 0.36);
+  animation: none;
+  box-shadow: none;
+}
+
+.spira-ms-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(240, 201, 108, 0.20);
+  border: 1px solid rgba(240, 201, 108, 0.62);
+  color: #f6d784;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+/* Atlas Header Bar Music Sphere tab variant */
+.spira-atlas-tab--music {
+  border-color: rgba(240, 201, 108, 0.56);
+  color: #f7e6b8;
+  background: linear-gradient(135deg, rgba(14, 26, 54, 0.84), rgba(26, 22, 48, 0.88));
+}
+
+.spira-atlas-tab--music:hover,
+.spira-atlas-tab--music.spira-ms-trigger--open {
+  border-color: rgba(126, 232, 255, 0.90);
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(240, 201, 108, 0.26), rgba(16, 40, 74, 0.92));
+  box-shadow: 0 0 16px rgba(126, 232, 255, 0.30);
+}
+
+/* Title screen top bar cluster so vista badge + music sphere stay aligned */
+.spira-title__top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* =================================================== 2. GLASS DRAWER PANEL */
+
+.spira-ms-drawer {
+  position: fixed;
+  top: clamp(118px, 16.5vh, 128px);
+  right: clamp(14px, 2.2vw, 28px);
+  bottom: clamp(18px, 3vh, 28px);
+  max-height: calc(100vh - 154px);
+  width: min(392px, calc(100vw - 28px));
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  background:
+    radial-gradient(120% 55% at 50% 0%, rgba(126, 232, 255, 0.12) 0%, rgba(126, 232, 255, 0) 64%),
+    linear-gradient(162deg, rgba(6, 14, 30, 0.86) 0%, rgba(4, 9, 21, 0.93) 100%);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  border: 1px solid rgba(240, 201, 108, 0.42);
+  box-shadow:
+    0 22px 54px rgba(1, 5, 16, 0.78),
+    0 0 32px rgba(126, 232, 255, 0.12),
+    inset 0 1px 0 rgba(255, 244, 212, 0.22),
+    inset 0 0 0 1px rgba(126, 232, 255, 0.10);
+  color: #edf5ff;
+  pointer-events: auto;
+  overflow: hidden;
+  animation: spiraMsDrawerIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* On the Spira 3D Atlas, the top header bar is compact single-row (~16..52px) */
+.fe-cselect .spira-ms-drawer {
+  top: clamp(72px, 10.5vh, 88px);
+  max-height: calc(100vh - 112px);
+}
+
+.spira-ms-drawer::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(240, 201, 108, 0), rgba(240, 201, 108, 0.88) 28%, rgba(126, 232, 255, 0.92) 72%, rgba(126, 232, 255, 0));
+  pointer-events: none;
+}
+
+/* Header */
+.spira-ms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px 10px;
+  border-bottom: 1px solid rgba(240, 201, 108, 0.18);
+}
+
+.spira-ms-head__eyebrow {
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(146, 228, 255, 0.86);
+  margin-bottom: 2px;
+}
+
+.spira-ms-head__title {
+  margin: 0;
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 22px;
+  font-weight: 600;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
+  background: linear-gradient(110deg, #fffdf5 0%, #f6d784 52%, #b8f0ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.spira-ms-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(154, 220, 255, 0.26);
+  background: rgba(10, 22, 46, 0.65);
+  color: rgba(226, 240, 255, 0.86);
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.spira-ms-close:hover,
+.spira-ms-close:focus-visible {
+  outline: none;
+  border-color: rgba(240, 201, 108, 0.85);
+  background: rgba(240, 201, 108, 0.16);
+  color: #ffffff;
+}
+
+/* =================================================== 3. SPECTRUM HALO STAGE */
+
+.spira-ms-stage {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid rgba(126, 232, 255, 0.14);
+  background: radial-gradient(80% 100% at 24% 50%, rgba(16, 44, 86, 0.36) 0%, rgba(5, 12, 28, 0) 100%);
+}
+
+.spira-ms-halo-wrap {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  display: grid;
+  place-items: center;
+}
+
+.spira-ms-canvas {
+  width: 148px;
+  height: 148px;
+  display: block;
+}
+
+.spira-ms-now {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.spira-ms-now__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #7ee8ff;
+}
+
+.spira-ms-now__state--muted {
+  color: rgba(206, 222, 240, 0.58);
+}
+
+.spira-ms-now__title {
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.12;
+  color: #fffaf0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.spira-ms-now__sub {
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgba(196, 224, 248, 0.76);
+  line-height: 1.3;
+}
+
+.spira-ms-now__biome {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(240, 201, 108, 0.12);
+  border: 1px solid rgba(240, 201, 108, 0.34);
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f6dc92;
+}
+
+/* =================================================== 4. AUDIO TOGGLE BAR */
+
+.spira-ms-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(240, 201, 108, 0.14);
+}
+
+.spira-ms-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(132, 224, 255, 0.24);
+  background: rgba(9, 22, 46, 0.68);
+  color: rgba(228, 242, 255, 0.90);
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-ms-toggle:hover,
+.spira-ms-toggle:focus-visible {
+  outline: none;
+  border-color: rgba(240, 201, 108, 0.78);
+  color: #ffffff;
+}
+
+.spira-ms-toggle--on {
+  border-color: rgba(126, 232, 255, 0.56);
+  background: linear-gradient(135deg, rgba(16, 42, 76, 0.80), rgba(10, 24, 50, 0.82));
+}
+
+.spira-ms-toggle--off {
+  border-color: rgba(176, 196, 222, 0.18);
+  background: rgba(8, 15, 28, 0.62);
+  color: rgba(190, 208, 230, 0.60);
+}
+
+.spira-ms-toggle__pill {
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  background: rgba(126, 232, 255, 0.16);
+  color: #9ef0ff;
+}
+
+.spira-ms-toggle--off .spira-ms-toggle__pill {
+  background: rgba(255, 134, 156, 0.16);
+  color: #ffb2c0;
+}
+
+/* =================================================== 5. CURATED SECTION TABS */
+
+.spira-ms-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 9px 14px 8px;
+  border-bottom: 1px solid rgba(132, 224, 255, 0.14);
+}
+
+.spira-ms-tab {
+  padding: 6px 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(132, 224, 255, 0.18);
+  background: rgba(8, 19, 40, 0.58);
+  color: rgba(206, 226, 246, 0.78);
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 150ms ease;
+}
+
+.spira-ms-tab:hover {
+  border-color: rgba(240, 201, 108, 0.65);
+  color: #fffaf0;
+}
+
+.spira-ms-tab--active {
+  background: linear-gradient(135deg, rgba(240, 201, 108, 0.26), rgba(126, 232, 255, 0.22));
+  border-color: rgba(240, 201, 108, 0.88);
+  color: #fffdf5;
+  box-shadow: 0 0 12px rgba(240, 201, 108, 0.20);
+}
+
+/* =================================================== 6. TRACKLIST */
+
+.spira-ms-section-label {
+  padding: 8px 16px 4px;
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(240, 201, 108, 0.82);
+}
+
+.spira-ms-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(240, 201, 108, 0.36) transparent;
+}
+
+.spira-ms-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 4px;
+  border: 1px solid rgba(132, 224, 255, 0.14);
+  background: linear-gradient(115deg, rgba(10, 24, 50, 0.56), rgba(6, 14, 30, 0.64));
+  color: #e6f2ff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-ms-track:hover,
+.spira-ms-track:focus-visible {
+  outline: none;
+  transform: translateX(3px);
+  border-color: rgba(240, 201, 108, 0.68);
+  background: linear-gradient(115deg, rgba(20, 42, 78, 0.72), rgba(12, 24, 48, 0.78));
+}
+
+.spira-ms-track--playing {
+  border-color: rgba(246, 214, 122, 0.92);
+  background: linear-gradient(115deg, rgba(240, 201, 108, 0.22), rgba(126, 232, 255, 0.16) 62%, rgba(10, 24, 52, 0.80));
+  box-shadow:
+    inset 3px 0 0 #f6d57e,
+    0 0 18px rgba(126, 232, 255, 0.20);
+}
+
+.spira-ms-track__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.spira-ms-track__title {
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 16.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #f6faff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spira-ms-track--playing .spira-ms-track__title {
+  color: #fff6d6;
+  text-shadow: 0 0 12px rgba(246, 214, 122, 0.55);
+}
+
+.spira-ms-track__sub {
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: rgba(188, 216, 242, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spira-ms-track__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.spira-ms-track__game {
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(132, 224, 255, 0.28);
+  color: rgba(164, 232, 255, 0.88);
+  background: rgba(8, 20, 44, 0.66);
+}
+
+.spira-ms-track__game--ffx2 {
+  border-color: rgba(255, 173, 217, 0.42);
+  color: #ffc2e2;
+}
+
+/* Luminous 3-bar playing equalizer pulse */
+.spira-ms-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 14px;
+  height: 13px;
+}
+
+.spira-ms-eq i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 1.5px;
+  background: linear-gradient(to top, #7ee8ff, #f6d57e);
+  transform-origin: bottom center;
+  animation: spiraMsPulse 0.85s ease-in-out infinite;
+}
+
+.spira-ms-eq i:nth-child(2) {
+  animation-delay: 0.22s;
+  animation-duration: 0.72s;
+}
+
+.spira-ms-eq i:nth-child(3) {
+  animation-delay: 0.44s;
+  animation-duration: 0.94s;
+}
+
+/* Footer */
+.spira-ms-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid rgba(240, 201, 108, 0.16);
+  background: rgba(3, 8, 18, 0.64);
+  font-family: var(--ig-font-display, sans-serif);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(190, 214, 238, 0.66);
+}
+
+.spira-ms-foot b {
+  color: #f6d57e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spira-ms-drawer,
+  .spira-ms-trigger__dot,
+  .spira-ms-eq i {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .spira-ms-drawer {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    height: min(74vh, 540px);
+  }
+  .spira-ms-stage {
+    grid-template-columns: 118px 1fr;
+  }
+  .spira-ms-halo-wrap,
+  .spira-ms-canvas {
+    width: 118px;
+    height: 118px;
+  }
+}

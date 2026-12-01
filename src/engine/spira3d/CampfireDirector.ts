@@ -380,29 +380,181 @@ const MOTES_FRAG = /* glsl */ `
   }
 `;
 
-/** Post-processing palette presets for all 3 live 3D Spira title vistas. */
+/** Post-processing palette presets for all 4 live 3D Spira title vistas. */
 export function spira3dTitlePalette(vista: TitleVistaId): ScenePalette {
   const opt =
     vista === 'macalania'
       ? { anamorphicTint: [0.68, 0.96, 1.0] as [number, number, number], sunGlow: [0.64, 0.80, 0.08] as [number, number, number], sunColor: [0.58, 0.98, 0.88] as [number, number, number] }
-      : vista === 'fahrenheit'
-        ? { anamorphicTint: [1.0, 0.94, 0.80] as [number, number, number], sunGlow: [0.76, 0.80, 0.09] as [number, number, number], sunColor: [1.0, 0.94, 0.78] as [number, number, number] }
-        : { anamorphicTint: [1.0, 0.86, 0.66] as [number, number, number], sunGlow: [0.72, 0.58, 0.09] as [number, number, number], sunColor: [1.0, 0.72, 0.42] as [number, number, number] };
+      : vista === 'kilika'
+        ? { anamorphicTint: [0.58, 0.90, 1.0] as [number, number, number], sunGlow: [0.58, 0.82, 0.02] as [number, number, number], sunColor: [0.62, 0.90, 1.0] as [number, number, number] }
+        : vista === 'fahrenheit'
+          ? { anamorphicTint: [1.0, 0.94, 0.80] as [number, number, number], sunGlow: [0.76, 0.80, 0.09] as [number, number, number], sunColor: [1.0, 0.94, 0.78] as [number, number, number] }
+          : { anamorphicTint: [1.0, 0.86, 0.66] as [number, number, number], sunGlow: [0.72, 0.58, 0.09] as [number, number, number], sunColor: [1.0, 0.72, 0.42] as [number, number, number] };
   return {
     name: `spira-title-3d-${vista}`,
     filmic: true,
-    exposure: vista === 'fahrenheit' ? 1.04 : 1.08,
+    exposure: vista === 'fahrenheit' ? 1.04 : vista === 'kilika' ? 1.02 : 1.08,
     saturation: 1.06,
-    bloomThreshold: vista === 'fahrenheit' ? 1.12 : 1.0,
-    bloomStrength: vista === 'fahrenheit' ? 0.22 : 0.29,
+    bloomThreshold: vista === 'fahrenheit' ? 1.12 : vista === 'kilika' ? 1.14 : 1.0,
+    bloomStrength: vista === 'fahrenheit' ? 0.22 : vista === 'kilika' ? 0.17 : 0.29,
     bloomRadius: 0.58,
     vignette: 0.22,
     vignetteRadius: 0.86,
     grain: 0.007,
     tiltMaxBlur: 0,
-    anamorphic: vista === 'zanarkand' ? 0.28 : 0.26,
+    anamorphic: vista === 'zanarkand' ? 0.28 : vista === 'kilika' ? 0.18 : 0.26,
     ...opt,
   };
+}
+
+const VISTA_CHIP_DEFS: ReadonlyArray<{ readonly id: TitleVistaId; readonly label: string }> = [
+  { id: 'zanarkand', label: 'Zanarkand' },
+  { id: 'macalania', label: 'Macalania' },
+  { id: 'fahrenheit', label: 'Fahrenheit' },
+  { id: 'kilika', label: 'Kilika Bay · Sending' },
+];
+
+function isTitleVistaId(v: unknown): v is TitleVistaId {
+  return v === 'zanarkand' || v === 'macalania' || v === 'fahrenheit' || v === 'kilika';
+}
+
+function ensureVistaChipStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById('spira-sending-vista-css')) return;
+  const style = document.createElement('style');
+  style.id = 'spira-sending-vista-css';
+  style.textContent = `
+    .spira-title__top-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .spira-vista-chips {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(6, 18, 40, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(132, 224, 255, 0.26);
+    }
+    .spira-vista-chip {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(204, 232, 255, 0.78);
+      font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    }
+    .spira-vista-chip:hover,
+    .spira-vista-chip:focus-visible {
+      outline: none;
+      color: #ffffff;
+      background: rgba(126, 232, 255, 0.16);
+      border-color: rgba(154, 228, 255, 0.44);
+    }
+    .spira-vista-chip--active {
+      background: linear-gradient(120deg, rgba(244, 208, 118, 0.26), rgba(110, 232, 255, 0.28));
+      border-color: rgba(246, 214, 128, 0.78);
+      color: #fffdf4;
+      box-shadow: 0 0 14px rgba(126, 232, 255, 0.30);
+    }
+    .spira-sending-hint {
+      position: fixed;
+      left: 50%;
+      bottom: clamp(54px, 7.2vh, 84px);
+      transform: translate(-50%, 10px);
+      z-index: 26;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(7, 22, 48, 0.76), rgba(8, 30, 56, 0.82));
+      backdrop-filter: blur(14px) saturate(1.4);
+      -webkit-backdrop-filter: blur(14px) saturate(1.4);
+      border: 1px solid rgba(132, 232, 255, 0.42);
+      box-shadow: 0 10px 28px rgba(2, 10, 26, 0.56), 0 0 20px rgba(114, 234, 255, 0.18), inset 0 1px 0 rgba(235, 250, 255, 0.22);
+      color: rgba(234, 248, 255, 0.94);
+      font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 280ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+    }
+    .spira-sending-hint::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 1px;
+      transform: rotate(45deg);
+      background: linear-gradient(135deg, #ffe28c, #72f0ff);
+      box-shadow: 0 0 10px rgba(126, 238, 255, 0.9);
+      flex-shrink: 0;
+    }
+    .spira-sending-hint--show {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, 0);
+    }
+    .spira-sending-hint:hover,
+    .spira-sending-hint:focus-visible {
+      outline: none;
+      border-color: rgba(246, 214, 128, 0.86);
+      box-shadow: 0 10px 30px rgba(2, 10, 26, 0.62), 0 0 26px rgba(126, 238, 255, 0.34);
+      color: #ffffff;
+    }
+    @media (max-width: 640px) {
+      .spira-title__top-right {
+        justify-content: flex-start;
+      }
+      .spira-vista-chip {
+        font-size: 9px;
+        letter-spacing: 0.10em;
+        padding: 4px 8px;
+      }
+      .spira-sending-hint {
+        font-size: 9.5px;
+        letter-spacing: 0.12em;
+        padding: 7px 12px;
+        bottom: 64px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spira-vista-chip,
+      .spira-sending-hint {
+        transition: none !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+interface TitleBackdropBridge {
+  readonly vistaId: TitleVistaId;
+  readonly vistaLabel: string;
+  setVista(id: TitleVistaId): void;
+  requestVista?(id: TitleVistaId): void;
+  isSendingVista(): boolean;
+  triggerSendingPulse(ndcX?: number, ndcY?: number): void;
 }
 
 export interface Spira3dTitleShellOpts {
@@ -416,6 +568,7 @@ export interface Spira3dTitleShellOpts {
 
 /** Build and mount the 3D Spira title shell overlay inside `root`. */
 export function mountSpira3dTitleShell(root: HTMLElement, opts: Spira3dTitleShellOpts): HTMLElement {
+  ensureVistaChipStyles();
   root.classList.add('fe-title--spira3d');
   const briefingRow = opts.briefingLive
     ? `<button type="button" class="spira-title__btn" data-menu-idx="2" data-action="title:briefing"><span>Briefing</span><span class="spira-title__btn-sub">Auron</span></button>`
@@ -424,16 +577,23 @@ export function mountSpira3dTitleShell(root: HTMLElement, opts: Spira3dTitleShel
   const footRight = opts.buildLabel
     ? `<span data-build-tag>${escapeHtml(opts.buildLabel)} · 3D Spira</span>`
     : '<span>Painterly PBR 3D Spira</span>';
+  const vistaChipsHtml = VISTA_CHIP_DEFS.map(
+    (v, i) =>
+      `<button type="button" class="spira-vista-chip${i === 0 ? ' spira-vista-chip--active' : ''}" data-vista-pick="${v.id}" aria-pressed="${i === 0 ? 'true' : 'false'}">${escapeHtml(v.label)}</button>`,
+  ).join('');
 
   const overlay = document.createElement('div');
   overlay.className = 'spira-title';
   overlay.innerHTML = `
     <div class="spira-title__top">
       <div class="spira-title__eyebrow">Final Fantasy X &amp; X-2 · Reimagined in 3D</div>
-      <button type="button" class="spira-title__badge spira-title__vista-btn" data-action="${opts.titleArtAction}" title="Switch live 3D Spira vista (T)">
-        <span class="spira-title__vista-label">${escapeHtml(opts.vistaLabel)}</span>
-        <span class="spira-title__vista-key">T</span>
-      </button>
+      <div class="spira-title__top-right">
+        <div class="spira-vista-chips" role="group" aria-label="Live 3D Spira Vistas">${vistaChipsHtml}</div>
+        <button type="button" class="spira-title__badge spira-title__vista-btn" data-action="${opts.titleArtAction}" title="Switch live 3D Spira vista (T)">
+          <span class="spira-title__vista-label">${escapeHtml(opts.vistaLabel)}</span>
+          <span class="spira-title__vista-key">T</span>
+        </button>
+      </div>
     </div>
     <div class="spira-title__hero">
       <h1 class="spira-title__wordmark">Echoes<br/>of Spira</h1>
@@ -525,10 +685,13 @@ export class CampfireDirector {
 
   private readonly hoverTag: HTMLElement;
   private readonly cardEl: HTMLElement;
+  private readonly sendingHintEl: HTMLButtonElement;
 
   private focusedId: CampfireSubjectId | null = null;
   private lastFocusedId: CampfireSubjectId | null = null;
   private hoveredId: CampfireSubjectId | null = null;
+  private lastSyncedVistaId: TitleVistaId | null = null;
+  private spaceSwallowUntil = 0;
   private readonly lineCursor = new Map<CampfireSubjectId, number>();
 
   private focusBlend = 0;
@@ -652,7 +815,8 @@ export class CampfireDirector {
     this.fxGroup.add(this.warmRimLight, this.auraFloorLight);
     this.scene.add(this.fxGroup);
 
-    // 5. Floating hover nameplate + Liquid Spira Crystal caption card
+    // 5. Floating hover nameplate + Liquid Spira Crystal caption card + Kilika Sending hint pill
+    ensureVistaChipStyles();
     this.hoverTag = document.createElement('div');
     this.hoverTag.className = 'spira-cf-hover';
     this.hoverTag.setAttribute('aria-hidden', 'true');
@@ -666,10 +830,21 @@ export class CampfireDirector {
     this.cardEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.overlayRoot.appendChild(this.cardEl);
 
+    this.sendingHintEl = document.createElement('button');
+    this.sendingHintEl.type = 'button';
+    this.sendingHintEl.className = 'spira-sending-hint';
+    this.sendingHintEl.textContent = 'Click water or Space · Perform the Sending';
+    this.sendingHintEl.setAttribute('aria-label', 'Perform the Sending');
+    this.sendingHintEl.addEventListener('click', this.onSendingHintClick);
+    this.sendingHintEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.overlayRoot.appendChild(this.sendingHintEl);
+
+    this.overlayRoot.addEventListener('click', this.onOverlayClick);
     this.eventRoot.addEventListener('pointermove', this.onPointerMove, { passive: true });
     this.eventRoot.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointerup', this.onPointerUp, { passive: true });
     window.addEventListener('pointercancel', this.onPointerUp, { passive: true });
+    this.syncVistaUi();
   }
 
   private readonly onPointerDown = (e: PointerEvent): void => {
@@ -727,8 +902,96 @@ export class CampfireDirector {
     }
   };
 
+  private getTitleBackdrop(): TitleBackdropBridge | null {
+    const bd = this.scene.userData?.['titleBackdrop'] as TitleBackdropBridge | undefined;
+    return bd && typeof bd.setVista === 'function' ? bd : null;
+  }
+
+  private isSendingVistaActive(): boolean {
+    const bd = this.getTitleBackdrop();
+    if (bd) return bd.isSendingVista();
+    return Boolean(this.scene.getObjectByName('title-vista:kilika-sending'));
+  }
+
+  private triggerSendingPulse(ndcX?: number, ndcY?: number): void {
+    const bd = this.getTitleBackdrop();
+    if (bd && bd.isSendingVista()) {
+      bd.triggerSendingPulse(ndcX, ndcY);
+      return;
+    }
+    const kg = this.scene.getObjectByName('title-vista:kilika-sending');
+    const hook = kg?.userData?.['sendingVista'] as { triggerSendingPulse?: (nx?: number, ny?: number) => void } | undefined;
+    hook?.triggerSendingPulse?.(ndcX, ndcY);
+  }
+
+  private isSwallowingSpace(): boolean {
+    if (this.spaceSwallowUntil <= 0) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now < this.spaceSwallowUntil) return true;
+    this.spaceSwallowUntil = 0;
+    return false;
+  }
+
+  private readonly onOverlayClick = (e: MouseEvent): void => {
+    if (this.disposed || this.isBlocked()) return;
+    const target = e.target as HTMLElement | null;
+    const chip = target?.closest<HTMLElement>('[data-vista-pick]');
+    const nextVista = chip?.dataset['vistaPick'];
+    if (!isTitleVistaId(nextVista)) return;
+    e.stopPropagation();
+    const bd = this.getTitleBackdrop();
+    if (!bd || bd.vistaId === nextVista) return;
+    this.resetImmediate();
+    bd.setVista(nextVista);
+    const vistaBtn = this.overlayRoot.querySelector<HTMLButtonElement>('.spira-title__vista-btn');
+    if (vistaBtn && bd.requestVista) {
+      // Queue target vista & trigger TitleScreen's vista-btn action so renderer.applyPalette(spira3dTitlePalette(nextVista)) runs cleanly!
+      bd.requestVista(nextVista);
+      vistaBtn.click();
+    } else {
+      audio.playSfx('cursor-move');
+    }
+    const pill = this.overlayRoot.querySelector<HTMLElement>('.spira-title__vista-label');
+    if (pill) pill.textContent = bd.vistaLabel;
+    audio.setSpiraAmbience?.(
+      nextVista === 'macalania' || nextVista === 'kilika'
+        ? 'macalania'
+        : nextVista === 'fahrenheit'
+          ? 'fahrenheit'
+          : 'campfire',
+    );
+    this.syncVistaUi(true);
+  };
+
+  private readonly onSendingHintClick = (e: MouseEvent): void => {
+    e.stopPropagation();
+    if (this.disposed || this.isBlocked() || !this.isSendingVistaActive()) return;
+    this.triggerSendingPulse();
+  };
+
+  private syncVistaUi(force = false): void {
+    const bd = this.getTitleBackdrop();
+    const activeVista: TitleVistaId = bd?.vistaId ?? (this.isSendingVistaActive() ? 'kilika' : 'zanarkand');
+    if (!force && activeVista === this.lastSyncedVistaId) return;
+    this.lastSyncedVistaId = activeVista;
+
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-vista-pick]').forEach((btn) => {
+      const active = btn.dataset['vistaPick'] === activeVista;
+      btn.classList.toggle('spira-vista-chip--active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if (bd) {
+      const pill = this.overlayRoot.querySelector<HTMLElement>('.spira-title__vista-label');
+      if (pill && pill.textContent !== bd.vistaLabel) pill.textContent = bd.vistaLabel;
+    }
+    if (activeVista === 'kilika') {
+      audio.setSpiraAmbience?.('macalania');
+    }
+    this.sendingHintEl.classList.toggle('spira-sending-hint--show', activeVista === 'kilika');
+  }
+
   get isFocused(): boolean {
-    return this.focusedId !== null;
+    return this.focusedId !== null || this.isSwallowingSpace();
   }
 
   get focusedSubject(): CampfireSubjectId | null {
@@ -827,7 +1090,16 @@ export class CampfireDirector {
 
   /** Handle a non-drag primary click on the 3D canvas. Returns true if consumed. */
   handleClick(clientX: number, clientY: number): boolean {
-    if (this.disposed || !this.isZanarkandActive()) return false;
+    if (this.disposed) return false;
+    if (this.isSendingVistaActive()) {
+      const w = window.innerWidth || 1280;
+      const h = window.innerHeight || 720;
+      const ndcX = (clientX / w) * 2 - 1;
+      const ndcY = -(clientY / h) * 2 + 1;
+      this.triggerSendingPulse(ndcX, ndcY);
+      return true;
+    }
+    if (!this.isZanarkandActive()) return false;
     const hit = this.pickAt(clientX, clientY);
     if (hit) {
       this.focusSubject(hit);
@@ -911,8 +1183,19 @@ export class CampfireDirector {
     this.notifyBackdropFocus(null);
   }
 
-  /** Handle keyboard shortcuts while a campfire subject is focused. Returns true if consumed. */
+  /** Handle keyboard shortcuts while a campfire subject is focused or Kilika Sending vista is active. Returns true if consumed. */
   handleKeyDown(e: KeyboardEvent): boolean {
+    if (this.disposed) return false;
+    if (e.code === 'Space' && this.isSendingVistaActive() && !this.isBlocked()) {
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      const tag = active?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+      e.preventDefault();
+      if (!e.repeat) this.triggerSendingPulse();
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this.spaceSwallowUntil = now + 140;
+      return true;
+    }
     if (!this.focusedId || !this.isZanarkandActive()) return false;
     if (e.code === 'Escape') {
       e.preventDefault();
@@ -1030,6 +1313,7 @@ export class CampfireDirector {
   /** Run right after `TitleBackdrop.update()` each frame to blend close-up camera & Sending aura FX. */
   update(dt: number, reducedMotion = false): void {
     if (this.disposed) return;
+    this.syncVistaUi();
     if (!this.isZanarkandActive()) {
       if (this.focusedId || this.focusBlend > 0.001 || this.fxGroup.visible) this.resetImmediate();
       return;
@@ -1166,6 +1450,7 @@ export class CampfireDirector {
     if (this.disposed) return;
     this.disposed = true;
     this.notifyBackdropFocus(null);
+    this.overlayRoot.removeEventListener('click', this.onOverlayClick);
     this.eventRoot.removeEventListener('pointermove', this.onPointerMove);
     this.eventRoot.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -1173,6 +1458,8 @@ export class CampfireDirector {
     this.overlayRoot.classList.remove('spira-title--focused', 'spira-title--hover-subject');
     this.cardEl.removeEventListener('click', this.onCardClick);
     this.cardEl.remove();
+    this.sendingHintEl.removeEventListener('click', this.onSendingHintClick);
+    this.sendingHintEl.remove();
     this.hoverTag.remove();
     this.auraGeo.dispose();
     this.auraMat.dispose();

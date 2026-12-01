@@ -25,6 +25,7 @@ import type { App } from '../../App.ts';
 import { BTS_LIVE } from '../../changelog/behindTheScenes.ts';
 import type { BehindTheScenesPage } from '../../behindTheScenes/index.ts';
 import { CHANGELOG_KEY, changelogPanelHtml } from './titleInfoHtml.ts';
+import { SpiraMusicSphere } from '../../../ui/spira/SpiraMusicSphere.ts';
 
 export type InfoKind = 'changelog' | 'bts';
 
@@ -53,6 +54,7 @@ export class TitleInfo {
   private releaseKeyboard: (() => void) | null = null;
   private page: BehindTheScenesPage | null = null;
   private previousFocus: HTMLElement | null = null;
+  private musicSphere: SpiraMusicSphere | null = null;
   /** The page's code is on its way (the first T). */
   private pending = false;
   private disposed = false;
@@ -66,6 +68,37 @@ export class TitleInfo {
     this.app = app;
     this.reduceMotion = reduceMotion;
     this.isBusy = isBusy;
+    this.mountMusicSphere();
+  }
+
+  private mountMusicSphere(): void {
+    if (typeof document === 'undefined') return;
+    if (this.root.querySelector('[data-spira-ms-trigger]')) return;
+
+    const topBar = this.root.querySelector<HTMLElement>('.spira-title__top');
+    let triggerMount: HTMLElement = this.root;
+    let floatingTrigger = true;
+
+    if (topBar) {
+      let actions = topBar.querySelector<HTMLElement>('.spira-title__top-actions');
+      if (!actions) {
+        actions = document.createElement('div');
+        actions.className = 'spira-title__top-actions';
+        const rightItems = [...topBar.children].filter((el) => !el.classList.contains('spira-title__eyebrow'));
+        for (const item of rightItems) actions.appendChild(item);
+        topBar.appendChild(actions);
+      }
+      triggerMount = actions;
+      floatingTrigger = false;
+    }
+
+    this.musicSphere = new SpiraMusicSphere({
+      hostRoot: this.root,
+      triggerMount,
+      floatingTrigger,
+      reduceMotion: this.reduceMotion,
+      isBlocked: () => this.disposed || this.isBusy() || this.overlay !== null || Boolean(this.app.overlayActive),
+    });
   }
 
   /** Which panel is up, or null. */
@@ -95,6 +128,7 @@ export class TitleInfo {
   }
 
   private show(kind: InfoKind, html: string, mod: BehindTheScenesModule | null): void {
+    this.musicSphere?.close();
     const overlay = document.createElement('div');
     overlay.className = `fe-info fe-info--${kind}`;
     overlay.dataset['infoKind'] = kind;
@@ -131,6 +165,8 @@ export class TitleInfo {
   dispose(): void {
     this.disposed = true;
     this.previousFocus = null;
+    this.musicSphere?.dispose();
+    this.musicSphere = null;
     this.close();
   }
 

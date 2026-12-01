@@ -36,6 +36,8 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { audio } from '../../audio/index.ts';
+import { hasSfx } from '../../audio/sfx/index.ts';
 import { Backdrop } from '../Backdrop.ts';
 import type { BattleCamera, CameraRig } from '../BattleCamera.ts';
 import { LightRig } from '../Lighting.ts';
@@ -61,6 +63,7 @@ import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './Sp
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
 import { Spira3dVfx, type SpiraStatusAuraKind } from './Spira3dVfx.ts';
+import { SpiraUltimateFx } from './SpiraUltimateFx.ts';
 import { SpiraCameraDirector, type SpiraCamKey, type V3 } from './SpiraCameraDirector.ts';
 
 export interface SpiraBossSpec {
@@ -328,6 +331,9 @@ class SpiraAnimatedModel {
   private readonly clips = new Map<string, AnimationClip>();
   private readonly actions = new Map<string, AnimationAction>();
   private readonly materials: Array<{ mat: MeshStandardMaterial; baseColor: Color; baseEmissive: Color; baseEmissiveI: number }> = [];
+  private readonly sendingTintTmp = new Color();
+  private readonly sendingCyan = new Color(0x4be8ff);
+  private readonly sendingGold = new Color(0xffd874);
   private current: AnimationAction | null = null;
   private busy = false;
   private down = false;
@@ -501,12 +507,30 @@ class SpiraAnimatedModel {
     this.lastPose = pose;
   }
 
-  applyChannels(tint: Color, brightness: number, flashColor: Color, flashAmt: number, opacity: number): void {
+  applyChannels(
+    tint: Color,
+    brightness: number,
+    flashColor: Color,
+    flashAmt: number,
+    opacity: number,
+    sendingShimmer = 0,
+    shimmerClock = 0,
+  ): void {
     const fading = opacity < 0.99;
+    const hasSending = sendingShimmer > 0.005;
+    if (hasSending) {
+      const mixAmt = 0.45 + 0.35 * Math.sin(shimmerClock * 5.2);
+      this.sendingTintTmp.copy(this.sendingCyan).lerp(this.sendingGold, mixAmt);
+    }
     for (const s of this.materials) {
       s.mat.color.copy(s.baseColor).multiply(tint).multiplyScalar(brightness);
-      s.mat.emissive.copy(flashAmt > 0.02 ? flashColor : s.baseEmissive);
-      s.mat.emissiveIntensity = flashAmt > 0.02 ? Math.min(0.95, flashAmt * 0.85) : s.baseEmissiveI;
+      if (hasSending) {
+        s.mat.emissive.copy(s.baseEmissive).lerp(this.sendingTintTmp, Math.min(1, sendingShimmer * 0.92));
+        s.mat.emissiveIntensity = Math.min(0.88, Math.max(s.baseEmissiveI, sendingShimmer * 0.84));
+      } else {
+        s.mat.emissive.copy(flashAmt > 0.02 ? flashColor : s.baseEmissive);
+        s.mat.emissiveIntensity = flashAmt > 0.02 ? Math.min(0.95, flashAmt * 0.85) : s.baseEmissiveI;
+      }
       s.mat.opacity = opacity;
       if (s.mat.transparent !== fading) {
         s.mat.transparent = fading;
@@ -560,7 +584,12 @@ function makeSpiritCore(colorHex: number, height: number): { root: Group; update
   };
 }
 
-export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuildOptions = {}): Promise<SceneBuild> {
+export type SpiraArenaSceneBuild = SceneBuild & {
+  /** Trigger the 3D Boss Sending Dissolve Finale deterministically (for victory/preview capture). */
+  triggerSendingDissolve(bossId?: string): boolean;
+};
+
+export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuildOptions = {}): Promise<SpiraArenaSceneBuild> {
   const base = spiraBaseUrl();
   const group = new Group();
   group.name = `spira3d:${spec.key}`;
@@ -662,6 +691,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   group.add(pyreflies.points);
 
   const vfx = new Spira3dVfx('ffx');
+  const ultimateFx = new SpiraUltimateFx();
   const glyphs = new SpiraFaythGlyphs();
   // Subtle ambient-occlusion foot contact beneath real directional PCFSoftShadowMap shadows
   const shadows = new SpiraContactShadows(0.014, 0.36);
@@ -674,7 +704,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           ? 'dreams-end'
           : 'gagazet';
   const livingWorld = new SpiraLivingWorld({ theme: livingTheme, lowEffects: opts.quality === 'low' });
-  group.add(vfx.group, glyphs.group, shadows.group, livingWorld.group);
+  group.add(vfx.group, ultimateFx.group, glyphs.group, shadows.group, livingWorld.group);
 
   // 4. Load Real Compressed Square Enix FFX HD 3D Arena by default (`?stage=modular` falls back to procedural)
   const useModular = Boolean(spec.modularArena) && modularStageForced();
@@ -809,6 +839,55 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   let worldEclipse = 0;
   let crisisBlend = 0;
 
+  const bossIdSet = new Set<string>(spec.bosses.map((b) => b.id));
+  const sentBossIds = new Set<string>();
+  const bossDissolveState = new Map<string, { age: number; preview: boolean }>();
+  const SENDING_DISSOLVE_DURATION = 2.2;
+
+  const triggerSendingDissolve = (bossId?: string, preview = false): boolean => {
+    const scene = group.parent;
+    let targetId = bossId;
+    let targetActor: PaintedActor | null = null;
+    if (scene) {
+      for (const child of scene.children) {
+        if (!(child instanceof PaintedActor)) continue;
+        if (targetId && child.name === targetId) {
+          targetActor = child;
+          break;
+        }
+        if (!targetId && bossIdSet.has(child.name)) {
+          targetActor = child;
+          targetId = child.name;
+          break;
+        }
+      }
+    }
+    const resolvedId = targetId ?? spec.bosses[0]?.id ?? 'boss';
+    const bossSpec = spec.bosses.find((b) => b.id === resolvedId) ?? spec.bosses[0];
+    const bossPos = new Vector3();
+    if (targetActor) {
+      targetActor.getWorldPosition(bossPos);
+    } else if (spec.enemySlots[0]) {
+      bossPos.set(spec.enemySlots[0][0], spec.enemySlots[0][1], spec.enemySlots[0][2]);
+    } else {
+      bossPos.set(2.4, 0, -2.0);
+    }
+    const bossScale = Math.max(0.85, Math.min(1.65, (bossSpec?.height ?? 3.6) / 3.4));
+    ultimateFx.playSendingDissolve(bossPos, bossScale);
+    bossDissolveState.set(resolvedId, { age: 0, preview });
+    if (!preview) sentBossIds.add(resolvedId);
+    if (hasSfx('sending-chime')) {
+      audio.playSfx('sending-chime');
+    }
+    return true;
+  };
+
+  const previewSendingHook = (): boolean => triggerSendingDissolve(undefined, true);
+  group.userData['triggerSendingDissolve'] = previewSendingHook;
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __spiraSendingPreview?: () => boolean }).__spiraSendingPreview = previewSendingHook;
+  }
+
   const camDirector = new SpiraCameraDirector({
     opening: spec.openingFlight,
     idle: spec.idleKey,
@@ -819,6 +898,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     where,
     onVictoryStart: () => {
       partySkin.celebrating = true;
+      if (sentBossIds.size === 0) {
+        triggerSendingDissolve(undefined, false);
+      }
     },
     onImpact: (strength: number) => {
       if (group.parent) {
@@ -914,12 +996,33 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       const b = boundCustom.get(id);
       if (!b) continue;
       const dissolve = Number.isFinite(child.dissolveLevel) ? Math.min(1, Math.max(0, child.dissolveLevel)) : 0;
-      const alpha = child.visible ? child.alpha * (1 - dissolve) : 0;
+      const down = child.lifeState === 'down';
+      if (bossIdSet.has(id) && (down || dissolve > 0.08) && !sentBossIds.has(id)) {
+        triggerSendingDissolve(id, false);
+      }
+
+      const sendState = bossDissolveState.get(id);
+      let sendingShimmer = 0;
+      let sendingAlphaMult = 1;
+      if (sendState) {
+        sendState.age += dt;
+        const sp = Math.min(1, sendState.age / SENDING_DISSOLVE_DURATION);
+        sendingShimmer = Math.sin(sp * Math.PI);
+        if (sendState.preview) {
+          sendingAlphaMult = 1 - sendingShimmer * 0.38;
+          if (sendState.age >= SENDING_DISSOLVE_DURATION) {
+            bossDissolveState.delete(id);
+          }
+        } else {
+          sendingAlphaMult = Math.max(0, 1 - Math.max(0, (sp - 0.14) / 0.86));
+        }
+      }
+
+      const alpha = child.visible ? child.alpha * (1 - dissolve) * sendingAlphaMult : 0;
       b.model.root.visible = alpha > 0.002;
       const u = b.parts.u;
       colorTmp.copy(u.tint.value);
-      b.model.applyChannels(colorTmp, u.brightness.value, u.flashColor.value, u.flashAmount.value, alpha);
-      const down = child.lifeState === 'down';
+      b.model.applyChannels(colorTmp, u.brightness.value, u.flashColor.value, u.flashAmount.value, alpha, sendingShimmer, clock);
       const pose = child.lifeState === 'hurt' ? 'hurt' : child.pose;
       b.model.notePose(pose, down);
       const still = (child as unknown as { still?: () => boolean }).still?.() === true;
@@ -984,6 +1087,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     bindCamera(c: BattleCamera | null): void {
       camDirector.bind(c);
     },
+    triggerSendingDissolve(bossId?: string): boolean {
+      return triggerSendingDissolve(bossId, true);
+    },
     update(dt: number): void {
       clock += dt;
       updateSpiraStageTime(clock);
@@ -1017,11 +1123,21 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);
+      ultimateFx.update(dt);
       camDirector.update(dt);
       partySkin.update(dt);
       updateCustomActors(dt);
     },
     dispose(): void {
+      if (typeof window !== 'undefined') {
+        const win = window as unknown as { __spiraSendingPreview?: () => boolean };
+        if (win.__spiraSendingPreview === previewSendingHook) {
+          delete win.__spiraSendingPreview;
+        }
+      }
+      delete group.userData['triggerSendingDissolve'];
+      sentBossIds.clear();
+      bossDissolveState.clear();
       camDirector.dispose();
       partySkin.dispose();
       for (const m of customModels.values()) m.dispose();
@@ -1035,6 +1151,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       shadows.dispose();
       glyphs.dispose();
       vfx.dispose();
+      ultimateFx.dispose();
       pyreflies.dispose();
       studioEnv.dispose();
       skyDome.dispose();

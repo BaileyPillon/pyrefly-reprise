@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '91',
+    date: '2026-12-01',
+    lines: [
+      { tag: 'FFX', text: 'Visit Kilika Bay in the new live 3D Sending title vista—click the moonlit water or press Space to send spirit light skyward, and watch defeated bosses dissolve in a 3D Sending finale.' },
+      { tag: 'FFX-2', text: 'Swap the FFX-2 Gullwings live across all 14 Dresspheres inside the 3D Spira Bestiary, complete with a luminous 3D Garment Grid prismatic ribbon vortex and dynamic role dossiers.' },
+      { tag: 'Both', text: 'Inspect all 16 guardians, bosses, and Gullwings in the 3D Spira Bestiary under four live studio lighting moods: Crystal Studio, Zanarkand Sunset, Moonlit Macalania, and Kilika Sending.' },
+      { tag: 'Both', text: 'Flagship 3D battles now open with a sweeping front-hemisphere boss reveal and Spiran title card, and reward decisive finishing blows with a classic OVERKILL! crest stamp.' },
+      { tag: 'Both', text: 'Open the Spira Sphere Theater Music Sphere (M) from the Title or Atlas to play 27 Spira tracks with an audio-reactive Fayth spectrum halo, plus bespoke Sending chime and boss-intro horn SFX.' },
+    ],
+  },
+  {
     release: '90',
     date: '2026-11-30',
     lines: [

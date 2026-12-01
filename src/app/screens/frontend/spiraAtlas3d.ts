@@ -11,7 +11,42 @@ import { readSetting } from '../../SaveData.ts';
 import type { App } from '../../App.ts';
 import type { ScenePalette } from '../../../engine/Renderer.ts';
 import { SpiraBestiaryScreen } from '../SpiraBestiaryScreen.ts';
+import { SpiraMusicSphere } from '../../../ui/spira/SpiraMusicSphere.ts';
 import { FLAGSHIP_3D_SET } from './chapterGrid.ts';
+
+const atlasMusicSpheres = new WeakMap<HTMLElement, SpiraMusicSphere>();
+let activeAtlasMusicSphere: SpiraMusicSphere | null = null;
+let activeAtlasApp: App | null = null;
+
+function disposeActiveAtlasMusicSphere(): void {
+  if (activeAtlasMusicSphere) {
+    activeAtlasMusicSphere.dispose();
+    activeAtlasMusicSphere = null;
+  }
+}
+
+function mountAtlasMusicSphere(rail: HTMLElement): void {
+  if (typeof document === 'undefined') return;
+  const screenRoot = rail.closest<HTMLElement>('.fe-cselect');
+  if (!screenRoot) return;
+  const triggerBtn = screenRoot.querySelector<HTMLButtonElement>('[data-spira-ms-trigger]');
+  if (!triggerBtn) return;
+
+  const existing = atlasMusicSpheres.get(screenRoot);
+  if (existing && !existing.isDisposed) return;
+
+  disposeActiveAtlasMusicSphere();
+  const sphere = new SpiraMusicSphere({
+    hostRoot: screenRoot,
+    triggerBtn,
+    isBlocked: () =>
+      !screenRoot.isConnected ||
+      Boolean((activeAtlasApp as { overlayActive?: boolean } | null)?.overlayActive) ||
+      document.querySelector('.spira-bestiary') !== null,
+  });
+  atlasMusicSpheres.set(screenRoot, sphere);
+  activeAtlasMusicSphere = sphere;
+}
 
 export type AtlasBoardMode = 'flagship' | 'archive';
 
@@ -44,6 +79,7 @@ export function openSpiraBestiary(app: App, selectedChapterId?: string | null, k
   }
   const push = (app as { pushOverlay?: App['pushOverlay']; overlayActive?: boolean } | undefined)?.pushOverlay;
   if (typeof push !== 'function' || app.overlayActive) return false;
+  activeAtlasMusicSphere?.close();
   void app.pushOverlay(
     new SpiraBestiaryScreen({
       initialSpecimenId: specimenIdForChapter(selectedChapterId),
@@ -69,6 +105,7 @@ export function mountAtlasBackdrop(
   hasCustomTiles: boolean,
   onResize: () => void,
 ): Atlas3dBackdrop | null {
+  activeAtlasApp = app;
   const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
   if (!hasRenderer || typeof document === 'undefined' || hasCustomTiles) return null;
   try {
@@ -76,6 +113,12 @@ export function mountAtlasBackdrop(
     backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
     applyAtlas3dPalette(app);
     window.addEventListener('resize', onResize, { passive: true });
+    const origDispose = backdrop.dispose.bind(backdrop);
+    backdrop.dispose = () => {
+      disposeActiveAtlasMusicSphere();
+      if (activeAtlasApp === app) activeAtlasApp = null;
+      origDispose();
+    };
     return backdrop;
   } catch {
     return null;
@@ -127,6 +170,7 @@ export function atlasHeaderBarHtml(mode: AtlasBoardMode, hasCustomTiles: boolean
     ${archiveTab}
     <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ 3D Pilgrimage</button>
     <button type="button" class="spira-atlas-tab spira-atlas-tab--bestiary" data-action="atlas:bestiary" title="Open 3D Bestiary &amp; Guardian Model Studio (B)">✦ 3D Bestiary</button>
+    <button type="button" class="spira-atlas-tab spira-atlas-tab--music" data-spira-ms-trigger title="Open Spira Music Sphere (M)" aria-haspopup="dialog" aria-expanded="false">♪ Music Sphere <span class="spira-ms-key">M</span></button>
   </div>`;
 }
 
@@ -144,4 +188,5 @@ export function decorateFlagship3dTags(rail: HTMLElement): void {
       card.appendChild(tag);
     }
   }
+  mountAtlasMusicSphere(rail);
 }

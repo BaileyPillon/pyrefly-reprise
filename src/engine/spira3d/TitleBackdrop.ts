@@ -3,10 +3,11 @@
  *
  * Opens by default on the iconic **Zanarkand Ruins Campfire ("Listen to my story...")**
  * with Tidus's real PBR `brotherhood.glb` & Auron's `katana.glb` illuminated by flickering
- * firelight, and cycles smoothly (via `T` key or clickable vista chip) across 3 live 3D Spira vistas:
+ * firelight, and cycles smoothly (via `T` key or clickable vista chip) across 4 live 3D Spira vistas:
  *  1. `zanarkand` — Zanarkand Ruins Campfire (Default)
  *  2. `macalania` — Frozen Lake Macalania Mirror Ice, Aurora & Crystal Temple
  *  3. `fahrenheit` — Sunlit Fahrenheit Airship Foredeck over the Spira Cloud Sea
+ *  4. `kilika` — Kilika Bay · The Sending (Moonlit Mirror Bay & Interactive Sending Ritual)
  */
 
 import {
@@ -38,11 +39,14 @@ import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { updateSpiraStageTime } from './SpiraStageLook.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import { buildZanarkandCampfireVista, type TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
+import { buildKilikaSendingVista, type SendingVistaHandle } from './SpiraSendingVista.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 
-export type TitleVistaId = 'zanarkand' | 'macalania' | 'fahrenheit';
+export type TitleVistaId = 'zanarkand' | 'macalania' | 'fahrenheit' | 'kilika';
 
-export const TITLE_VISTAS: readonly TitleVistaId[] = ['zanarkand', 'macalania', 'fahrenheit'];
+export const TITLE_VISTAS: readonly TitleVistaId[] = ['zanarkand', 'macalania', 'fahrenheit', 'kilika'];
+
+export type AnyTitleVistaHandle = TitleVistaHandle | SendingVistaHandle;
 
 function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
   const group = new Group();
@@ -385,7 +389,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
 export class TitleBackdrop {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(36, 16 / 9, 0.2, 500);
-  private vista: TitleVistaHandle;
+  private vista: AnyTitleVistaHandle;
   private readonly pointer = new Vector2(0, 0);
   private readonly smoothPointer = new Vector2(0, 0);
   private orbitYaw = 0;
@@ -396,9 +400,11 @@ export class TitleBackdrop {
   private cinemaMode = false;
   private cinemaBlend = 0;
   private clock = 0;
+  private pendingNextVista: TitleVistaId | null = null;
   private disposed = false;
 
   constructor(private readonly lowEffects = false, initialVista: TitleVistaId = 'zanarkand') {
+    this.scene.userData['titleBackdrop'] = this;
     this.vista = this.createVista(initialVista);
     this.mountVista(this.vista);
   }
@@ -411,13 +417,23 @@ export class TitleBackdrop {
     return this.vista.label;
   }
 
-  private createVista(id: TitleVistaId): TitleVistaHandle {
+  isSendingVista(): boolean {
+    return this.vista.id === 'kilika';
+  }
+
+  triggerSendingPulse(ndcX?: number, ndcY?: number): void {
+    if (this.disposed || this.vista.id !== 'kilika') return;
+    (this.vista as SendingVistaHandle).triggerSendingPulse(ndcX, ndcY);
+  }
+
+  private createVista(id: TitleVistaId): AnyTitleVistaHandle {
     if (id === 'macalania') return buildMacalaniaVista(this.lowEffects);
     if (id === 'fahrenheit') return buildFahrenheitVista(this.lowEffects);
+    if (id === 'kilika') return buildKilikaSendingVista(this.lowEffects);
     return buildZanarkandCampfireVista(this.lowEffects);
   }
 
-  private mountVista(v: TitleVistaHandle): void {
+  private mountVista(v: AnyTitleVistaHandle): void {
     this.scene.background = new Color(v.fogColor);
     this.scene.fog = new Fog(v.fogColor, v.fogNear, v.fogFar);
     this.scene.add(v.group);
@@ -425,8 +441,19 @@ export class TitleBackdrop {
     this.camera.lookAt(v.baseLook);
   }
 
-  /** Cycle cleanly to the next live 3D Spira vista (Zanarkand Campfire -> Lake Macalania -> Fahrenheit). */
+  /** Queue a specific target vista for the next `cycleVista()` pass (lets TitleScreen apply matching palette). */
+  requestVista(id: TitleVistaId): void {
+    this.pendingNextVista = id;
+  }
+
+  /** Cycle cleanly to the next live 3D Spira vista (Zanarkand -> Macalania -> Fahrenheit -> Kilika Bay). */
   cycleVista(): TitleVistaId {
+    const requested = this.pendingNextVista;
+    this.pendingNextVista = null;
+    if (requested) {
+      this.setVista(requested);
+      return this.vista.id;
+    }
     const idx = TITLE_VISTAS.indexOf(this.vista.id);
     const next = TITLE_VISTAS[(idx + 1) % TITLE_VISTAS.length]!;
     this.setVista(next);
@@ -493,7 +520,14 @@ export class TitleBackdrop {
     }
     this.vista.update(this.clock, reducedMotion ? 0 : step);
 
-    const portraitShift = this.camera.aspect < 0.85 && this.vista.id === 'zanarkand' ? 1.05 : 0;
+    const portraitShift =
+      this.camera.aspect < 0.85
+        ? this.vista.id === 'zanarkand'
+          ? 1.05
+          : this.vista.id === 'kilika'
+            ? 0.55
+            : 0
+        : 0;
     const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.22) * 0.42;
     const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.17) * 0.14;
     const autoCinemaYaw = !reducedMotion && this.cinemaBlend > 0.01 ? Math.sin(this.clock * 0.24) * 0.36 * this.cinemaBlend : 0;
@@ -531,6 +565,7 @@ export class TitleBackdrop {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    delete this.scene.userData['titleBackdrop'];
     this.vista.dispose();
     this.scene.clear();
   }

@@ -133,6 +133,31 @@ export interface PlaySfxOptions {
 
 export type { ParityVoice };
 
+/** Normalized [0..1] live music frequency bands and FFT bins for reactive visuals. */
+export interface FrequencyEnergy {
+  bass: number;
+  mid: number;
+  treble: number;
+  peak: number;
+  bins: number[];
+}
+
+const DEFAULT_ANALYSER_FFT_SIZE = 128;
+const DEFAULT_ANALYSER_BIN_COUNT = DEFAULT_ANALYSER_FFT_SIZE / 2;
+
+function emptyFrequencyEnergy(binCount = DEFAULT_ANALYSER_BIN_COUNT): FrequencyEnergy {
+  return {
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    peak: 0,
+    bins: new Array<number>(binCount).fill(0),
+  };
+}
+
+function clamp01(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -182,7 +207,11 @@ export class AudioManager {
   private readonly warmHold = new MusicWarmHold();
   /** Procedural Spira biome soundscape engine + optional shared bullet-time low-pass filter. */
   private readonly ambience = new SpiraAmbience();
+  private ambienceEnabled = true;
   private slowMoFilter: BiquadFilterNode | null = null;
+  /** Lightweight read-only music spectrum analyser tapped off `musicBus` (never alters audio routing). */
+  private musicAnalyser: AnalyserNode | null = null;
+  private analyserData: Uint8Array<ArrayBuffer> | null = null;
 
   constructor(options: AudioManagerOptions = {}) {
     this.masterVolume = options.masterVolume ?? 0.9;
@@ -207,6 +236,77 @@ export class AudioManager {
 
   get currentMusic(): string | null {
     return this.current?.name ?? null;
+  }
+
+  /** Return the currently active music cue id (playing, decoding, or queued before unlock), or `null`. */
+  getCurrentMusicCue(): string | null {
+    return this.current?.name ?? this.pendingMusic ?? this.queuedMusic?.name ?? null;
+  }
+
+  /**
+   * Read normalized `[0..1]` live music frequency energy (`bass`, `mid`, `treble`, `peak`, `bins`)
+   * from the read-only `AnalyserNode` tapped off the master music bus.
+   * Always returns safe zeroed values if muted, uninitialized, suspended, or headless.
+   */
+  getFrequencyEnergy(): FrequencyEnergy {
+    const analyser = this.musicAnalyser;
+    const data = this.analyserData;
+    const binCount = data?.length ?? DEFAULT_ANALYSER_BIN_COUNT;
+    if (
+      !this.ctx ||
+      !analyser ||
+      !data ||
+      this.muted ||
+      this.ctx.state !== 'running' ||
+      this.musicVolume <= 0 ||
+      this.masterVolume <= 0
+    ) {
+      return emptyFrequencyEnergy(binCount);
+    }
+    try {
+      analyser.getByteFrequencyData(data);
+    } catch {
+      return emptyFrequencyEnergy(binCount);
+    }
+
+    const bins = new Array<number>(binCount);
+    let peak = 0;
+    let bassSum = 0;
+    let bassCount = 0;
+    let midSum = 0;
+    let midCount = 0;
+    let trebleSum = 0;
+    let trebleCount = 0;
+
+    // With fftSize = 128 at 44.1 kHz (~344 Hz/bin across 64 bins):
+    // bass: bins 0..3, mid: bins 4..15, treble: bins 16..47
+    const bassEnd = Math.min(binCount, 4);
+    const midEnd = Math.min(binCount, 16);
+    const trebleEnd = Math.min(binCount, 48);
+
+    for (let i = 0; i < binCount; i++) {
+      const v = clamp01((data[i] ?? 0) / 255);
+      bins[i] = v;
+      if (v > peak) peak = v;
+      if (i < bassEnd) {
+        bassSum += v;
+        bassCount++;
+      } else if (i < midEnd) {
+        midSum += v;
+        midCount++;
+      } else if (i < trebleEnd) {
+        trebleSum += v;
+        trebleCount++;
+      }
+    }
+
+    return {
+      bass: bassCount > 0 ? clamp01(bassSum / bassCount) : 0,
+      mid: midCount > 0 ? clamp01(midSum / midCount) : 0,
+      treble: trebleCount > 0 ? clamp01(trebleSum / trebleCount) : 0,
+      peak: clamp01(peak),
+      bins,
+    };
   }
 
   /** The cue the mixer is heading for: a request still decoding, else the one queued before unlock, else the one playing. */
@@ -247,6 +347,20 @@ export class AudioManager {
     this.dipBus = ctx.createGain();
     this.dipBus.gain.value = 1;
     this.musicBus.connect(this.dipBus);
+    if (typeof ctx.createAnalyser === 'function') {
+      try {
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = DEFAULT_ANALYSER_FFT_SIZE;
+        analyser.smoothingTimeConstant = 0.82;
+        this.musicBus.connect(analyser);
+        const count = Math.max(1, analyser.frequencyBinCount || DEFAULT_ANALYSER_BIN_COUNT);
+        this.musicAnalyser = analyser;
+        this.analyserData = new Uint8Array(new ArrayBuffer(count));
+      } catch {
+        this.musicAnalyser = null;
+        this.analyserData = null;
+      }
+    }
     this.dipBus.connect(this.duckBus);
     if (typeof ctx.createBiquadFilter === 'function') {
       const slowMo = ctx.createBiquadFilter();
@@ -264,7 +378,7 @@ export class AudioManager {
     this.voiceBus.gain.value = this.voiceGain();
     this.voiceBus.connect(this.master);
     this.ambience.attach(ctx, this.master, { externalFilter: this.slowMoFilter, ownsMasterGain: false });
-    this.ambience.setMuted(this.muted);
+    this.ambience.setMuted(this.muted || !this.ambienceEnabled);
     this.syncAmbienceMix();
 
     this.buildSfxReverb(ctx);
@@ -545,6 +659,17 @@ export class AudioManager {
   /** Adjust subtle biome ambience base level in [0, 1] (default 0.17). */
   setAmbienceVolume(value: number): void {
     this.ambience.setVolume(value);
+  }
+
+  /** Toggle procedural Spira biome ambience on/off without altering music or SFX mute state. */
+  setAmbienceEnabled(enabled: boolean): void {
+    this.ambienceEnabled = Boolean(enabled);
+    this.ambience.setMuted(this.muted || !this.ambienceEnabled);
+  }
+
+  /** Whether procedural Spira biome ambience is currently enabled. */
+  get isAmbienceEnabled(): boolean {
+    return this.ambienceEnabled;
   }
 
   private syncAmbienceMix(): void {
@@ -963,7 +1088,7 @@ export class AudioManager {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master) this.master.gain.value = muted ? 0 : this.masterVolume;
-    this.ambience.setMuted(muted);
+    this.ambience.setMuted(muted || !this.ambienceEnabled);
   }
 
   get isMuted(): boolean {
@@ -1041,6 +1166,13 @@ export class AudioManager {
   dispose(): void {
     this.stopMusic(0.05);
     this.ambience.dispose();
+    try {
+      this.musicAnalyser?.disconnect();
+    } catch {
+      /* ignore mock disconnect errors */
+    }
+    this.musicAnalyser = null;
+    this.analyserData = null;
     this.slowMoFilter?.disconnect();
     this.slowMoFilter = null;
     this.loader.dispose();
@@ -1060,3 +1192,13 @@ export class AudioManager {
 
 /** Shared instance — the game only ever needs one. */
 export const audio = new AudioManager();
+
+/** Convenience helper reading live normalized frequency energy off the shared {@link audio} manager. */
+export function getFrequencyEnergy(): FrequencyEnergy {
+  return audio.getFrequencyEnergy();
+}
+
+/** Convenience helper reading the active music cue id off the shared {@link audio} manager. */
+export function getCurrentMusicCue(): string | null {
+  return audio.getCurrentMusicCue();
+}

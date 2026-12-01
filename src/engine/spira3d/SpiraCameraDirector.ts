@@ -142,6 +142,16 @@ const PARTY_CANDIDATE_IDS = [
   'anima',
 ] as const;
 
+const BOSS_CANDIDATE_IDS = [
+  'seymour-flux',
+  'evrae',
+  'yunalesca',
+  'braskas-final-aeon',
+  'wendigo',
+  'bahamut',
+  'mortiorchis',
+] as const;
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -177,7 +187,7 @@ interface FrontArcSpec {
 }
 
 interface ActiveShot {
-  readonly kind: 'opening' | 'turn' | 'action' | 'telegraph' | 'formChange' | 'overdrive' | 'return' | 'victory';
+  readonly kind: 'opening' | 'bossIntro' | 'turn' | 'action' | 'telegraph' | 'formChange' | 'overdrive' | 'return' | 'victory';
   readonly duration: number;
   readonly awaitAt: number;
   readonly holdBreathing?: boolean;
@@ -201,6 +211,13 @@ interface ActiveShot {
 }
 
 export class SpiraCameraDirector {
+  private static readonly byCamera = new WeakMap<BattleCamera, SpiraCameraDirector>();
+
+  /** Retrieve the active SpiraCameraDirector bound to a BattleCamera, if any. */
+  static forCamera(cam: BattleCamera | null | undefined): SpiraCameraDirector | null {
+    return cam ? (SpiraCameraDirector.byCamera.get(cam) ?? null) : null;
+  }
+
   private cam: BattleCamera | null = null;
   private shot: ActiveShot | null = null;
   private clock = 0;
@@ -350,12 +367,137 @@ export class SpiraCameraDirector {
     return new Vector3(this.cfg.partySign * 3.3, 0, 0.4);
   }
 
+  /** Locate the primary boss combatant on stage, falling back to the opposing wing of the arena. */
+  private bossPosition(): Vector3 {
+    for (const id of BOSS_CANDIDATE_IDS) {
+      const p = this.cfg.where(id);
+      if (!p) continue;
+      if (Math.abs(p[0]) > 9) continue;
+      return new Vector3(p[0], p[1], p[2]);
+    }
+    return new Vector3(-this.cfg.partySign * 3.4, 0, -2.4);
+  }
+
+  private writeSceneDirector(dir: SpiraCameraDirector | null): void {
+    const anchor: Object3D | null =
+      this.cfg.vfx?.group ?? this.cfg.glyphs?.group ?? this.cam?.camera.parent ?? null;
+    let root: Object3D | null = anchor;
+    while (root?.parent) root = root.parent;
+    if (root && root.userData) {
+      if (dir) {
+        root.userData['spiraCameraDirector'] = dir;
+      } else if (root.userData['spiraCameraDirector'] === this) {
+        delete root.userData['spiraCameraDirector'];
+      }
+    }
+  }
+
+  /** True while the non-blocking Boss Intro Reveal sweep is running. */
+  get isBossIntroActive(): boolean {
+    return this.shot?.kind === 'bossIntro';
+  }
+
+  /**
+   * Release 91 Arena-Safe Boss Intro Reveal Camera Sweep (~1.5s):
+   * Sweeps smoothly from a dramatic low-angle heroic front-3/4 framing of the boss
+   * (strictly inside the Release 89 open spectator front hemisphere: +Z front,
+   * never behind walls, never clipping the boss, never facing the boss's back)
+   * out into the wide party-vs-boss tactical stance (`cfg.idle`).
+   *
+   * Yields immediately if any combat action camera (melee, spell, summon, overdrive,
+   * telegraph, formChange, victory) starts — never delays gameplay.
+   */
+  playBossIntroSweep(bossPos?: Vector3, partyCenter?: Vector3): void {
+    if (!this.cam) return;
+
+    // Never interrupt an active combat action camera.
+    if (
+      this.shot &&
+      (this.shot.kind === 'action' ||
+        this.shot.kind === 'overdrive' ||
+        this.shot.kind === 'telegraph' ||
+        this.shot.kind === 'formChange' ||
+        this.shot.kind === 'victory')
+    ) {
+      return;
+    }
+
+    const reduced =
+      (typeof document !== 'undefined' && document.documentElement?.classList?.contains('reduce-motion') === true) ||
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    const idlePos = new Vector3(...this.cfg.idle.pos);
+    const idleLook = new Vector3(...this.cfg.idle.look);
+    if (reduced) {
+      this.stop();
+      this.curPos.copy(idlePos);
+      this.curLook.copy(idleLook);
+      this.curFov = this.cfg.idle.fov;
+      this.cam.snapTo('idle');
+      return;
+    }
+
+    const side = this.cfg.partySign;
+    const b = bossPos ? bossPos.clone() : this.bossPosition();
+    const p = partyCenter ? partyCenter.clone() : this.partyCenter();
+
+    // Dramatic low-angle heroic framing strictly in the open front hemisphere (+Z side).
+    const minBossFrontZ = Math.max(b.z + 5.6, 5.2);
+    const fromPos = this.clampSafe(
+      new Vector3(b.x + side * 2.15, Math.max(1.58, b.y + 1.65), Math.max(b.z + 6.4, 5.4)),
+      minBossFrontZ,
+      1.55,
+    );
+    const fromLook = new Vector3(b.x, Math.max(1.9, b.y + 2.35), b.z);
+    const fromFov = Math.max(30, this.cfg.idle.fov - 5.5);
+
+    // Sweeping front-hemisphere mid-arc opening out to show both party and boss.
+    const midPos = this.clampSafe(
+      fromPos.clone().lerp(idlePos, 0.52).add(new Vector3(0, 0.28, 0.65)),
+      5.6,
+      1.85,
+    );
+    const arenaMid = p.clone().lerp(b, 0.55);
+    const midLook = new Vector3(
+      lerp(arenaMid.x, idleLook.x, 0.5),
+      Math.max(1.75, idleLook.y + 0.12),
+      lerp(arenaMid.z, idleLook.z, 0.5),
+    );
+    const midFov = lerp(fromFov, this.cfg.idle.fov, 0.55);
+
+    void this.launch({
+      kind: 'bossIntro',
+      duration: 1.5,
+      awaitAt: 0.05,
+      settleToIdle: true,
+      fromPos,
+      fromLook,
+      fromFov,
+      midPos,
+      midLook,
+      midFov,
+      toPos: idlePos,
+      toLook: idleLook,
+      toFov: this.cfg.idle.fov,
+      rollPeak: -1.15 * side,
+      rate: 1,
+    });
+  }
+
   bind(cam: BattleCamera | null): void {
+    if (this.cam && this.cam !== cam) {
+      SpiraCameraDirector.byCamera.delete(this.cam);
+    }
     this.cam = cam;
     if (!cam) {
+      this.writeSceneDirector(null);
       this.stop();
       return;
     }
+    SpiraCameraDirector.byCamera.set(cam, this);
+    this.writeSceneDirector(this);
     const start = this.cfg.opening[0];
     this.curPos.set(...start.pos);
     this.curLook.set(...start.look);
@@ -484,7 +626,11 @@ export class SpiraCameraDirector {
       this.scratchA.copy(s.fromPos).multiplyScalar(omt * omt);
       this.scratchB.copy(s.midPos).multiplyScalar(2 * omt * e);
       this.curPos.copy(s.toPos).multiplyScalar(e * e).add(this.scratchA).add(this.scratchB);
-      this.curPos.y = Math.max(MIN_CAM_Y, this.curPos.y);
+      if (s.kind === 'bossIntro') {
+        this.clampSafe(this.curPos, 4.4, MIN_CAM_Y);
+      } else {
+        this.curPos.y = Math.max(MIN_CAM_Y, this.curPos.y);
+      }
 
       this.scratchA.copy(s.fromLook).multiplyScalar(omt * omt);
       this.scratchB.copy(s.midLook).multiplyScalar(2 * omt * e);
@@ -523,6 +669,9 @@ export class SpiraCameraDirector {
         ctx.camera.snapTo('idle');
         return true;
       }
+      if (this.shot?.kind === 'bossIntro') {
+        return true;
+      }
       const [k0, k1, k2] = this.cfg.opening;
       return this.launch({
         kind: 'opening',
@@ -552,6 +701,7 @@ export class SpiraCameraDirector {
 
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
       if (actor.side !== 'party' && actor.side !== 'aeon') return false;
+      if (this.shot?.kind === 'bossIntro') return true;
 
       // Subtle ~20% front-3/4 drift from neutral `idle` spotlighting the active hero on the
       // left while preserving the wide open battleground gap & boss clearly on the right!
@@ -1275,6 +1425,10 @@ export class SpiraCameraDirector {
   dispose(): void {
     this.lastUltimateSig = null;
     this.stop();
+    if (this.cam) {
+      SpiraCameraDirector.byCamera.delete(this.cam);
+    }
+    this.writeSceneDirector(null);
     for (const id of this.pendingTimers) clearTimeout(id);
     this.pendingTimers.clear();
     this.callouts?.dispose();

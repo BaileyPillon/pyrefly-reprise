@@ -18,6 +18,8 @@ import {
   AnimationAction,
   AnimationClip,
   AnimationMixer,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -33,12 +35,15 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
+  Points,
   Scene,
   ShaderMaterial,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { audio } from '../../audio/index.ts';
+import { YRP_SHIPPED_DRESS_FOLDERS } from '../../data/yrp-ids.ts';
 import { fetchGlb } from '../lake3d/load.ts';
 import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
@@ -60,6 +65,38 @@ import { createSpiraSkyDome, SPIRA_SKY_THEMES, type SpiraSkyDomeHandle, type Spi
 export type BestiaryCategory = 'boss' | 'guardian' | 'gullwing';
 export type BestiaryAnimKind = 'idle' | 'attack' | 'cast' | 'victory';
 export type BestiaryBadgeTone = 'weak' | 'resist' | 'immune' | 'status' | 'role';
+export type BestiaryLightingMood = 'studio' | 'zanarkand' | 'macalania' | 'kilika';
+export type ShippedYrpDressFolder = (typeof YRP_SHIPPED_DRESS_FOLDERS)[number];
+
+const SHIPPED_DRESS_FOLDER_SET = new Set<string>(YRP_SHIPPED_DRESS_FOLDERS);
+
+export function isShippedYrpDressFolder(folder: string): folder is ShippedYrpDressFolder {
+  return SHIPPED_DRESS_FOLDER_SET.has(folder);
+}
+
+export interface BestiaryLightingMoodOption {
+  readonly id: BestiaryLightingMood;
+  readonly label: string;
+  readonly title: string;
+}
+
+export const BESTIARY_LIGHTING_MOODS: readonly BestiaryLightingMoodOption[] = [
+  { id: 'studio', label: 'Studio', title: 'Crisp Spira Crystal Studio' },
+  { id: 'zanarkand', label: 'Zanarkand', title: 'Warm Zanarkand Sunset & Campfire' },
+  { id: 'macalania', label: 'Macalania', title: 'Moonlit Lake Macalania Aurora' },
+  { id: 'kilika', label: 'Sending', title: 'Kilika Sending Twilight' },
+];
+
+export interface BestiaryDressphereOption {
+  readonly id: string;
+  readonly label: string;
+  readonly folder: ShippedYrpDressFolder;
+  readonly roleNote: string;
+  readonly weaponLabel?: string;
+  readonly specialtyLabel?: string;
+  readonly accentHex?: number;
+  readonly secondaryHex?: number;
+}
 
 export interface BestiaryBadge {
   readonly label: string;
@@ -94,6 +131,8 @@ export interface BestiarySpecimen {
   readonly heroWeaponId?: SpiraHdHeroId;
   /** True when the GLB already carries hand-bone weapons embedded under skeleton locators (FFX-2 armed dresspheres). */
   readonly embeddedWeapons?: boolean;
+  /** Live FFX-2 Dressphere wardrobe entries (strictly verified against `YRP_SHIPPED_DRESS_FOLDERS`). */
+  readonly dresspheres?: readonly BestiaryDressphereOption[];
   readonly displayHeight: number;
   readonly initialYaw: number;
   readonly liftY?: number;
@@ -646,9 +685,61 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     glbPath: 'models-exp/yrp/dress/yuna-gunner/anims.glb',
     fallbackGlbPath: 'models-exp/yrp/yuna-anims.glb',
     embeddedWeapons: true,
+    dresspheres: [
+      {
+        id: 'gunner',
+        label: 'Gunner',
+        folder: 'yuna-gunner',
+        roleNote: 'Twin-pistol marksman · Trigger Happy & Tableturner',
+        weaponLabel: 'Tiny Bee Pistols',
+        specialtyLabel: 'Trigger Happy · Chains',
+        accentHex: 0x7ce6ff,
+        secondaryHex: 0xffa8e2,
+      },
+      {
+        id: 'white-mage',
+        label: 'White Mage',
+        folder: 'yuna-white-mage',
+        roleNote: 'Sacred healer · Curaga, Protect, Shell & Full-Life',
+        weaponLabel: 'White Mage Staff',
+        specialtyLabel: 'Healing & Sacred Wards',
+        accentHex: 0xfff0b8,
+        secondaryHex: 0x8beeff,
+      },
+      {
+        id: 'black-mage',
+        label: 'Black Mage',
+        folder: 'yuna-black-mage',
+        roleNote: 'Elemental arcanist · Four-element -ga spells & Focus',
+        weaponLabel: 'Arcane Rod',
+        specialtyLabel: 'Elemental Burst · Focus',
+        accentHex: 0xb694ff,
+        secondaryHex: 0x76e0ff,
+      },
+      {
+        id: 'warrior',
+        label: 'Warrior',
+        folder: 'yuna-warrior',
+        roleNote: 'Frontline swordfighter · Elemental Swordplay & Breaks',
+        weaponLabel: 'Warrior Broadsword',
+        specialtyLabel: 'Swordplay · Breaks',
+        accentHex: 0xffb26b,
+        secondaryHex: 0xffe48c,
+      },
+      {
+        id: 'thief',
+        label: 'Thief',
+        folder: 'yuna-thief',
+        roleNote: 'Swift dual-dagger scout · Double Strike & Pilfer',
+        weaponLabel: 'Twin Daggers',
+        specialtyLabel: 'First Strike · Pilfer',
+        accentHex: 0x7ef7bc,
+        secondaryHex: 0xffe07a,
+      },
+    ],
     displayHeight: 2.28,
     initialYaw: 0.24,
-    defaultZoom: 4.45,
+    defaultZoom: 5.2,
     shadowRadius: 0.88,
     skyPreset: 'bevelle-vault',
     lookBiome: 'bevelle',
@@ -656,9 +747,9 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     accentHex: 0x7ce6ff,
     secondaryHex: 0xffa8e2,
     clips: {
-      idle: ['APPEAR_00', 'IDLE2'],
-      attack: ['ATTACK1_02', 'ATTACK1_00', 'ATTACK1_01'],
-      cast: ['MAGIC2_02', 'MAGIC2_00', 'MAGIC2_01'],
+      idle: ['APPEAR_00', 'SEQ_001A10F8', 'IDLE2'],
+      attack: ['ATTACK1_02', 'ATTACK1_01', 'ATTACK1_00', 'ATTACK1_03'],
+      cast: ['MAGIC2_02', 'MAGIC1_02', 'MAGIC2_00', 'MAGIC1_00', 'MAGIC2_01', 'MAGIC1_01'],
       victory: ['WIN_00', 'WIN_01'],
       victoryLoop: ['WIN_01'],
     },
@@ -688,9 +779,61 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     glbPath: 'models-exp/yrp/dress/rikku-thief/anims.glb',
     fallbackGlbPath: 'models-exp/yrp/rikku-anims.glb',
     embeddedWeapons: true,
+    dresspheres: [
+      {
+        id: 'thief',
+        label: 'Thief',
+        folder: 'rikku-thief',
+        roleNote: 'High-speed duelist · Double Strike & Pilfer HP/MP',
+        weaponLabel: 'Twin Daggers',
+        specialtyLabel: 'Double Strike · Pilfer',
+        accentHex: 0xffe072,
+        secondaryHex: 0x7af5c4,
+      },
+      {
+        id: 'dark-knight',
+        label: 'Dark Knight',
+        folder: 'rikku-dark-knight',
+        roleNote: 'Armored vanguard · Darkness waves & Gravity strikes',
+        weaponLabel: 'Dark Knight Blade',
+        specialtyLabel: 'Darkness · Iron Guard',
+        accentHex: 0xc98eff,
+        secondaryHex: 0xff7aa8,
+      },
+      {
+        id: 'gunner',
+        label: 'Gunner',
+        folder: 'rikku-gunner',
+        roleNote: 'Rapid-fire scout · Quick Trigger & piercing volleys',
+        weaponLabel: 'Twin Pistols',
+        specialtyLabel: 'Quick Trigger · Chains',
+        accentHex: 0x7ce6ff,
+        secondaryHex: 0xffe072,
+      },
+      {
+        id: 'warrior',
+        label: 'Warrior',
+        folder: 'rikku-warrior',
+        roleNote: 'Agile blade breaker · Armor Break & Sentinel guard',
+        weaponLabel: 'Warrior Blade',
+        specialtyLabel: 'Breaks · Swordplay',
+        accentHex: 0xffaa64,
+        secondaryHex: 0xffe48c,
+      },
+      {
+        id: 'black-mage',
+        label: 'Black Mage',
+        folder: 'rikku-black-mage',
+        roleNote: 'Quick-casting mage · Swift elemental chains & Focus',
+        weaponLabel: 'Black Mage Rod',
+        specialtyLabel: 'Elemental Chains',
+        accentHex: 0x9cd8ff,
+        secondaryHex: 0xd09cff,
+      },
+    ],
     displayHeight: 2.24,
     initialYaw: 0.26,
-    defaultZoom: 4.4,
+    defaultZoom: 5.15,
     shadowRadius: 0.86,
     skyPreset: 'fahrenheit-daylight',
     lookBiome: 'fahrenheit',
@@ -698,9 +841,9 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     accentHex: 0xffe072,
     secondaryHex: 0x7af5c4,
     clips: {
-      idle: ['SEQ_001A10F8', 'IDLE2'],
-      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03'],
-      cast: ['MAGIC2_00', 'MAGIC2_02', 'MAGIC2_01'],
+      idle: ['SEQ_001A10F8', 'APPEAR_00', 'IDLE2'],
+      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03', 'ATTACK1_00'],
+      cast: ['MAGIC2_00', 'MAGIC1_00', 'MAGIC2_02', 'MAGIC1_02', 'MAGIC2_01', 'MAGIC1_01'],
       victory: ['WIN_00', 'WIN_01'],
       victoryLoop: ['WIN_01'],
     },
@@ -730,9 +873,51 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     glbPath: 'models-exp/yrp/dress/paine-warrior/anims.glb',
     fallbackGlbPath: 'models-exp/yrp/paine-anims.glb',
     embeddedWeapons: true,
+    dresspheres: [
+      {
+        id: 'warrior',
+        label: 'Warrior',
+        folder: 'paine-warrior',
+        roleNote: 'Frontline breaker · Armor Break, Power Break & Sentinel',
+        weaponLabel: 'Warrior Broadsword',
+        specialtyLabel: 'Breaks · Swordplay',
+        accentHex: 0xd89eff,
+        secondaryHex: 0xff8ea6,
+      },
+      {
+        id: 'gunner',
+        label: 'Gunner',
+        folder: 'paine-gunner',
+        roleNote: 'Precision marksman · Disciplined twin-pistol chains',
+        weaponLabel: 'Twin Pistols',
+        specialtyLabel: 'Trigger Happy · Precision',
+        accentHex: 0x82e6ff,
+        secondaryHex: 0xd89eff,
+      },
+      {
+        id: 'thief',
+        label: 'Thief',
+        folder: 'paine-thief',
+        roleNote: 'Relentless skirmisher · Twin blades & Borrowed Time',
+        weaponLabel: 'Twin Daggers',
+        specialtyLabel: 'Speed · Pilfer',
+        accentHex: 0x7ef5c4,
+        secondaryHex: 0xd89eff,
+      },
+      {
+        id: 'black-mage',
+        label: 'Black Mage',
+        folder: 'paine-black-mage',
+        roleNote: 'Stoic spellcaster · High-potency elemental strikes & Focus',
+        weaponLabel: 'Black Mage Staff',
+        specialtyLabel: 'High-Potency Arcana',
+        accentHex: 0xb694ff,
+        secondaryHex: 0x80e4ff,
+      },
+    ],
     displayHeight: 2.34,
     initialYaw: 0.24,
-    defaultZoom: 4.55,
+    defaultZoom: 5.25,
     shadowRadius: 0.92,
     skyPreset: 'bevelle-vault',
     lookBiome: 'bevelle',
@@ -740,9 +925,9 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     accentHex: 0xd89eff,
     secondaryHex: 0xff8ea6,
     clips: {
-      idle: ['APPEAR_00', 'IDLE2'],
-      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03'],
-      cast: ['MAGIC2_00', 'MAGIC2_02', 'MAGIC2_01'],
+      idle: ['APPEAR_00', 'SEQ_001A10F8', 'IDLE2'],
+      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03', 'ATTACK1_00'],
+      cast: ['MAGIC2_00', 'MAGIC1_00', 'MAGIC2_02', 'MAGIC1_02', 'MAGIC2_01', 'MAGIC1_01'],
       victory: ['WIN_00', 'WIN_01'],
       victoryLoop: ['WIN_01'],
     },
@@ -863,6 +1048,360 @@ const ORBIT_RING_FRAG = /* glsl */ `
   }
 `;
 
+// ---------------------------------------------------------------------------
+// Soft Volumetric Studio Backdrop Glow Halo (smoothly lerps across 4 moods)
+// ---------------------------------------------------------------------------
+
+const STUDIO_HALO_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv * 2.0 - 1.0;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const STUDIO_HALO_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uOpacity;
+  uniform float uPulse;
+  varying vec2 vUv;
+  void main() {
+    float r = length(vUv);
+    if (r > 1.0) discard;
+    float radial = exp(-r * r * 3.4) * (1.0 - smoothstep(0.65, 1.0, r));
+    float ang = atan(vUv.y, vUv.x);
+    float shimmer = 0.88 + 0.12 * sin(ang * 2.0 + uTime * 0.55);
+    vec3 col = mix(uColorA, uColorB, smoothstep(-0.6, 0.75, vUv.y));
+    float alpha = clamp(radial * shimmer * (uOpacity + uPulse * 0.16), 0.0, 0.65);
+    if (alpha < 0.005) discard;
+    gl_FragColor = vec4(col * (1.05 + uPulse * 0.25), alpha);
+  }
+`;
+
+// ---------------------------------------------------------------------------
+// 3D Prismatic Dressphere Transformation Ribbon Vortex (1.1s, ZERO leaks!)
+// ---------------------------------------------------------------------------
+
+const DRESS_VORTEX_DURATION_SEC = 1.1;
+
+const DRESS_SEAL_FRAG = /* glsl */ `
+  uniform float uProgress;
+  uniform float uTime;
+  uniform vec3 uGold;
+  uniform vec3 uRose;
+  uniform vec3 uCyan;
+  varying vec2 vUv;
+
+  float ring(float r, float c, float w) {
+    return smoothstep(w, 0.0, abs(r - c));
+  }
+
+  void main() {
+    float r = length(vUv);
+    if (r > 1.0) discard;
+    float env = smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.66, 1.0, uProgress));
+    if (env <= 0.002) discard;
+
+    float ang = atan(vUv.y, vUv.x);
+    float spin = ang + uTime * 2.8;
+    float sector = 6.2831853 / 6.0;
+    float localA = mod(spin + sector * 0.5, sector) - sector * 0.5;
+    float hexEdge = ring(cos(localA) * r, 0.66, 0.022) * step(r, 0.84);
+    vec2 nodePos = vec2(cos(localA), sin(localA)) * r;
+    float nodeDot = smoothstep(0.10, 0.02, length(nodePos - vec2(0.76, 0.0)));
+    float outer = ring(r, 0.90, 0.036) + ring(r, 0.76, 0.018) + ring(r, 0.48, 0.020);
+    float waveR = clamp(uProgress * 1.18, 0.0, 1.06);
+    float shock = exp(-pow((r - waveR) * 10.0, 2.0)) * (1.0 - uProgress * 0.6);
+
+    vec3 col = mix(uGold, uRose, 0.5 + 0.5 * sin(spin * 2.0 - uTime * 3.5));
+    col = mix(col, uCyan, smoothstep(0.25, 0.92, r));
+    col = mix(col, vec3(1.0, 0.98, 0.94), clamp(nodeDot * 0.75 + shock * 0.7, 0.0, 1.0));
+    float lum = outer * 0.9 + hexEdge * 0.85 + nodeDot * 1.4 + shock * 0.95;
+    float alpha = clamp(lum * env * 0.9, 0.0, 0.95);
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col * 1.42, alpha);
+  }
+`;
+
+const DRESS_RIBBON_VERT = /* glsl */ `
+  uniform float uProgress;
+  uniform float uTime;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec3 pos = position;
+    float flare = 1.0 + smoothstep(0.55, 1.0, uProgress) * 0.34;
+    float wave = sin(uv.x * 16.0 - uTime * 11.5) * 0.042;
+    vec2 rad = normalize(vec2(pos.x, pos.z) + vec2(1e-4));
+    pos.x = pos.x * flare + rad.x * wave;
+    pos.z = pos.z * flare + rad.y * wave;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+  }
+`;
+
+const DRESS_RIBBON_FRAG = /* glsl */ `
+  uniform float uProgress;
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  varying vec2 vUv;
+
+  void main() {
+    float head = smoothstep(0.0, 0.36, uProgress) * 1.16;
+    float tail = smoothstep(0.46, 0.98, uProgress) * 1.16 - 0.12;
+    float along = smoothstep(head + 0.04, head - 0.16, vUv.x) * smoothstep(tail - 0.14, tail + 0.08, vUv.x);
+    if (along <= 0.002) discard;
+
+    float edge = 1.0 - abs(vUv.y * 2.0 - 1.0);
+    float silk = pow(clamp(edge, 0.0, 1.0), 1.3);
+    float core = pow(clamp(edge, 0.0, 1.0), 4.0);
+
+    float flow = vUv.x * 6.2831853 * 1.65 - uTime * 7.8;
+    vec3 prism = 0.58 + 0.42 * cos(vec3(0.0, 2.094, 4.188) + flow);
+    vec3 col = mix(uColorA, uColorB, clamp(vUv.x, 0.0, 1.0));
+    col = mix(col, prism, 0.45);
+    col = mix(col, vec3(1.0, 0.99, 0.96), core * 0.72);
+
+    float fadeEnds = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.90, 1.0, vUv.x));
+    float alpha = clamp((silk * 0.74 + core * 0.56) * along * fadeEnds, 0.0, 0.92);
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col * 1.48, alpha);
+  }
+`;
+
+const DRESS_SPARKLE_VERT = /* glsl */ `
+  uniform float uProgress;
+  uniform float uTime;
+  attribute vec3 aSeed;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float delay = aSeed.x * 0.24;
+    float localU = clamp((uProgress - delay) / max(0.05, 1.0 - delay), 0.0, 1.0);
+    float spin = aSeed.y * 6.2831853 + localU * (5.2 + aSeed.z * 3.0);
+    float radius = (0.48 + aSeed.z * 0.62) * (1.0 + smoothstep(0.5, 1.0, localU) * 0.48);
+    float y = 0.08 + pow(localU, 0.82) * (2.25 + aSeed.x * 0.85);
+    vec3 pos = vec3(cos(spin) * radius, y, sin(spin) * radius);
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+
+    float env = smoothstep(0.0, 0.16, localU) * (1.0 - smoothstep(0.62, 1.0, localU));
+    float twinkle = 0.62 + 0.38 * sin(uTime * 18.0 + aSeed.y * 42.0);
+    vColor = aColor;
+    vAlpha = env * twinkle;
+    gl_PointSize = clamp((16.0 + aSeed.z * 14.0) * (3.2 / max(1.0, -mvPos.z)) * (0.6 + 0.5 * env), 2.0, 26.0);
+  }
+`;
+
+const DRESS_SPARKLE_FRAG = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha <= 0.01) discard;
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float star = exp(-r * r * 5.2) + exp(-abs(p.x) * 10.0 - abs(p.y) * 2.2) * 0.45 + exp(-abs(p.y) * 10.0 - abs(p.x) * 2.2) * 0.45;
+    vec3 col = mix(vColor, vec3(1.0, 0.99, 0.96), clamp(star * 0.55, 0.0, 1.0));
+    gl_FragColor = vec4(col * 1.4, clamp(star * vAlpha * 0.85, 0.0, 0.96));
+  }
+`;
+
+function createDressHelixGeometry(
+  radiusBottom: number,
+  radiusTop: number,
+  height: number,
+  turns: number,
+  ribbonWidth: number,
+  phaseOffset: number,
+  segments = 60,
+): BufferGeometry {
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const angle = phaseOffset + t * turns * Math.PI * 2;
+    const waist = 1.0 - 0.14 * Math.sin(t * Math.PI);
+    const r = (radiusBottom + (radiusTop - radiusBottom) * t) * waist;
+    const y = 0.06 + t * height;
+    const taper = Math.sin(t * Math.PI);
+    const halfW = ribbonWidth * (0.28 + 0.72 * taper) * 0.5;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+
+    const vBase = i * 6;
+    positions[vBase] = cosA * (r - halfW * 0.24);
+    positions[vBase + 1] = y - halfW;
+    positions[vBase + 2] = sinA * (r - halfW * 0.24);
+    positions[vBase + 3] = cosA * (r + halfW * 0.24);
+    positions[vBase + 4] = y + halfW;
+    positions[vBase + 5] = sinA * (r + halfW * 0.24);
+
+    const uvBase = i * 4;
+    uvs[uvBase] = t;
+    uvs[uvBase + 1] = 0;
+    uvs[uvBase + 2] = t;
+    uvs[uvBase + 3] = 1;
+
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+interface ActiveDressVortex {
+  readonly group: Group;
+  readonly ribbonPivot: Group;
+  readonly crownRing: Mesh;
+  readonly geometries: BufferGeometry[];
+  readonly materials: ShaderMaterial[];
+  readonly height: number;
+  readonly duration: number;
+  age: number;
+}
+
+// ---------------------------------------------------------------------------
+// 4 Live 3D Studio Lighting Moods (smoothly lerped across all 16 specimens)
+// ---------------------------------------------------------------------------
+
+interface LightingMoodTargets {
+  readonly skyPreset: SpiraSkyPreset;
+  readonly fogHex: number;
+  readonly keyHex: number;
+  readonly keyIntensity: number;
+  readonly rimHex: number;
+  readonly rimIntensity: number;
+  readonly fillHex: number;
+  readonly fillIntensity: number;
+  readonly hemiSkyHex: number;
+  readonly hemiGroundHex: number;
+  readonly hemiIntensity: number;
+  readonly pedestalHex: number;
+  readonly pedestalIntensity: number;
+  readonly runeAHex: number;
+  readonly runeBHex: number;
+  readonly haloAHex: number;
+  readonly haloBHex: number;
+  readonly haloOpacity: number;
+}
+
+function resolveLightingMoodTargets(
+  mood: BestiaryLightingMood,
+  spec: BestiarySpecimen,
+  dressOption: BestiaryDressphereOption | null,
+): LightingMoodTargets {
+  const accentA = dressOption?.accentHex ?? spec.accentHex;
+  const accentB = dressOption?.secondaryHex ?? spec.secondaryHex;
+
+  if (mood === 'zanarkand') {
+    return {
+      skyPreset: 'zanarkand-twilight',
+      fogHex: 0x22163b,
+      keyHex: 0xffc174,
+      keyIntensity: 2.42,
+      rimHex: 0xff8642,
+      rimIntensity: 1.86,
+      fillHex: 0x9c76e0,
+      fillIntensity: 1.14,
+      hemiSkyHex: 0xc292e6,
+      hemiGroundHex: 0x361c14,
+      hemiIntensity: 0.90,
+      pedestalHex: 0xff9a48,
+      pedestalIntensity: 2.0,
+      runeAHex: 0xffb85c,
+      runeBHex: 0xb982ff,
+      haloAHex: 0xff9a4c,
+      haloBHex: 0x7e4cc8,
+      haloOpacity: 0.46,
+    };
+  }
+
+  if (mood === 'macalania') {
+    return {
+      skyPreset: 'macalania-aurora',
+      fogHex: 0x081e3b,
+      keyHex: 0xc2f0ff,
+      keyIntensity: 2.18,
+      rimHex: 0x58f7c4,
+      rimIntensity: 1.88,
+      fillHex: 0x5eb2ff,
+      fillIntensity: 1.04,
+      hemiSkyHex: 0x7ce6ff,
+      hemiGroundHex: 0x0d2640,
+      hemiIntensity: 0.94,
+      pedestalHex: 0x5cf2d8,
+      pedestalIntensity: 1.95,
+      runeAHex: 0x5ceeff,
+      runeBHex: 0x68f7be,
+      haloAHex: 0x4ee6d4,
+      haloBHex: 0x2462b8,
+      haloOpacity: 0.44,
+    };
+  }
+
+  if (mood === 'kilika') {
+    return {
+      skyPreset: 'zanarkand-twilight',
+      fogHex: 0x0f1b38,
+      keyHex: 0xdce8ff,
+      keyIntensity: 2.22,
+      rimHex: 0x6ef2e0,
+      rimIntensity: 1.78,
+      fillHex: 0xffc070,
+      fillIntensity: 1.14,
+      hemiSkyHex: 0x98c4e8,
+      hemiGroundHex: 0x281e28,
+      hemiIntensity: 0.92,
+      pedestalHex: 0xffe084,
+      pedestalIntensity: 2.0,
+      runeAHex: 0x6ef0de,
+      runeBHex: 0xffda78,
+      haloAHex: 0x6ef2e0,
+      haloBHex: 0xffc86b,
+      haloOpacity: 0.46,
+    };
+  }
+
+  // Default: 'studio' — Crisp Spira Crystal Studio (cool daylight key + soft gold rim)
+  const goldRim = new Color(0xffdd8e).lerp(new Color(accentA), 0.28).getHex();
+  const crystalFill = new Color(0x88dcff).lerp(new Color(accentB), 0.35).getHex();
+  return {
+    skyPreset: spec.skyPreset,
+    fogHex: SPIRA_SKY_THEMES[spec.skyPreset].mid,
+    keyHex: 0xf0f7ff,
+    keyIntensity: 2.28,
+    rimHex: goldRim,
+    rimIntensity: 1.54,
+    fillHex: crystalFill,
+    fillIntensity: 0.94,
+    hemiSkyHex: 0xbbe2ff,
+    hemiGroundHex: 0x161f34,
+    hemiIntensity: 0.96,
+    pedestalHex: accentA,
+    pedestalIntensity: 1.65,
+    runeAHex: accentA,
+    runeBHex: accentB,
+    haloAHex: accentA,
+    haloBHex: 0xffde96,
+    haloOpacity: 0.32,
+  };
+}
+
 interface LoadedSpecimenRig {
   readonly specimen: BestiarySpecimen;
   readonly root: Group;
@@ -928,6 +1467,8 @@ function disposeObjectTree(root: Object3D, extraMaterials?: ReadonlyArray<{ disp
 export interface BestiaryLoadCallbacks {
   readonly onLoadingChange?: (loading: boolean, specimenId: string) => void;
   readonly onAnimChange?: (kind: BestiaryAnimKind, clipName: string | null) => void;
+  readonly onDressphereChange?: (folder: ShippedYrpDressFolder | null) => void;
+  readonly onLightingMoodChange?: (mood: BestiaryLightingMood) => void;
   readonly onError?: (specimenId: string) => void;
 }
 
@@ -944,6 +1485,8 @@ export class SpiraBestiaryBackdrop {
 
   private readonly pedestalGroup = new Group();
   private readonly runeMat: ShaderMaterial;
+  private readonly backdropHaloMesh: Mesh;
+  private readonly backdropHaloMat: ShaderMaterial;
   private readonly orbitRings: Array<{ mesh: Mesh; mat: ShaderMaterial; speedY: number; speedZ: number }> = [];
   private readonly pedestalUpLight: PointLight;
   private readonly keyLight: DirectionalLight;
@@ -961,14 +1504,35 @@ export class SpiraBestiaryBackdrop {
   private readonly targetAccentA = new Color(0x62f0ff);
   private readonly accentB = new Color(0xffe28a);
   private readonly targetAccentB = new Color(0xffe28a);
+  private readonly targetKeyColor = new Color(0xf0f7ff);
+  private readonly targetRimColor = new Color(0xffdd8e);
+  private readonly targetFillColor = new Color(0x8adfff);
+  private readonly targetHemiSkyColor = new Color(0xbbe2ff);
+  private readonly targetHemiGroundColor = new Color(0x161f34);
+  private readonly targetPedestalColor = new Color(0x62f0ff);
+  private readonly haloColorA = new Color(0x62f0ff);
+  private readonly targetHaloColorA = new Color(0x62f0ff);
+  private readonly haloColorB = new Color(0xffde96);
+  private readonly targetHaloColorB = new Color(0xffde96);
+  private targetKeyIntensity = 2.28;
+  private targetRimIntensity = 1.54;
+  private targetFillIntensity = 0.94;
+  private targetHemiIntensity = 0.96;
+  private targetPedestalIntensity = 1.65;
+  private haloOpacity = 0.32;
+  private targetHaloOpacity = 0.32;
   private readonly lookTarget = new Vector3(0, 1.38, 0);
 
   private targetSkyPreset: SpiraSkyPreset = 'gagazet-squall';
+  private currentLightingMood: BestiaryLightingMood = 'studio';
+  private activeDressFolder: ShippedYrpDressFolder | null = null;
+  private activeDressVortex: ActiveDressVortex | null = null;
   private activeRig: LoadedSpecimenRig | null = null;
   private currentSpecimen: BestiarySpecimen = getBestiarySpecimen('seymour-flux');
   private activeAnim: BestiaryAnimKind = 'idle';
   private loadToken = 0;
   private loading = false;
+  private readonly lowEffects: boolean;
 
   // Smooth turntable orbit & zoom camera state
   private orbitYaw = 0.24;
@@ -991,28 +1555,36 @@ export class SpiraBestiaryBackdrop {
     lowEffects = false,
     callbacks: BestiaryLoadCallbacks = {},
   ) {
+    this.lowEffects = lowEffects;
     this.callbacks = callbacks;
     const initial = getBestiarySpecimen(initialSpecimenId);
     this.currentSpecimen = initial;
-    this.targetSkyPreset = initial.skyPreset;
+    this.activeDressFolder = initial.dresspheres?.[0]?.folder ?? null;
     this.targetOrbitYaw = initial.initialYaw;
     this.orbitYaw = initial.initialYaw;
     this.targetZoomDist = initial.defaultZoom;
     this.zoomDist = initial.defaultZoom;
 
-    const skyTheme = SPIRA_SKY_THEMES[initial.skyPreset];
-    this.bgColor.setHex(skyTheme.mid);
-    this.targetBg.setHex(skyTheme.mid);
-    this.accentA.setHex(initial.accentHex);
-    this.targetAccentA.setHex(initial.accentHex);
-    this.accentB.setHex(initial.secondaryHex);
-    this.targetAccentB.setHex(initial.secondaryHex);
+    const moodInit = resolveLightingMoodTargets(this.currentLightingMood, initial, initial.dresspheres?.[0] ?? null);
+    this.targetSkyPreset = moodInit.skyPreset;
+    this.bgColor.setHex(moodInit.fogHex);
+    this.targetBg.setHex(moodInit.fogHex);
+    this.accentA.setHex(moodInit.runeAHex);
+    this.targetAccentA.setHex(moodInit.runeAHex);
+    this.accentB.setHex(moodInit.runeBHex);
+    this.targetAccentB.setHex(moodInit.runeBHex);
+    this.haloColorA.setHex(moodInit.haloAHex);
+    this.targetHaloColorA.setHex(moodInit.haloAHex);
+    this.haloColorB.setHex(moodInit.haloBHex);
+    this.targetHaloColorB.setHex(moodInit.haloBHex);
+    this.haloOpacity = moodInit.haloOpacity;
+    this.targetHaloOpacity = moodInit.haloOpacity;
 
     this.scene.background = this.bgColor;
     this.scene.fog = new Fog(this.bgColor, 16, 86);
 
     // 1. Animated Spira Sky Dome + Lazy Studio PMREM IBL
-    this.sky = createSpiraSkyDome(initial.skyPreset, 150);
+    this.sky = createSpiraSkyDome(moodInit.skyPreset, 150);
     const origSkyRender = this.sky.mesh.onBeforeRender;
     this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
       origSkyRender.call(this.sky.mesh, renderer, scene, camera, geometry, material, batch);
@@ -1021,7 +1593,7 @@ export class SpiraBestiaryBackdrop {
     this.scene.add(this.sky.mesh);
 
     // 2. Calibrated 3-Point Filmic Studio Key / Rim / Fill Lighting + Real Soft Shadows
-    this.keyLight = new DirectionalLight(0xfff5e8, 2.25);
+    this.keyLight = new DirectionalLight(moodInit.keyHex, moodInit.keyIntensity);
     this.keyLight.position.set(3.8, 6.8, 5.2);
     this.keyLight.castShadow = true;
     const shadowSize = lowEffects ? 1024 : 2048;
@@ -1035,18 +1607,43 @@ export class SpiraBestiaryBackdrop {
     this.keyLight.shadow.bias = -0.0004;
     this.keyLight.shadow.normalBias = 0.02;
 
-    this.rimLight = new DirectionalLight(initial.accentHex, 1.5);
+    this.rimLight = new DirectionalLight(moodInit.rimHex, moodInit.rimIntensity);
     this.rimLight.position.set(-4.6, 4.4, -4.8);
 
-    this.fillLight = new DirectionalLight(initial.secondaryHex, 0.95);
+    this.fillLight = new DirectionalLight(moodInit.fillHex, moodInit.fillIntensity);
     this.fillLight.position.set(-4.2, 2.6, 4.0);
 
-    this.hemiLight = new HemisphereLight(0xb2dcff, 0x161d30, 0.94);
+    this.hemiLight = new HemisphereLight(moodInit.hemiSkyHex, moodInit.hemiGroundHex, moodInit.hemiIntensity);
 
-    this.pedestalUpLight = new PointLight(initial.accentHex, 1.75, 7.5, 1.5);
+    this.pedestalUpLight = new PointLight(moodInit.pedestalHex, moodInit.pedestalIntensity, 7.5, 1.5);
     this.pedestalUpLight.position.set(0, 0.42, 0.45);
 
+    this.applyLightingTargets();
     this.scene.add(this.keyLight, this.rimLight, this.fillLight, this.hemiLight, this.pedestalUpLight);
+
+    // 2b. Soft Studio Backdrop Glow Halo (subtly frames silhouette and lerps cleanly across 4 moods)
+    const haloGeo = new PlaneGeometry(8.6, 8.6);
+    this.backdropHaloMat = new ShaderMaterial({
+      vertexShader: STUDIO_HALO_VERT,
+      fragmentShader: STUDIO_HALO_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: this.haloColorA.clone() },
+        uColorB: { value: this.haloColorB.clone() },
+        uOpacity: { value: this.haloOpacity },
+        uPulse: { value: this.pulse },
+      },
+    });
+    this.backdropHaloMesh = new Mesh(haloGeo, this.backdropHaloMat);
+    this.backdropHaloMesh.position.set(0, 1.8, -5.2);
+    this.backdropHaloMesh.renderOrder = 1;
+    this.ownedGeometries.push(haloGeo);
+    this.ownedMaterials.push(this.backdropHaloMat);
+    this.scene.add(this.backdropHaloMesh);
 
     // 3. Glowing Fayth Astrolabe Turntable Pedestal (real shadow receiver + GLSL rune inlay)
     this.pedestalGroup.name = 'spira-bestiary:pedestal';
@@ -1178,27 +1775,155 @@ export class SpiraBestiaryBackdrop {
     return this.activeRig?.currentClipName ?? null;
   }
 
+  get lightingMood(): BestiaryLightingMood {
+    return this.currentLightingMood;
+  }
+
+  get activeDressphereFolder(): ShippedYrpDressFolder | null {
+    return this.activeDressFolder;
+  }
+
+  /** Switch the live 3D studio lighting mood smoothly across all 16 Bestiary specimens. */
+  setLightingMood(mood: BestiaryLightingMood): void {
+    if (this.disposed) return;
+    this.currentLightingMood = mood;
+    this.applyLightingTargets();
+    this.pulse = Math.max(this.pulse, 0.58);
+    this.callbacks.onLightingMoodChange?.(mood);
+  }
+
+  private resolveActiveDressOption(): BestiaryDressphereOption | null {
+    if (!this.activeDressFolder || !this.currentSpecimen.dresspheres) return null;
+    return this.currentSpecimen.dresspheres.find((d) => d.folder === this.activeDressFolder) ?? null;
+  }
+
+  private applyLightingTargets(): void {
+    const t = resolveLightingMoodTargets(
+      this.currentLightingMood,
+      this.currentSpecimen,
+      this.resolveActiveDressOption(),
+    );
+    this.targetSkyPreset = t.skyPreset;
+    this.targetBg.setHex(t.fogHex);
+    this.targetKeyColor.setHex(t.keyHex);
+    this.targetKeyIntensity = t.keyIntensity;
+    this.targetRimColor.setHex(t.rimHex);
+    this.targetRimIntensity = t.rimIntensity;
+    this.targetFillColor.setHex(t.fillHex);
+    this.targetFillIntensity = t.fillIntensity;
+    this.targetHemiSkyColor.setHex(t.hemiSkyHex);
+    this.targetHemiGroundColor.setHex(t.hemiGroundHex);
+    this.targetHemiIntensity = t.hemiIntensity;
+    this.targetPedestalColor.setHex(t.pedestalHex);
+    this.targetPedestalIntensity = t.pedestalIntensity;
+    this.targetAccentA.setHex(t.runeAHex);
+    this.targetAccentB.setHex(t.runeBHex);
+    this.targetHaloColorA.setHex(t.haloAHex);
+    this.targetHaloColorB.setHex(t.haloBHex);
+    this.targetHaloOpacity = t.haloOpacity;
+  }
+
+  /**
+   * Live FFX-2 Dressphere swap on the active Gullwings specimen:
+   *  1. Validates `folder` strictly against `YRP_SHIPPED_DRESS_FOLDERS` (zero CDN 404s!)
+   *  2. Triggers a 1.1s 3D Prismatic Dressphere Transformation Ribbon Vortex + `'dressphere-swap'` SFX
+   *  3. Streams `models-exp/yrp/dress/<folder>/anims.glb`, applies matte-filmic PBR, grounds/scales
+   *     consistently on the turntable, and plays a celebratory pose settling smoothly into idle.
+   */
+  async setDressphere(folder: string): Promise<void> {
+    if (this.disposed) return;
+    if (!isShippedYrpDressFolder(folder)) return;
+    const spec = this.currentSpecimen;
+    const dressOption = spec.dresspheres?.find((d) => d.folder === folder);
+    if (!dressOption) return;
+
+    const token = ++this.loadToken;
+    this.activeDressFolder = dressOption.folder;
+    this.activeAnim = 'victory';
+    this.applyLightingTargets();
+    this.pulse = 1.0;
+    this.vortexEnergy = 1.0;
+    this.loading = true;
+    this.callbacks.onDressphereChange?.(dressOption.folder);
+    this.callbacks.onLoadingChange?.(true, spec.id);
+
+    audio.playSfx('dressphere-swap');
+    this.spawnDressphereVortex(spec.displayHeight);
+    this.glyphs.spawnCastGlyph([0, 0.02, 0], 'gullwings', 0.96, 1.15);
+
+    const base = spiraBaseUrl();
+    const rel = `models-exp/yrp/dress/${dressOption.folder}/anims.glb`;
+    const bytes = await fetchGlb(`${base}${rel}`);
+    if (!bytes || this.disposed || token !== this.loadToken) {
+      if (token === this.loadToken && !this.disposed) {
+        this.loading = false;
+        this.callbacks.onLoadingChange?.(false, spec.id);
+      }
+      return;
+    }
+
+    let parsed: { scene: Object3D; animations: AnimationClip[] } | null = null;
+    try {
+      const gltf = await this.loader.parseAsync(bytes, '');
+      parsed = { scene: gltf.scene, animations: gltf.animations };
+    } catch (err) {
+      console.warn(`[spira-bestiary] failed to parse dressphere ${rel}:`, err);
+    }
+
+    if (this.disposed || token !== this.loadToken) {
+      if (parsed) disposeObjectTree(parsed.scene);
+      return;
+    }
+
+    if (!parsed) {
+      this.loading = false;
+      this.callbacks.onLoadingChange?.(false, spec.id);
+      this.callbacks.onError?.(spec.id);
+      return;
+    }
+
+    this.clearActiveRig();
+    const rig = this.buildSpecimenRig(spec, parsed.scene, parsed.animations, null);
+    this.activeRig = rig;
+    this.specimenMount.add(rig.root);
+    this.loading = false;
+    this.pulse = 1.0;
+    this.callbacks.onLoadingChange?.(false, spec.id);
+
+    // Strike celebratory Dressphere swap pose (WIN_00) that transitions gracefully into idle
+    const celebrateClip = this.resolveClipName(rig, spec.clips.victory);
+    if (celebrateClip && rig.mixer) {
+      rig.victoryMode = false;
+      this.activeAnim = 'victory';
+      this.playRigClip(rig, celebrateClip, false, 0.14);
+      this.callbacks.onAnimChange?.('victory', rig.currentClipName);
+    } else {
+      this.activeAnim = 'idle';
+      this.callbacks.onAnimChange?.('idle', rig.currentClipName);
+    }
+  }
+
   /** Stream and showcase a specimen by id (cancels any stale in-flight load cleanly). */
   async selectSpecimen(id: string): Promise<void> {
     if (this.disposed) return;
     const spec = getBestiarySpecimen(id);
     const token = ++this.loadToken;
     this.currentSpecimen = spec;
+    this.activeDressFolder = spec.dresspheres?.[0]?.folder ?? null;
     this.activeAnim = 'idle';
-    this.targetSkyPreset = spec.skyPreset;
-    this.targetBg.setHex(SPIRA_SKY_THEMES[spec.skyPreset].mid);
-    this.targetAccentA.setHex(spec.accentHex);
-    this.targetAccentB.setHex(spec.secondaryHex);
+    this.applyLightingTargets();
     this.targetOrbitYaw = spec.initialYaw;
     this.targetOrbitPitch = 0.14;
     this.targetZoomDist = spec.defaultZoom;
     this.pulse = 1.0;
     this.vortexEnergy = 1.0;
     this.loading = true;
+    this.callbacks.onDressphereChange?.(this.activeDressFolder);
     this.callbacks.onLoadingChange?.(true, spec.id);
     this.callbacks.onAnimChange?.('idle', null);
 
-    // Clear the previous specimen immediately and project a brief Fayth invocation pulse
+    // Clear any previous specimen & active transformation vortex cleanly before summoning the new specimen
+    this.clearDressVortex();
     this.clearActiveRig();
     this.glyphs.spawnCastGlyph([0, 0.02, 0], spec.glyphSchool, 0.82, 0.95);
 
@@ -1297,14 +2022,19 @@ export class SpiraBestiaryBackdrop {
                 std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, meshIsWeapon && !isPlushWeapon ? 1.35 : 1.15);
               }
             } else {
+              const isYrpBody = detectEmbeddedWeapons && !meshIsWeapon;
               std.roughness = meshIsWeapon && !isPlushWeapon
                 ? Math.min(0.42, Math.max(0.22, std.roughness || 0.30))
-                : Math.max(0.88, std.roughness || 0.92);
+                : isYrpBody
+                  ? Math.max(0.92, std.roughness || 0.95)
+                  : Math.max(0.88, std.roughness || 0.92);
               std.metalness = meshIsWeapon && !isPlushWeapon
                 ? Math.max(0.62, std.metalness || 0.72)
-                : (std.metalness >= 0.45 ? std.metalness : 0.0);
+                : isYrpBody
+                  ? 0.0
+                  : (std.metalness >= 0.45 ? std.metalness : 0.0);
               if (std.map) {
-                const lift = detectEmbeddedWeapons && !meshIsWeapon ? 0.08 : 0.14;
+                const lift = isYrpBody ? 0.065 : 0.14;
                 std.emissive.setRGB(lift, lift, lift);
                 std.emissiveMap = std.map;
                 std.emissiveIntensity = 1.0;
@@ -1313,7 +2043,7 @@ export class SpiraBestiaryBackdrop {
             const skinBoost = !meshIsWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
             const surface: SpiraMaterialSurface | undefined = meshIsWeapon
               ? (isPlushWeapon ? 'cloth' : 'weapon')
-              : (detectEmbeddedWeapons && /cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
+              : (detectEmbeddedWeapons ? 'cloth' : undefined);
             patchSpiraPbr(std, { biome: 'studio', role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr });
             if (isBrotherhood) patchBrotherhoodWater(std);
             materials.push(std);
@@ -1546,7 +2276,8 @@ export class SpiraBestiaryBackdrop {
   }
 
   private syncCameraPosition(): void {
-    const focusY = this.currentSpecimen.displayHeight * 0.5 + (this.currentSpecimen.liftY ?? 0) * 0.55;
+    const dockOffset = this.currentSpecimen.dresspheres ? -0.09 : 0;
+    const focusY = this.currentSpecimen.displayHeight * 0.5 + (this.currentSpecimen.liftY ?? 0) * 0.55 + dockOffset;
     this.lookTarget.y += (focusY - this.lookTarget.y) * 0.14;
     const cosP = Math.cos(this.orbitPitch);
     const camX = Math.sin(this.orbitYaw) * cosP * this.zoomDist;
@@ -1580,12 +2311,29 @@ export class SpiraBestiaryBackdrop {
     this.bgColor.lerp(this.targetBg, blend);
     this.accentA.lerp(this.targetAccentA, blend);
     this.accentB.lerp(this.targetAccentB, blend);
+    this.haloColorA.lerp(this.targetHaloColorA, blend);
+    this.haloColorB.lerp(this.targetHaloColorB, blend);
+    this.haloOpacity += (this.targetHaloOpacity - this.haloOpacity) * blend;
     if (this.scene.fog instanceof Fog) this.scene.fog.color.copy(this.bgColor);
 
-    this.rimLight.color.copy(this.accentA);
-    this.fillLight.color.copy(this.accentB);
-    this.pedestalUpLight.color.copy(this.accentA);
-    this.pedestalUpLight.intensity = 1.55 + this.pulse * 1.35;
+    this.keyLight.color.lerp(this.targetKeyColor, blend);
+    this.keyLight.intensity += (this.targetKeyIntensity - this.keyLight.intensity) * blend;
+    this.rimLight.color.lerp(this.targetRimColor, blend);
+    this.rimLight.intensity += (this.targetRimIntensity - this.rimLight.intensity) * blend;
+    this.fillLight.color.lerp(this.targetFillColor, blend);
+    this.fillLight.intensity += (this.targetFillIntensity - this.fillLight.intensity) * blend;
+    this.hemiLight.color.lerp(this.targetHemiSkyColor, blend);
+    this.hemiLight.groundColor.lerp(this.targetHemiGroundColor, blend);
+    this.hemiLight.intensity += (this.targetHemiIntensity - this.hemiLight.intensity) * blend;
+    this.pedestalUpLight.color.lerp(this.targetPedestalColor, blend);
+    const pedestalTarget = this.targetPedestalIntensity + this.pulse * 1.25;
+    this.pedestalUpLight.intensity += (pedestalTarget - this.pedestalUpLight.intensity) * blend;
+
+    this.backdropHaloMat.uniforms['uTime']!.value = this.clock;
+    (this.backdropHaloMat.uniforms['uColorA']!.value as Color).copy(this.haloColorA);
+    (this.backdropHaloMat.uniforms['uColorB']!.value as Color).copy(this.haloColorB);
+    this.backdropHaloMat.uniforms['uOpacity']!.value = this.haloOpacity;
+    this.backdropHaloMat.uniforms['uPulse']!.value = this.pulse;
 
     this.runeMat.uniforms['uTime']!.value = this.clock;
     (this.runeMat.uniforms['uColorA']!.value as Color).copy(this.accentA);
@@ -1605,6 +2353,7 @@ export class SpiraBestiaryBackdrop {
 
     updateBrotherhoodWater(this.clock);
     this.glyphs.update(reducedMotion ? 0 : step);
+    this.updateDressVortex(reducedMotion ? step * 2.0 : step);
     this.pyreflies.setVortex(0, 1.35, 0, this.vortexEnergy * 0.85);
     this.pyreflies.update(this.clock);
 
@@ -1633,6 +2382,207 @@ export class SpiraBestiaryBackdrop {
     this.contactShadows.endFrame();
 
     this.syncCameraPosition();
+    // Keep soft studio backdrop halo gracefully framed behind the specimen opposite the camera
+    const haloDist = 5.4;
+    this.backdropHaloMesh.position.set(
+      -Math.sin(this.orbitYaw) * haloDist,
+      this.lookTarget.y + 0.35,
+      -Math.cos(this.orbitYaw) * haloDist,
+    );
+    this.backdropHaloMesh.lookAt(this.camera.position);
+  }
+
+  /**
+   * Spawns a 1.1s 3D Prismatic Dressphere Transformation Ribbon Vortex swirling upward around
+   * the turntable pedestal (golden-rose-cyan translucent ribbons + rising sparkle burst).
+   * Disposes any prior vortex first and cleans up every geometry & material automatically on finish.
+   */
+  private spawnDressphereVortex(height = 2.3): void {
+    this.clearDressVortex();
+
+    const group = new Group();
+    group.name = 'spira-bestiary:dressphere-vortex';
+    const geometries: BufferGeometry[] = [];
+    const materials: ShaderMaterial[] = [];
+
+    const gold = new Color(0xffd872);
+    const rose = new Color(0xff8cd6);
+    const cyan = new Color(0x6ceeff);
+
+    // 1. Grounded Garment Grid Hex-Node Floor Seal
+    const sealGeo = new PlaneGeometry(3.45, 3.45);
+    const sealMat = new ShaderMaterial({
+      vertexShader: PEDESTAL_RUNE_VERT,
+      fragmentShader: DRESS_SEAL_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uProgress: { value: 0 },
+        uTime: { value: 0 },
+        uGold: { value: gold.clone() },
+        uRose: { value: rose.clone() },
+        uCyan: { value: cyan.clone() },
+      },
+    });
+    const sealMesh = new Mesh(sealGeo, sealMat);
+    sealMesh.rotation.x = -Math.PI / 2;
+    sealMesh.position.y = 0.032;
+    sealMesh.renderOrder = 6;
+    group.add(sealMesh);
+    geometries.push(sealGeo);
+    materials.push(sealMat);
+
+    // 2. Three Counter-Spiraling Golden / Rose / Cyan Translucent Silk Ribbon Helices
+    const ribbonPivot = new Group();
+    const h = Math.max(1.8, height * 1.12);
+    const helixSpecs = [
+      { rBot: 0.96, rTop: 0.72, turns: 2.35, width: 0.25, phase: 0, colA: gold, colB: rose },
+      { rBot: 0.78, rTop: 1.02, turns: 2.05, width: 0.20, phase: (Math.PI * 2) / 3, colA: rose, colB: cyan },
+      { rBot: 0.88, rTop: 0.82, turns: 2.55, width: 0.17, phase: (Math.PI * 4) / 3, colA: cyan, colB: gold },
+    ];
+    for (const hs of helixSpecs) {
+      const rGeo = createDressHelixGeometry(
+        hs.rBot,
+        hs.rTop,
+        h,
+        hs.turns,
+        hs.width,
+        hs.phase,
+        this.lowEffects ? 40 : 60,
+      );
+      const rMat = new ShaderMaterial({
+        vertexShader: DRESS_RIBBON_VERT,
+        fragmentShader: DRESS_RIBBON_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        side: DoubleSide,
+        uniforms: {
+          uProgress: { value: 0 },
+          uTime: { value: 0 },
+          uColorA: { value: hs.colA.clone() },
+          uColorB: { value: hs.colB.clone() },
+        },
+      });
+      const rMesh = new Mesh(rGeo, rMat);
+      rMesh.renderOrder = 7;
+      ribbonPivot.add(rMesh);
+      geometries.push(rGeo);
+      materials.push(rMat);
+    }
+    group.add(ribbonPivot);
+
+    // 3. Ascending Prism Crown Ring sweeping from boots to halo apex
+    const crownGeo = new TorusGeometry(0.96, 0.024, 8, this.lowEffects ? 40 : 64);
+    const crownMat = new ShaderMaterial({
+      vertexShader: ORBIT_RING_VERT,
+      fragmentShader: ORBIT_RING_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: gold.clone() },
+        uColorB: { value: cyan.clone() },
+        uPulse: { value: 1.0 },
+      },
+    });
+    const crownRing = new Mesh(crownGeo, crownMat);
+    crownRing.rotation.x = Math.PI / 2;
+    crownRing.position.y = 0.08;
+    crownRing.renderOrder = 8;
+    group.add(crownRing);
+    geometries.push(crownGeo);
+    materials.push(crownMat);
+
+    // 4. Rising Golden-Rose-Cyan Sparkle Burst spiraling around the heroine
+    const sparkleCount = this.lowEffects ? 36 : 72;
+    const sparklePos = new Float32Array(sparkleCount * 3);
+    const sparkleSeed = new Float32Array(sparkleCount * 3);
+    const sparkleCol = new Float32Array(sparkleCount * 3);
+    const palette = [gold, rose, cyan];
+    for (let i = 0; i < sparkleCount; i++) {
+      const i3 = i * 3;
+      const frac = i / sparkleCount;
+      sparklePos[i3] = 0;
+      sparklePos[i3 + 1] = 0;
+      sparklePos[i3 + 2] = 0;
+      // Deterministic golden-ratio spiral dispersion (reproducible & visually even)
+      sparkleSeed[i3] = (i * 0.6180339887) % 1;
+      sparkleSeed[i3 + 1] = frac;
+      sparkleSeed[i3 + 2] = ((i * 0.3819660113) + 0.17) % 1;
+      const c = palette[i % palette.length]!;
+      sparkleCol[i3] = c.r;
+      sparkleCol[i3 + 1] = c.g;
+      sparkleCol[i3 + 2] = c.b;
+    }
+    const sparkleGeo = new BufferGeometry();
+    sparkleGeo.setAttribute('position', new BufferAttribute(sparklePos, 3));
+    sparkleGeo.setAttribute('aSeed', new BufferAttribute(sparkleSeed, 3));
+    sparkleGeo.setAttribute('aColor', new BufferAttribute(sparkleCol, 3));
+    const sparkleMat = new ShaderMaterial({
+      vertexShader: DRESS_SPARKLE_VERT,
+      fragmentShader: DRESS_SPARKLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: {
+        uProgress: { value: 0 },
+        uTime: { value: 0 },
+      },
+    });
+    const sparklePoints = new Points(sparkleGeo, sparkleMat);
+    sparklePoints.frustumCulled = false;
+    sparklePoints.renderOrder = 9;
+    group.add(sparklePoints);
+    geometries.push(sparkleGeo);
+    materials.push(sparkleMat);
+
+    this.scene.add(group);
+    this.activeDressVortex = {
+      group,
+      ribbonPivot,
+      crownRing,
+      geometries,
+      materials,
+      height: h,
+      duration: DRESS_VORTEX_DURATION_SEC,
+      age: 0,
+    };
+  }
+
+  private updateDressVortex(dt: number): void {
+    const v = this.activeDressVortex;
+    if (!v) return;
+    v.age += Math.max(0, dt);
+    if (v.age >= v.duration) {
+      this.clearDressVortex();
+      return;
+    }
+
+    const u = Math.min(1, v.age / v.duration);
+    v.ribbonPivot.rotation.y += dt * (5.4 - u * 1.9);
+    const sweepEase = 1 - Math.pow(1 - Math.min(1, u / 0.82), 2.2);
+    v.crownRing.position.y = 0.08 + sweepEase * v.height * 0.98;
+    v.crownRing.scale.setScalar(1.0 + Math.sin(u * Math.PI) * 0.22);
+
+    for (const mat of v.materials) {
+      if (mat.uniforms['uProgress']) mat.uniforms['uProgress'].value = u;
+      if (mat.uniforms['uTime']) mat.uniforms['uTime'].value = v.age;
+      if (mat.uniforms['uPulse']) mat.uniforms['uPulse'].value = Math.max(0, 1 - u);
+    }
+  }
+
+  private clearDressVortex(): void {
+    const v = this.activeDressVortex;
+    if (!v) return;
+    v.group.removeFromParent();
+    for (const g of v.geometries) g.dispose();
+    for (const m of v.materials) m.dispose();
+    this.activeDressVortex = null;
   }
 
   private clearActiveRig(): void {
@@ -1646,6 +2596,7 @@ export class SpiraBestiaryBackdrop {
     if (this.disposed) return;
     this.disposed = true;
     this.loadToken++;
+    this.clearDressVortex();
     this.clearActiveRig();
     this.pyreflies.dispose();
     this.glyphs.dispose();

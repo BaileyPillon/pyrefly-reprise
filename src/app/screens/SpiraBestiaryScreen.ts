@@ -18,11 +18,15 @@ import { audio } from '../../audio/index.ts';
 import { escapeHtml } from '../../ui/common/html.ts';
 import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
 import {
+  BESTIARY_LIGHTING_MOODS,
   BESTIARY_SPECIMENS,
   getBestiarySpecimen,
   SpiraBestiaryBackdrop,
   type BestiaryAnimKind,
+  type BestiaryDressphereOption,
+  type BestiaryLightingMood,
   type BestiarySpecimen,
+  type ShippedYrpDressFolder,
 } from '../../engine/spira3d/SpiraBestiaryBackdrop.ts';
 
 export interface SpiraBestiaryScreenOptions {
@@ -44,6 +48,8 @@ export class SpiraBestiaryScreen extends Screen {
 
   private backdrop: SpiraBestiaryBackdrop | null = null;
   private selectedId: string;
+  private activeDressFolder: ShippedYrpDressFolder | null = null;
+  private lightingMood: BestiaryLightingMood = 'studio';
   private activeAnim: BestiaryAnimKind = 'idle';
   private loading = false;
   private autoRotate = true;
@@ -148,6 +154,8 @@ export class SpiraBestiaryScreen extends Screen {
       this.toggleAutoRotate();
     } else if (e.code === 'KeyR') {
       this.resetCamera();
+    } else if (e.code === 'KeyL') {
+      this.cycleLightingMood();
     } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
       this.backdrop?.addZoomDelta(-0.45);
     } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
@@ -157,7 +165,9 @@ export class SpiraBestiaryScreen extends Screen {
 
   constructor(private readonly opts: SpiraBestiaryScreenOptions = {}) {
     super();
-    this.selectedId = getBestiarySpecimen(opts.initialSpecimenId ?? 'seymour-flux').id;
+    const initial = getBestiarySpecimen(opts.initialSpecimenId ?? 'seymour-flux');
+    this.selectedId = initial.id;
+    this.activeDressFolder = initial.dresspheres?.[0]?.folder ?? null;
   }
 
   override enter(): void {
@@ -194,6 +204,15 @@ export class SpiraBestiaryScreen extends Screen {
           onAnimChange: (kind) => {
             this.activeAnim = kind;
             this.syncAnimButtons();
+          },
+          onDressphereChange: (folder) => {
+            this.activeDressFolder = folder;
+            this.syncWardrobeDom();
+            this.syncDossierDom();
+          },
+          onLightingMoodChange: (mood) => {
+            this.lightingMood = mood;
+            this.syncLightingButtons();
           },
         });
         this.backdrop.setAutoRotate(this.autoRotate);
@@ -264,6 +283,14 @@ export class SpiraBestiaryScreen extends Screen {
         this.playAnimation(kind);
         continue;
       }
+      if (action.startsWith('bestiary:dress:')) {
+        this.selectDressphere(action.slice('bestiary:dress:'.length));
+        continue;
+      }
+      if (action.startsWith('bestiary:lighting:')) {
+        this.selectLightingMood(action.slice('bestiary:lighting:'.length) as BestiaryLightingMood);
+        continue;
+      }
     }
 
     // Gamepad navigation & back support (keyboard is already handled immediately via claimKeyboard)
@@ -295,6 +322,14 @@ export class SpiraBestiaryScreen extends Screen {
       this.playAnimation(kind);
       return true;
     }
+    if (name.startsWith('bestiary:dress:')) {
+      this.selectDressphere(name.slice('bestiary:dress:'.length));
+      return true;
+    }
+    if (name.startsWith('bestiary:lighting:')) {
+      this.selectLightingMood(name.slice('bestiary:lighting:'.length) as BestiaryLightingMood);
+      return true;
+    }
     if (name === 'bestiary:reset') {
       this.resetCamera();
       return true;
@@ -306,6 +341,8 @@ export class SpiraBestiaryScreen extends Screen {
     return {
       specimenId: this.selectedId,
       specimenCount: BESTIARY_SPECIMENS.length,
+      dressphereFolder: this.activeDressFolder,
+      lightingMood: this.lightingMood,
       animation: this.activeAnim,
       clipName: this.backdrop?.activeClipName ?? null,
       loading: this.loading,
@@ -348,10 +385,46 @@ export class SpiraBestiaryScreen extends Screen {
     const spec = getBestiarySpecimen(id);
     if (spec.id === this.selectedId) return;
     this.selectedId = spec.id;
+    this.activeDressFolder = spec.dresspheres?.[0]?.folder ?? null;
     this.activeAnim = 'idle';
     audio.playSfx('cursor-move');
     void this.backdrop?.selectSpecimen(spec.id);
     this.syncSelectionDom();
+  }
+
+  private getActiveDressOption(spec: BestiarySpecimen): BestiaryDressphereOption | null {
+    const list = spec.dresspheres;
+    if (!list || list.length === 0) return null;
+    return list.find((d) => d.folder === this.activeDressFolder) ?? list[0]!;
+  }
+
+  private selectDressphere(folder: string): void {
+    const spec = getBestiarySpecimen(this.selectedId);
+    const opt = spec.dresspheres?.find((d) => d.folder === folder);
+    if (!opt || opt.folder === this.activeDressFolder) return;
+    this.activeDressFolder = opt.folder;
+    if (this.backdrop) {
+      void this.backdrop.setDressphere(opt.folder);
+    } else {
+      audio.playSfx('dressphere-swap');
+    }
+    this.syncWardrobeDom();
+    this.syncDossierDom();
+  }
+
+  private selectLightingMood(mood: BestiaryLightingMood): void {
+    if (!BESTIARY_LIGHTING_MOODS.some((m) => m.id === mood)) return;
+    if (mood === this.lightingMood) return;
+    this.lightingMood = mood;
+    audio.playSfx('cursor-move');
+    this.backdrop?.setLightingMood(mood);
+    this.syncLightingButtons();
+  }
+
+  private cycleLightingMood(): void {
+    const idx = BESTIARY_LIGHTING_MOODS.findIndex((m) => m.id === this.lightingMood);
+    const next = BESTIARY_LIGHTING_MOODS[(idx + 1) % BESTIARY_LIGHTING_MOODS.length]!;
+    this.selectLightingMood(next.id);
   }
 
   private stepSpecimen(delta: number): void {
@@ -422,6 +495,13 @@ export class SpiraBestiaryScreen extends Screen {
       </div>
     `;
 
+    const lightingButtonsHtml = BESTIARY_LIGHTING_MOODS.map(
+      (m) => `
+      <button type="button" class="spira-bestiary__mood-btn${m.id === this.lightingMood ? ' spira-bestiary__mood-btn--active' : ''}" data-lighting="${m.id}" data-action="bestiary:lighting:${m.id}" title="${escapeHtml(m.title)}" aria-pressed="${String(m.id === this.lightingMood)}">
+        ${escapeHtml(m.label)}
+      </button>`,
+    ).join('');
+
     const animButtonsHtml = ANIM_BUTTONS.map(
       (b) => `
       <button type="button" class="spira-bestiary__anim-btn" data-anim="${b.kind}" data-action="bestiary:anim:${b.kind}">
@@ -436,6 +516,10 @@ export class SpiraBestiaryScreen extends Screen {
           <div class="spira-bestiary__brand">
             <div class="spira-bestiary__eyebrow">✦ Spira 3D Bestiary</div>
             <div class="spira-bestiary__sub">Guardian Model Studio</div>
+          </div>
+          <div class="spira-bestiary__lighting" role="group" aria-label="Studio Lighting Mood">
+            <span class="spira-bestiary__lighting-lbl">Lighting</span>
+            ${lightingButtonsHtml}
           </div>
           <div class="spira-bestiary__tools">
             <button type="button" class="spira-bestiary__pill${this.autoRotate ? ' spira-bestiary__pill--active' : ''}" data-action="bestiary:spin" aria-pressed="${String(this.autoRotate)}">
@@ -465,10 +549,11 @@ export class SpiraBestiaryScreen extends Screen {
             <span>Summoning 3D Model…</span>
           </div>
           <div class="spira-bestiary__dock">
+            <div class="spira-bestiary__wardrobe" role="group" aria-label="Garment Grid Dressphere Wardrobe" hidden></div>
             <div class="spira-bestiary__anims" role="group" aria-label="Animation Controls">
               ${animButtonsHtml}
             </div>
-            <div class="spira-bestiary__hint">Drag to Spin 360° · Scroll to Zoom · ↑↓ Switch Model · 1–4 Animate · Esc Back</div>
+            <div class="spira-bestiary__hint">Drag to Spin 360° · Scroll to Zoom · ↑↓ Model · 1–4 Animate · L Lighting · Esc Back</div>
           </div>
         </section>
 
@@ -488,66 +573,127 @@ export class SpiraBestiaryScreen extends Screen {
       }
     }
 
-    const dossier = this.root.querySelector<HTMLElement>('.spira-bestiary__dossier');
-    if (dossier) {
-      const catLabel =
-        spec.category === 'boss'
-          ? 'Flagship Boss'
-          : spec.category === 'gullwing'
-            ? 'Gullwings · FFX-2'
-            : 'Guardian of Spira';
-      const catMod =
-        spec.category === 'guardian'
-          ? ' spira-bestiary__cat-tag--guardian'
-          : spec.category === 'gullwing'
-            ? ' spira-bestiary__cat-tag--gullwing'
-            : '';
-      const statsHtml = spec.stats
-        .map(
-          (st) => `
-          <div class="spira-bestiary__stat">
-            <span class="spira-bestiary__stat-k">${escapeHtml(st.key)}</span>
-            <span class="spira-bestiary__stat-v">${escapeHtml(st.value)}</span>
-          </div>`,
-        )
-        .join('');
-      const badgesHtml = spec.badges
-        .map(
-          (b) => `<span class="spira-bestiary__badge spira-bestiary__badge--${b.tone}">${escapeHtml(b.label)}</span>`,
-        )
-        .join('');
-
-      dossier.innerHTML = `
-        <div class="spira-bestiary__meta-row">
-          <span class="spira-bestiary__cat-tag${catMod}">${escapeHtml(catLabel)}</span>
-          <span class="spira-bestiary__era">${escapeHtml(spec.era)}</span>
-        </div>
-        <h2 class="spira-bestiary__name">${escapeHtml(spec.name)}</h2>
-        <div class="spira-bestiary__epithet">${escapeHtml(spec.subtitle)}</div>
-        <div class="spira-bestiary__where">${escapeHtml(spec.roleOrLocation)}</div>
-
-        <div class="spira-bestiary__stats">${statsHtml}</div>
-
-        <div class="spira-bestiary__section">
-          <div class="spira-bestiary__sec-lbl">Sensor · Scan</div>
-          <blockquote class="spira-bestiary__sensor">“${escapeHtml(spec.sensorLine)}”</blockquote>
-          <p class="spira-bestiary__lore">${escapeHtml(spec.scanLore)}</p>
-        </div>
-
-        <div class="spira-bestiary__section">
-          <div class="spira-bestiary__sec-lbl">Affinities & Tactical Profile</div>
-          <div class="spira-bestiary__badges">${badgesHtml}</div>
-        </div>
-
-        <div class="spira-bestiary__section">
-          <div class="spira-bestiary__sec-lbl">Field Counsel</div>
-          <p class="spira-bestiary__tactic">${escapeHtml(spec.tacticalNote)}</p>
-        </div>
-      `;
-    }
-
+    this.syncWardrobeDom();
+    this.syncDossierDom();
+    this.syncLightingButtons();
     this.syncAnimButtons();
     this.syncLoadingBadge();
+  }
+
+  private syncWardrobeDom(): void {
+    const el = this.root.querySelector<HTMLElement>('.spira-bestiary__wardrobe');
+    if (!el) return;
+    const spec = getBestiarySpecimen(this.selectedId);
+    const list = spec.dresspheres;
+    if (!list || list.length === 0) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    const active = this.getActiveDressOption(spec)!;
+    const pillsHtml = list
+      .map(
+        (d) => `
+        <button type="button" class="spira-bestiary__dress-btn${d.folder === active.folder ? ' spira-bestiary__dress-btn--active' : ''}" data-dress="${escapeHtml(d.folder)}" data-action="bestiary:dress:${escapeHtml(d.folder)}" aria-pressed="${String(d.folder === active.folder)}">
+          ${escapeHtml(d.label)}
+        </button>`,
+      )
+      .join('');
+
+    el.hidden = false;
+    el.innerHTML = `
+      <div class="spira-bestiary__wardrobe-hdr">
+        <span class="spira-bestiary__wardrobe-lbl">✦ Garment Grid · Dressphere</span>
+        <span class="spira-bestiary__wardrobe-note">${escapeHtml(active.roleNote)}</span>
+      </div>
+      <div class="spira-bestiary__wardrobe-pills">${pillsHtml}</div>
+    `;
+  }
+
+  private syncDossierDom(): void {
+    const spec = getBestiarySpecimen(this.selectedId);
+    const dossier = this.root.querySelector<HTMLElement>('.spira-bestiary__dossier');
+    if (!dossier) return;
+
+    const activeDress = this.getActiveDressOption(spec);
+    const displayName = activeDress
+      ? `${spec.name.replace(/\s*\([^)]*\)\s*$/, '')} (${activeDress.label})`
+      : spec.name;
+    const displaySubtitle = activeDress
+      ? `Gullwings · ${activeDress.label}`
+      : spec.subtitle;
+    const displayWhere = activeDress ? activeDress.roleNote : spec.roleOrLocation;
+    const displayStats = activeDress
+      ? spec.stats.map((st) => {
+          if (st.key === 'DRESSPHERE') return { key: st.key, value: activeDress.label };
+          if (st.key === 'WEAPON' && activeDress.weaponLabel) return { key: st.key, value: activeDress.weaponLabel };
+          if (st.key === 'SPECIALTY' && activeDress.specialtyLabel) return { key: st.key, value: activeDress.specialtyLabel };
+          return st;
+        })
+      : spec.stats;
+
+    const catLabel =
+      spec.category === 'boss'
+        ? 'Flagship Boss'
+        : spec.category === 'gullwing'
+          ? 'Gullwings · FFX-2'
+          : 'Guardian of Spira';
+    const catMod =
+      spec.category === 'guardian'
+        ? ' spira-bestiary__cat-tag--guardian'
+        : spec.category === 'gullwing'
+          ? ' spira-bestiary__cat-tag--gullwing'
+          : '';
+    const statsHtml = displayStats
+      .map(
+        (st) => `
+        <div class="spira-bestiary__stat">
+          <span class="spira-bestiary__stat-k">${escapeHtml(st.key)}</span>
+          <span class="spira-bestiary__stat-v">${escapeHtml(st.value)}</span>
+        </div>`,
+      )
+      .join('');
+    const badgesHtml = spec.badges
+      .map(
+        (b) => `<span class="spira-bestiary__badge spira-bestiary__badge--${b.tone}">${escapeHtml(b.label)}</span>`,
+      )
+      .join('');
+
+    dossier.innerHTML = `
+      <div class="spira-bestiary__meta-row">
+        <span class="spira-bestiary__cat-tag${catMod}">${escapeHtml(catLabel)}</span>
+        <span class="spira-bestiary__era">${escapeHtml(spec.era)}</span>
+      </div>
+      <h2 class="spira-bestiary__name">${escapeHtml(displayName)}</h2>
+      <div class="spira-bestiary__epithet">${escapeHtml(displaySubtitle)}</div>
+      <div class="spira-bestiary__where">${escapeHtml(displayWhere)}</div>
+
+      <div class="spira-bestiary__stats">${statsHtml}</div>
+
+      <div class="spira-bestiary__section">
+        <div class="spira-bestiary__sec-lbl">Sensor · Scan</div>
+        <blockquote class="spira-bestiary__sensor">“${escapeHtml(spec.sensorLine)}”</blockquote>
+        <p class="spira-bestiary__lore">${escapeHtml(spec.scanLore)}</p>
+      </div>
+
+      <div class="spira-bestiary__section">
+        <div class="spira-bestiary__sec-lbl">Affinities & Tactical Profile</div>
+        <div class="spira-bestiary__badges">${badgesHtml}</div>
+      </div>
+
+      <div class="spira-bestiary__section">
+        <div class="spira-bestiary__sec-lbl">Field Counsel</div>
+        <p class="spira-bestiary__tactic">${escapeHtml(spec.tacticalNote)}</p>
+      </div>
+    `;
+  }
+
+  private syncLightingButtons(): void {
+    for (const btn of this.root.querySelectorAll<HTMLElement>('.spira-bestiary__mood-btn[data-lighting]')) {
+      const active = btn.dataset['lighting'] === this.lightingMood;
+      btn.classList.toggle('spira-bestiary__mood-btn--active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
   }
 
   private syncAnimButtons(): void {

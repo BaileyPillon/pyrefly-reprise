@@ -1,7 +1,7 @@
 /**
  * Procedural Cinema SFX Bank for Echoes of Spira (`src/audio/sfx/spiraCinema.ts`).
  *
- * Four handcrafted, 100% procedural DSP sound-design cues — zero external audio
+ * Six handcrafted, 100% procedural DSP sound-design cues — zero external audio
  * files and zero synthetic voices — tuned to Spira's B-minor / D-major prism
  * harmonic palette so they sit naturally inside the orchestral concert hall:
  *
@@ -13,6 +13,12 @@
  *                                   luminous harmonic decay.
  *   - `'dressphere-swap'` (~0.42s): Bright FFX-2 Garment Grid prismatic
  *                                   ascending chime flourish.
+ *   - `'sending-chime'`   (~1.60s): Ethereal FFX Kilika Sending pentatonic
+ *                                   harp/celesta glissando with shimmering
+ *                                   water-bell harmonics.
+ *   - `'boss-intro-horn'` (~1.50s): Deep cinematic low-brass + subtle taiko
+ *                                   resonance swell for Flagship Boss Intro
+ *                                   Title Cards.
  *
  * Every cue is deterministic, Nyquist-safe across any sample rate (8 kHz..96 kHz),
  * soft-clipped and peak-normalised cleanly below full scale (<= 0.92).
@@ -556,6 +562,262 @@ function renderDressphereSwap(sampleRate: number): Stereo {
   });
 }
 
+/**
+ * 5. `'sending-chime'` (~1.60s):
+ *    Ethereal FFX Kilika Sending pentatonic harp/celesta glissando with
+ *    shimmering water-bell harmonics and moonlit bay air wash.
+ */
+function renderSendingChime(sampleRate: number): Stereo {
+  const dur = 1.6;
+  const out = makeStereo(Math.max(2, Math.ceil(dur * sampleRate)));
+
+  // Soft moonlit Kilika water-shimmer air bed tying the glissando together
+  const waterMist = noiseBurst(sampleRate, {
+    dur: 1.48,
+    freq: clampFreq(1150, sampleRate),
+    freqTo: clampFreq(2950, sampleRate),
+    q: 0.9,
+    attack: 0.14,
+    hold: 0.25,
+    curve: 2.3,
+    gain: 0.11,
+    highpass: clampFreq(620, sampleRate),
+    seed: 9103,
+  });
+  sweepPan(waterMist, -0.35, 0.35);
+  mixAt(out, waterMist, 0.02, sampleRate, 1, 0);
+
+  // Warm translucent Sending harmonic halo (D3 + A3 + B3)
+  const haloVoices: ReadonlyArray<readonly [number, number, number]> = [
+    [146.83, -0.34, 0.2],
+    [220.0, 0.32, 0.18],
+    [246.94, 0.0, 0.16],
+  ];
+  for (const [hz, pan, gain] of haloVoices) {
+    const pad = tone(sampleRate, {
+      freq: clampFreq(hz, sampleRate),
+      wave: 'sine',
+      dur: 1.44,
+      attack: 0.16,
+      hold: 0.32,
+      curve: 2.6,
+      vibrato: 0.0045,
+      vibratoRate: 4.8,
+      gain,
+    });
+    mixAt(out, pad, 0.04, sampleRate, 1, pan);
+  }
+
+  // Ascending D-major / B-minor pentatonic harp & celesta glissando
+  const pentatonicHz = [
+    246.94, // B3
+    293.66, // D4
+    329.63, // E4
+    369.99, // F#4
+    440.0, // A4
+    493.88, // B4
+    587.33, // D5
+    659.25, // E5
+    739.99, // F#5
+    880.0, // A5
+    987.77, // B5
+    1174.66, // D6
+    1479.98, // F#6
+  ];
+  const count = pentatonicHz.length;
+  for (let i = 0; i < count; i++) {
+    const progress = i / (count - 1);
+    const at = 0.02 + Math.pow(progress, 0.94) * 0.78;
+    const rem = Math.max(0.18, dur - at - 0.04);
+    const baseHz = pentatonicHz[i]!;
+    const pan = -0.62 + progress * 1.24;
+
+    // Warm plucked harp body
+    const harp = fmTone(sampleRate, {
+      freq: clampFreq(baseHz, sampleRate),
+      ratio: 2.002,
+      index: 0.56 - progress * 0.16,
+      indexTo: 0.05,
+      dur: Math.min(rem, 0.72),
+      attack: 0.006,
+      curve: 3.1,
+      gain: 0.24 + progress * 0.05,
+    });
+    mixAt(out, harp, at, sampleRate, 1, pan);
+
+    // Celesta / water-bell shimmering upper harmonic
+    const bellHz = baseHz * 2;
+    if (bellHz < sampleRate * 0.43) {
+      const celesta = fmTone(sampleRate, {
+        freq: bellHz,
+        ratio: i % 2 === 0 ? 3.003 : 2.756,
+        index: 0.34,
+        indexTo: 0.04,
+        dur: Math.min(rem, 0.62),
+        attack: 0.008,
+        curve: 3.5,
+        gain: 0.13 + progress * 0.03,
+      });
+      mixAt(out, celesta, at + 0.008, sampleRate, 1, -pan * 0.45);
+    }
+  }
+
+  // Apex water-bell harmonic bloom floating into stillness
+  const waterBells: ReadonlyArray<readonly [number, number, number, number]> = [
+    [1174.66, 0.74, -0.44, 0.24],
+    [1479.98, 0.8, 0.44, 0.22],
+    [1760.0, 0.87, -0.22, 0.17],
+    [1975.53, 0.93, 0.24, 0.14],
+  ];
+  for (const [hz, at, pan, gain] of waterBells) {
+    if (hz >= sampleRate * 0.44) continue;
+    const rem = Math.max(0.22, dur - at - 0.04);
+    const bell = fmTone(sampleRate, {
+      freq: hz,
+      ratio: 2.005,
+      index: 0.45,
+      indexTo: 0.03,
+      dur: rem,
+      attack: 0.014,
+      curve: 2.7,
+      gain,
+    });
+    mixAt(out, bell, at, sampleRate, 1, pan);
+  }
+
+  return finalizeCue(out, sampleRate, {
+    topHz: 11800,
+    attackSec: 0.012,
+    releaseSec: 0.14,
+    targetPeak: 0.82,
+    width: 1.18,
+  });
+}
+
+/**
+ * 6. `'boss-intro-horn'` (~1.50s):
+ *    Deep cinematic low-brass + subtle taiko resonance swell for Flagship Boss
+ *    Intro Title Cards (clean headroom, zero clipping, zero synthetic voices).
+ */
+function renderBossIntroHorn(sampleRate: number): Stereo {
+  const dur = 1.5;
+  const out = makeStereo(Math.max(2, Math.ceil(dur * sampleRate)));
+
+  // Subtle ceremonial taiko resonance strike opening the boss title card
+  const taikoSub = tone(sampleRate, {
+    freq: clampFreq(86, sampleRate),
+    toFreq: clampFreq(41.2, sampleRate),
+    glide: 0.55,
+    wave: 'sine',
+    dur: 0.52,
+    attack: 0.008,
+    hold: 0.08,
+    curve: 3.1,
+    gain: 0.54,
+  });
+  mixAt(out, taikoSub, 0.015, sampleRate, 1, 0);
+
+  const taikoBody = tone(sampleRate, {
+    freq: clampFreq(142, sampleRate),
+    toFreq: clampFreq(66, sampleRate),
+    glide: 0.65,
+    wave: 'tri',
+    cutoff: clampFreq(340, sampleRate),
+    cutoffTo: clampFreq(110, sampleRate),
+    resonance: 1.1,
+    drive: 1.35,
+    dur: 0.34,
+    attack: 0.007,
+    curve: 3.8,
+    gain: 0.34,
+  });
+  mixAt(out, taikoBody, 0.015, sampleRate, 1, -0.08);
+
+  const taikoSkin = noiseBurst(sampleRate, {
+    dur: 0.22,
+    freq: clampFreq(360, sampleRate),
+    freqTo: clampFreq(125, sampleRate),
+    q: 0.9,
+    attack: 0.005,
+    curve: 4.5,
+    gain: 0.24,
+    seed: 9127,
+  });
+  mixAt(out, taikoSkin, 0.012, sampleRate, 1, 0.06);
+
+  // Cinematic low-brass unison + fifths swell (B1, F#2, B2, D3, F#3)
+  const brassVoices: ReadonlyArray<{
+    hz: number;
+    wave: 'saw' | 'tri';
+    cutoff: number;
+    cutoffTo: number;
+    pan: number;
+    at: number;
+    attack: number;
+    gain: number;
+  }> = [
+    { hz: 61.74, wave: 'saw', cutoff: 210, cutoffTo: 620, pan: -0.18, at: 0.03, attack: 0.18, gain: 0.44 },
+    { hz: 62.04, wave: 'tri', cutoff: 230, cutoffTo: 560, pan: 0.18, at: 0.04, attack: 0.2, gain: 0.36 },
+    { hz: 92.5, wave: 'saw', cutoff: 280, cutoffTo: 860, pan: -0.34, at: 0.05, attack: 0.2, gain: 0.34 },
+    { hz: 123.47, wave: 'saw', cutoff: 320, cutoffTo: 1080, pan: 0.32, at: 0.06, attack: 0.22, gain: 0.31 },
+    { hz: 146.83, wave: 'tri', cutoff: 360, cutoffTo: 980, pan: -0.46, at: 0.1, attack: 0.24, gain: 0.2 },
+    { hz: 185.0, wave: 'saw', cutoff: 420, cutoffTo: 1240, pan: 0.44, at: 0.12, attack: 0.26, gain: 0.18 },
+  ];
+  for (const v of brassVoices) {
+    const horn = tone(sampleRate, {
+      freq: clampFreq(v.hz, sampleRate),
+      wave: v.wave,
+      cutoff: clampFreq(v.cutoff, sampleRate),
+      cutoffTo: clampFreq(v.cutoffTo, sampleRate),
+      resonance: 1.05,
+      drive: 1.22,
+      dur: Math.max(0.3, dur - v.at - 0.04),
+      attack: v.attack,
+      hold: 0.44,
+      curve: 2.4,
+      vibrato: 0.004,
+      vibratoRate: 4.6,
+      gain: v.gain,
+    });
+    mixAt(out, horn, v.at, sampleRate, 1, v.pan);
+  }
+
+  // Subtle brassy harmonic bloom + warm hall air
+  const brassSheen = fmTone(sampleRate, {
+    freq: clampFreq(123.47, sampleRate),
+    ratio: 1.0,
+    index: 0.62,
+    indexTo: 0.18,
+    dur: 1.24,
+    attack: 0.22,
+    curve: 2.3,
+    gain: 0.22,
+  });
+  mixAt(out, brassSheen, 0.08, sampleRate, 1, 0);
+
+  const hallAir = noiseBurst(sampleRate, {
+    dur: 1.28,
+    freq: clampFreq(520, sampleRate),
+    freqTo: clampFreq(240, sampleRate),
+    q: 0.75,
+    attack: 0.16,
+    hold: 0.35,
+    curve: 2.5,
+    gain: 0.1,
+    highpass: clampFreq(110, sampleRate),
+    seed: 9151,
+  });
+  mixAt(out, hallAir, 0.05, sampleRate, 1, 0);
+
+  return finalizeCue(out, sampleRate, {
+    topHz: 6800,
+    attackSec: 0.008,
+    releaseSec: 0.16,
+    targetPeak: 0.86,
+    width: 1.12,
+  });
+}
+
 export const SPIRA_CINEMA_SFX: Record<string, SfxDef> = {
   'glass-shatter': {
     about: 'Iconic FFX sharp crystalline glass fracture transient with glittering stereo shard cascade.',
@@ -572,6 +834,14 @@ export const SPIRA_CINEMA_SFX: Record<string, SfxDef> = {
   'dressphere-swap': {
     about: 'Bright FFX-2 Garment Grid prismatic ascending chime flourish.',
     render: renderDressphereSwap,
+  },
+  'sending-chime': {
+    about: 'Ethereal FFX Kilika Sending pentatonic harp/celesta glissando with shimmering water-bell harmonics.',
+    render: renderSendingChime,
+  },
+  'boss-intro-horn': {
+    about: 'Deep cinematic low-brass and subtle taiko resonance swell for Flagship Boss Intro Title Cards.',
+    render: renderBossIntroHorn,
   },
 };
 

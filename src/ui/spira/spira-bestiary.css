@@ -61,26 +61,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding-bottom: 10px;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid rgba(132, 224, 255, 0.22);
 }
 
 .spira-bestiary__brand {
   display: flex;
   align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .spira-bestiary__eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: clamp(12px, 1.05vw, 15px);
+  gap: 8px;
+  font-size: clamp(11.5px, 1vw, 14.5px);
   font-weight: 700;
-  letter-spacing: 0.26em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: #fff6dc;
   text-shadow: 0 0 14px rgba(240, 201, 108, 0.45);
 }
@@ -88,32 +91,108 @@
 .spira-bestiary__eyebrow::before {
   content: '';
   display: block;
-  width: 22px;
+  width: 18px;
   height: 1.5px;
   background: linear-gradient(90deg, #f3cd6e, #7ee8ff);
   box-shadow: 0 0 10px rgba(126, 232, 255, 0.6);
 }
 
 .spira-bestiary__sub {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: rgba(154, 226, 255, 0.82);
 }
 
 .spira-bestiary__tools {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+/* =================================================== STUDIO LIGHTING TOGGLE */
+
+.spira-bestiary__lighting {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px 4px 3px 9px;
+  border-radius: 999px;
+  background: rgba(6, 18, 40, 0.80);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(132, 224, 255, 0.28);
+  box-shadow: 0 6px 20px rgba(2, 8, 22, 0.42);
+}
+
+.spira-bestiary__lighting-lbl {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(154, 226, 255, 0.78);
+  padding-right: 5px;
+  border-right: 1px solid rgba(132, 224, 255, 0.22);
+  margin-right: 2px;
+}
+
+.spira-bestiary__mood-btn {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(218, 236, 255, 0.82);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__mood-btn:hover,
+.spira-bestiary__mood-btn:focus-visible {
+  outline: none;
+  background: rgba(126, 232, 255, 0.14);
+  border-color: rgba(132, 224, 255, 0.42);
+  color: #ffffff;
+}
+
+.spira-bestiary__mood-btn--active {
+  background: linear-gradient(125deg, rgba(243, 205, 110, 0.94), rgba(146, 232, 255, 0.92));
+  border-color: #ffffff;
+  color: #061224;
+  box-shadow: 0 0 14px rgba(126, 232, 255, 0.38);
+}
+
+.spira-bestiary__mood-btn--active[data-lighting='zanarkand'] {
+  background: linear-gradient(125deg, #ffc46e, #ff8d54);
+  box-shadow: 0 0 14px rgba(255, 152, 82, 0.45);
+}
+
+.spira-bestiary__mood-btn--active[data-lighting='macalania'] {
+  background: linear-gradient(125deg, #74f0ff, #6ef7c4);
+  box-shadow: 0 0 14px rgba(110, 247, 196, 0.42);
+}
+
+.spira-bestiary__mood-btn--active[data-lighting='kilika'] {
+  background: linear-gradient(125deg, #86f2e2, #ffe08c);
+  box-shadow: 0 0 14px rgba(134, 242, 226, 0.42);
 }
 
 .spira-bestiary__pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: 3px;
   background: rgba(8, 22, 48, 0.78);
   backdrop-filter: blur(12px);
@@ -121,10 +200,11 @@
   border: 1px solid rgba(132, 224, 255, 0.30);
   color: rgba(226, 240, 255, 0.9);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
@@ -354,8 +434,92 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   pointer-events: auto;
+  max-width: 100%;
+}
+
+/* ====================================== GULLWINGS GARMENT GRID · DRESSPHERE */
+
+.spira-bestiary__wardrobe {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px 8px;
+  border-radius: 14px;
+  max-width: min(620px, 100%);
+  background: linear-gradient(135deg, rgba(24, 15, 52, 0.84), rgba(6, 20, 44, 0.86));
+  backdrop-filter: blur(14px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+  border: 1px solid rgba(232, 168, 255, 0.44);
+  box-shadow: 0 10px 28px rgba(2, 8, 22, 0.56), inset 0 1px 0 rgba(255, 224, 255, 0.16);
+}
+
+.spira-bestiary__wardrobe[hidden] {
+  display: none;
+}
+
+.spira-bestiary__wardrobe-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  line-height: 1.15;
+}
+
+.spira-bestiary__wardrobe-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f4c8ff;
+  text-shadow: 0 0 12px rgba(232, 168, 255, 0.45);
+}
+
+.spira-bestiary__wardrobe-note {
+  font-family: var(--ig-font-body, system-ui, sans-serif);
+  font-size: 10.5px;
+  color: rgba(218, 240, 255, 0.88);
+}
+
+.spira-bestiary__wardrobe-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.spira-bestiary__dress-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(12, 24, 52, 0.72);
+  border: 1px solid rgba(210, 166, 255, 0.34);
+  color: rgba(236, 240, 255, 0.88);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 140ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__dress-btn:hover,
+.spira-bestiary__dress-btn:focus-visible {
+  outline: none;
+  transform: translateY(-1px);
+  background: rgba(232, 168, 255, 0.20);
+  border-color: rgba(246, 206, 255, 0.72);
+  color: #ffffff;
+}
+
+.spira-bestiary__dress-btn--active {
+  background: linear-gradient(120deg, #ffe08a 0%, #f5a8e8 52%, #86ecff 100%);
+  border-color: #ffffff;
+  color: #081226;
+  box-shadow: 0 0 16px rgba(245, 168, 232, 0.48);
 }
 
 .spira-bestiary__anims {
@@ -424,8 +588,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: clamp(7px, 1.15vh, 11px);
-  padding: clamp(11px, 1.65vh, 16px) clamp(13px, 1.3vw, 17px);
+  gap: clamp(5px, 0.95vh, 10px);
+  padding: clamp(9px, 1.35vh, 15px) clamp(12px, 1.25vw, 17px);
   border-radius: 4px;
   background: linear-gradient(155deg, rgba(8, 22, 48, 0.80), rgba(4, 11, 26, 0.90));
   backdrop-filter: blur(15px) saturate(1.3);
@@ -501,7 +665,7 @@
 .spira-bestiary__where {
   font-size: 11px;
   color: rgba(176, 224, 252, 0.86);
-  padding-bottom: 7px;
+  padding-bottom: 5px;
   border-bottom: 1px solid rgba(132, 224, 255, 0.20);
 }
 
@@ -643,7 +807,19 @@
 
 /* ================================================================ RESPONSIVE */
 
+@media (max-width: 1440px) {
+  .spira-bestiary__sub {
+    display: none;
+  }
+}
+
 @media (max-width: 1020px) {
+  .spira-bestiary__top {
+    flex-wrap: wrap;
+  }
+  .spira-bestiary__tools {
+    flex-wrap: wrap;
+  }
   .spira-bestiary {
     grid-template-columns: 210px 1fr;
     grid-template-rows: auto 1fr auto;

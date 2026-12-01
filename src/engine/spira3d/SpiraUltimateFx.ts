@@ -25,6 +25,7 @@
 import {
   AdditiveBlending,
   BufferGeometry,
+  CatmullRomCurve3,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -39,11 +40,13 @@ import {
   OctahedronGeometry,
   PlaneGeometry,
   PointLight,
+  Points,
   Quaternion,
   RingGeometry,
   ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
+  TubeGeometry,
   Vector3,
 } from 'three';
 
@@ -514,6 +517,116 @@ const CASCADE_SHOCK_FRAG = /* glsl */ `
   }
 `;
 
+const SENDING_LOTUS_RUNE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uProgress;
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  float band(float r, float c, float w) {
+    return smoothstep(w, 0.0, abs(r - c));
+  }
+
+  void main() {
+    vec2 d = (vUv - 0.5) * 2.0;
+    float r = length(d);
+    if (r > 1.0) discard;
+    float ang = atan(d.y, d.x);
+    float expand = clamp(0.28 + uProgress * 0.70, 0.0, 0.98);
+    float a1 = ang + uTime * 0.75;
+    float a2 = ang - uTime * 1.15;
+
+    float outerRing = band(r, expand, 0.036);
+    float midRing = band(r, expand * 0.72, 0.024) * 0.82;
+    float innerRing = band(r, expand * 0.44, 0.020) * 0.68;
+    float petals = smoothstep(0.36, 0.86, sin(a1 * 8.0)) * smoothstep(0.11, 0.0, abs(r - expand * 0.74)) * 0.85;
+    float runes = smoothstep(0.42, 0.84, sin(a2 * 16.0)) * smoothstep(0.06, 0.0, abs(r - expand * 0.90)) * 0.75;
+    float coreWash = exp(-r * r * 5.2) * (1.0 - smoothstep(0.45, 1.0, uProgress)) * 0.28;
+
+    float energy = outerRing + midRing + innerRing + petals + runes + coreWash;
+    float alpha = clamp(energy * uOpacity, 0.0, 0.78);
+    if (alpha < 0.01) discard;
+
+    vec3 turquoise = vec3(0.30, 0.90, 0.96);
+    vec3 gold = vec3(1.0, 0.84, 0.46);
+    vec3 col = mix(turquoise, gold, clamp(petals * 0.62 + innerRing * 0.45, 0.0, 1.0));
+    gl_FragColor = vec4(col * 1.08, alpha);
+  }
+`;
+
+const SENDING_DISSOLVE_RIBBON_FRAG = /* glsl */ `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uTime;
+  uniform float uProgress;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  void main() {
+    float head = clamp(uProgress * 1.38, 0.0, 1.30);
+    float tail = max(0.0, uProgress * 1.38 - 0.72);
+    float span = smoothstep(tail - 0.06, tail + 0.16, vUv.x) * (1.0 - smoothstep(head - 0.10, head + 0.06, vUv.x));
+    float ends = smoothstep(0.0, 0.05, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
+    float facing = pow(clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0), 1.15);
+    float shimmer = 0.70 + 0.30 * sin(vUv.x * 28.0 - uTime * 9.0 + vUv.y * 6.2831);
+    float alpha = clamp(span * ends * (0.42 + 0.58 * facing) * shimmer * uOpacity, 0.0, 0.82);
+    if (alpha < 0.01) discard;
+    vec3 col = mix(uColorA, uColorB, smoothstep(0.12, 0.88, vUv.x + 0.15 * sin(uTime * 3.2 + vUv.x * 6.0)));
+    col = mix(col, vec3(0.98, 0.96, 0.86), pow(facing, 3.2) * 0.24);
+    gl_FragColor = vec4(col * 1.06, alpha);
+  }
+`;
+
+const SENDING_DISSOLVE_EMBER_VERT = /* glsl */ `
+  uniform float uProgress;
+  uniform float uTime;
+  uniform float uScale;
+  attribute vec3 aSeed;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float delay = aSeed.y * 0.28;
+    float t = clamp((uProgress - delay) / max(0.01, 1.0 - delay), 0.0, 1.0);
+    float ease = 1.0 - pow(1.0 - t, 2.1);
+    float dir = aSeed.x > 0.5 ? 1.0 : -1.0;
+    float ang = aSeed.z * 6.2831853 + dir * (ease * 5.8 + uTime * 0.75);
+    float rad = (0.35 + aSeed.x * 1.45) * uScale * (0.75 + ease * 1.18) + sin(t * 8.0 + aSeed.z * 6.0) * 0.12;
+    float y = (0.12 + ease * (4.2 + aSeed.x * 4.4)) * uScale;
+    vec3 p = vec3(cos(ang) * rad, y, sin(ang) * rad);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float dist = max(1.5, -mv.z);
+    float env = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.62, 1.0, t));
+    gl_PointSize = clamp((15.0 + aSeed.x * 18.0) * (0.65 + 0.55 * env) * (10.0 / dist), 2.4, 24.0);
+    float tw = 0.72 + 0.28 * sin(uTime * 8.2 + aSeed.z * 31.4);
+    vAlpha = env * tw * 0.88;
+    vColor = aColor;
+  }
+`;
+
+const SENDING_DISSOLVE_EMBER_FRAG = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    vec2 uv = gl_PointCoord - vec2(0.5);
+    float d = length(uv) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 8.2);
+    float halo = pow(max(0.0, 1.0 - d), 2.4) * 0.48;
+    float crossH = exp(-abs(uv.y) * 22.0) * exp(-abs(uv.x) * 4.5);
+    float crossV = exp(-abs(uv.x) * 22.0) * exp(-abs(uv.y) * 4.5);
+    float star = (crossH + crossV) * 0.30 * (1.0 - d);
+    float lum = core + halo + star;
+    vec3 col = mix(vColor, vec3(0.98, 0.97, 0.90), clamp(core * 0.45, 0.0, 0.55));
+    gl_FragColor = vec4(col * 1.08, clamp(lum * vAlpha, 0.0, 0.90));
+  }
+`;
+
 const UP = new Vector3(0, 1, 0);
 
 interface ActiveUltimate {
@@ -628,6 +741,188 @@ export class SpiraUltimateFx {
     }
 
     return ULTIMATE_META[kind];
+  }
+
+  /**
+   * Dramatic 2.2s Boss Defeat Sending Dissolve Finale:
+   *  - Upward helical column of glowing golden-cyan spirit embers rising from the defeated boss
+   *  - Twin intertwined helical Sending light ribbons ascending gracefully into the sky
+   *  - Expanding turquoise-gold lotus rune ring blooming across the arena floor
+   *  - Tasteful HDR luminance (zero white blowout) with complete GPU disposal on completion
+   */
+  playSendingDissolve(origin: Vector3, scale = 1.0): void {
+    const s = Math.max(0.55, Math.min(2.4, Number.isFinite(scale) ? scale : 1.0));
+    const g = new Group();
+    g.name = 'ultimate-sending-dissolve';
+    g.position.copy(origin);
+
+    // 1. Expanding turquoise-gold lotus rune ring on the arena floor
+    const lotusMat = new ShaderMaterial({
+      vertexShader: PLANE_VERT,
+      fragmentShader: SENDING_LOTUS_RUNE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+    });
+    const lotusRing = new Mesh(this.planeGeo, lotusMat);
+    lotusRing.name = 'sending-dissolve-lotus-ring';
+    lotusRing.rotation.x = -Math.PI / 2;
+    lotusRing.position.set(0, 0.048, 0);
+    lotusRing.scale.setScalar(7.6 * s);
+    lotusRing.renderOrder = 6;
+    g.add(lotusRing);
+
+    // 2. Twin helical Sending light ribbons weaving upward from the boss into the sky
+    const buildHelixGeo = (phase: number): TubeGeometry => {
+      const pts: Vector3[] = [];
+      const steps = 44;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const ang = phase + t * Math.PI * 2 * 2.4;
+        const rad = (0.95 + t * 1.25 + Math.sin(t * Math.PI) * 0.32) * s;
+        pts.push(new Vector3(Math.cos(ang) * rad, (0.12 + t * 7.2) * s, Math.sin(ang) * rad));
+      }
+      return new TubeGeometry(new CatmullRomCurve3(pts), 60, 0.068 * s, 6, false);
+    };
+    const ribbonGeoA = buildHelixGeo(0);
+    const ribbonGeoB = buildHelixGeo(Math.PI);
+    const ribbonMatA = new ShaderMaterial({
+      vertexShader: BEAM_VERT,
+      fragmentShader: SENDING_DISSOLVE_RIBBON_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uColorA: { value: new Color(0x4beaff) },
+        uColorB: { value: new Color(0xffda76) },
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+    });
+    const ribbonMatB = new ShaderMaterial({
+      vertexShader: BEAM_VERT,
+      fragmentShader: SENDING_DISSOLVE_RIBBON_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uColorA: { value: new Color(0xffd268) },
+        uColorB: { value: new Color(0x62f2ff) },
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+    });
+    const ribbonPivot = new Group();
+    ribbonPivot.name = 'sending-dissolve-ribbons';
+    const ribbonA = new Mesh(ribbonGeoA, ribbonMatA);
+    const ribbonB = new Mesh(ribbonGeoB, ribbonMatB);
+    ribbonA.renderOrder = 14;
+    ribbonB.renderOrder = 14;
+    ribbonPivot.add(ribbonA, ribbonB);
+    g.add(ribbonPivot);
+
+    // 3. Upward spiral column of ~140 glowing golden-cyan spirit embers
+    const emberCount = 144;
+    const posArr = new Float32Array(emberCount * 3);
+    const seedArr = new Float32Array(emberCount * 3);
+    const colArr = new Float32Array(emberCount * 3);
+    const cCyan = new Color(0x5ceeff);
+    const cGold = new Color(0xffd874);
+    const cIvory = new Color(0xfff5dc);
+    const tmpCol = new Color();
+    let prng = 0x53454e44;
+    const rnd = (): number => {
+      prng = (prng * 1664525 + 1013904223) >>> 0;
+      return prng / 4294967296;
+    };
+    for (let i = 0; i < emberCount; i++) {
+      seedArr[i * 3] = rnd();
+      seedArr[i * 3 + 1] = i / emberCount;
+      seedArr[i * 3 + 2] = rnd();
+      const pick = rnd();
+      if (pick < 0.48) tmpCol.copy(cCyan).lerp(cGold, rnd() * 0.26);
+      else if (pick < 0.86) tmpCol.copy(cGold).lerp(cCyan, rnd() * 0.22);
+      else tmpCol.copy(cIvory);
+      colArr[i * 3] = tmpCol.r;
+      colArr[i * 3 + 1] = tmpCol.g;
+      colArr[i * 3 + 2] = tmpCol.b;
+    }
+    const emberGeo = new BufferGeometry();
+    emberGeo.setAttribute('position', new Float32BufferAttribute(posArr, 3));
+    emberGeo.setAttribute('aSeed', new Float32BufferAttribute(seedArr, 3));
+    emberGeo.setAttribute('aColor', new Float32BufferAttribute(colArr, 3));
+    const emberMat = new ShaderMaterial({
+      vertexShader: SENDING_DISSOLVE_EMBER_VERT,
+      fragmentShader: SENDING_DISSOLVE_EMBER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: {
+        uProgress: { value: 0 },
+        uTime: { value: 0 },
+        uScale: { value: s },
+      },
+    });
+    const embers = new Points(emberGeo, emberMat);
+    embers.name = 'sending-dissolve-embers';
+    embers.frustumCulled = false;
+    embers.renderOrder = 16;
+    g.add(embers);
+
+    // 4. Tasteful ascending turquoise-gold luminescence (capped to prevent HDR whiteout)
+    const sendingLight = new PointLight(0x74eeff, 0, 15 * s, 1.5);
+    sendingLight.position.set(0, 1.2 * s, 0);
+    g.add(sendingLight);
+
+    const duration = 2.2;
+    this.push({
+      group: g,
+      age: 0,
+      duration,
+      update: (p, _dt, age) => {
+        const fadeIn = Math.min(1, p / 0.14);
+        const fadeOut = 1 - Math.max(0, (p - 0.70) / 0.30);
+        const env = fadeIn * fadeOut;
+
+        lotusMat.uniforms['uTime']!.value = age;
+        lotusMat.uniforms['uProgress']!.value = p;
+        lotusMat.uniforms['uOpacity']!.value = env * 0.86;
+
+        ribbonPivot.rotation.y = p * 3.1;
+        ribbonMatA.uniforms['uTime']!.value = age;
+        ribbonMatA.uniforms['uProgress']!.value = p;
+        ribbonMatA.uniforms['uOpacity']!.value = env * 0.82;
+        ribbonMatB.uniforms['uTime']!.value = age;
+        ribbonMatB.uniforms['uProgress']!.value = p;
+        ribbonMatB.uniforms['uOpacity']!.value = env * 0.78;
+
+        emberMat.uniforms['uProgress']!.value = p;
+        emberMat.uniforms['uTime']!.value = age;
+
+        sendingLight.position.y = (1.1 + p * 3.8) * s;
+        sendingLight.intensity = 4.4 * env;
+      },
+      dispose: () => {
+        lotusMat.dispose();
+        ribbonGeoA.dispose();
+        ribbonGeoB.dispose();
+        ribbonMatA.dispose();
+        ribbonMatB.dispose();
+        emberGeo.dispose();
+        emberMat.dispose();
+        sendingLight.dispose();
+      },
+    });
   }
 
   private push(u: ActiveUltimate): void {

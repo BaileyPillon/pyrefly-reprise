@@ -14,9 +14,10 @@
  * results screen shows in between.
  */
 
-import type { Camera, Scene } from 'three';
+import { Vector3, type Camera, type Scene } from 'three';
 import { addExperimentPlayTime } from '../experiments/experimentRecords.ts';
 import { audio } from '../../audio/index.ts';
+import { hasSfx } from '../../audio/sfx/index.ts';
 import { NO_FLOW } from '../../audio/sfxV2/flowSlots.ts';
 import { releaseLead } from '../../engine/BeatClock.ts'; // MF-08: the presenter's beats are counted in this screen's frame clock
 import { setRawInputSuspended } from '../../ui/ffx/rawInput.ts';
@@ -35,6 +36,16 @@ import { setCurvesChapter } from '../../engine/motion/CurvesSwitch.ts'; // motio
 import { battleFrameClocks } from '../../engine/PoseSwap.ts';
 import { releaseBackground } from '../../engine/LoadHold.ts';
 import { endFight } from '../../engine/LeaveRelease.ts'; // lane "budgets-2": what the fight did not use is let go once its stage is gone
+import { SpiraCameraDirector } from '../../engine/spira3d/SpiraCameraDirector.ts';
+import {
+  bindSpiraIntroPreview,
+  createOverkillWatcher,
+  showBossIntroCard,
+  showOverkillStamp,
+  type SpiraBossIntroCard,
+} from '../../ui/spira/SpiraBossIntroCard.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
 import { demoModeOn } from '../demoMode.ts';
 import { SETTLE_CAM_EPSILON } from './BattleScreenTypes.ts';
 import { BattleScreenEncounter } from './BattleScreenEncounter.ts';
@@ -44,6 +55,74 @@ export type { BattleScreenOptions, BattleScreenResult } from './BattleScreenType
 
 export class BattleScreen extends BattleScreenEncounter {
   readonly name = 'battle';
+
+  private bossIntroCard: SpiraBossIntroCard | null = null;
+  private overkillCleanup: (() => void) | null = null;
+  private readonly overkillWatcher = createOverkillWatcher();
+  private unbindIntroPreview: (() => void) | null = null;
+
+  override async enter(): Promise<void> {
+    this.unbindIntroPreview?.();
+    this.unbindIntroPreview = bindSpiraIntroPreview({
+      showIntro: (chapterId?: string) => {
+        this.bossIntroCard?.dispose();
+        this.bossIntroCard = showBossIntroCard(this.root, chapterId ?? this.opts.chapter.id, {
+          reducedMotion: this.app.save?.settings?.reduceMotion === true,
+        });
+      },
+      showOverkill: (damage?: number, bossName?: string) => {
+        this.overkillCleanup?.();
+        this.overkillCleanup = showOverkillStamp(this.root, {
+          damage: damage ?? 9999,
+          ...(bossName ? { bossName } : {}),
+          reducedMotion: this.app.save?.settings?.reduceMotion === true,
+        });
+      },
+      playSweep: () => this.playIntroCameraSweep(),
+      clear: () => {
+        this.bossIntroCard?.dispose();
+        this.bossIntroCard = null;
+        this.overkillCleanup?.();
+        this.overkillCleanup = null;
+      },
+    });
+    await super.enter();
+  }
+
+  protected override async showBattleStart(): Promise<void> {
+    await super.showBattleStart();
+    if (this.exited || this.preview || this.opts.speed === 'skip') return;
+    const id = this.opts.chapter.id;
+    if (!(FLAGSHIP_3D_SET.has(id) || id === 'exp-yrp-3d') || classic2dForced()) return;
+    this.bossIntroCard?.dispose();
+    this.bossIntroCard = showBossIntroCard(this.root, id, {
+      reducedMotion: this.app.save?.settings?.reduceMotion === true,
+    });
+    if (hasSfx('boss-intro-horn')) audio.playSfx?.('boss-intro-horn');
+    this.playIntroCameraSweep();
+  }
+
+  private playIntroCameraSweep(): void {
+    const fromCam = SpiraCameraDirector.forCamera(this.scene?.battleCamera);
+    const fromScene = this.scene?.scene?.userData?.['spiraCameraDirector'];
+    const director = fromCam ?? (fromScene instanceof SpiraCameraDirector ? fromScene : null);
+    if (!director) return;
+    const slots = this.scene?.slots;
+    const bossId = this.group?.bossId;
+    const bossSpot = (bossId ? slots?.enemySpots?.[bossId] : undefined) ?? slots?.enemy?.[0];
+    const bossPos = bossSpot ? new Vector3(bossSpot[0], bossSpot[1], bossSpot[2]) : undefined;
+    let partyCenter: Vector3 | undefined;
+    if (slots?.party && slots.party.length > 0) {
+      let sx = 0;
+      let sz = 0;
+      for (const s of slots.party) {
+        sx += s[0];
+        sz += s[2];
+      }
+      partyCenter = new Vector3(sx / slots.party.length, 0, sz / slots.party.length);
+    }
+    director.playBossIntroSweep(bossPos, partyCenter);
+  }
 
 
   override update(frameDt: number): void {
@@ -88,7 +167,18 @@ export class BattleScreen extends BattleScreenEncounter {
       const enemyRatio = enemyMaxHp > 0 ? enemyHp / enemyMaxHp : 1;
       const crisis = Math.max(0, Math.min(1, (0.65 - enemyRatio) / 0.5));
       this.scene.scene.userData['spiraBossCrisis'] = crisis;
-      audio.setBattleIntensity(crisis);
+      audio.setBattleIntensity?.(crisis);
+      if (!this.preview && this.opts.speed !== 'skip' && this.opts.chapter.game !== 'ff7') {
+        const hit = this.overkillWatcher.scan(liveState, this.group?.bossId, enemyHp);
+        if (hit) {
+          this.overkillCleanup?.();
+          this.overkillCleanup = showOverkillStamp(this.root, {
+            ...(hit.damage !== undefined ? { damage: hit.damage } : {}),
+            ...(hit.bossName ? { bossName: hit.bossName } : {}),
+            reducedMotion: this.app.save?.settings?.reduceMotion === true,
+          });
+        }
+      }
     }
     if (this.scene?.scene?.userData) {
       const slowRem = Number(this.scene.scene.userData['spiraSlowMoMs'] ?? 0);
@@ -224,6 +314,13 @@ export class BattleScreen extends BattleScreenEncounter {
     // sees `exited` and does not start the fight.
     this.battleStartBanner?.dismiss();
     this.battleStartBanner = null;
+    this.bossIntroCard?.dispose();
+    this.bossIntroCard = null;
+    this.overkillCleanup?.();
+    this.overkillCleanup = null;
+    this.overkillWatcher.reset();
+    this.unbindIntroPreview?.();
+    this.unbindIntroPreview = null;
     this.pauseChip?.remove();
     this.pauseChip = null;
     // A screen torn down with the pause still up must not leave the HUD's own
@@ -241,7 +338,7 @@ export class BattleScreen extends BattleScreenEncounter {
     releaseLead(this); // MF-08: the lead goes back
     this.finish({ kind: 'aborted' });
     this.releaseParts();
-    audio.setBattleIntensity(0);
+    audio.setBattleIntensity?.(0);
     audio.stopMusic(0.6);
   }
 
