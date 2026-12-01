@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '88',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'FFX', text: 'Click any guardian or planted weapon around the 3D Zanarkand Ruins campfire for a smooth close-up camera, golden Sending aura, and personal campfire reflection.' },
+      { tag: 'Both', text: 'Open the new 3D Spira Bestiary from the Atlas to spin, zoom, and animate all six flagship bosses and seven guardians alongside tactical Sensor lore.' },
+      { tag: 'Both', text: '3D battles now feature dynamic callout ribbons and tactical targeting halos, while the Results screen celebrates your win over a live 3D Victory stage.' },
+      { tag: 'Both', text: 'Upgraded cinema optics add volumetric sun and hearth light shafts, intense Boss Crisis and slow-motion framing, and richer weather across all six Spira biomes.' },
+      { tag: 'Both', text: 'Real-time adaptive ambient soundscapes now crossfade smoothly across every Spira vista and arena, paired with a cinematic bullet-time audio sweep on finishing blows.' },
+    ],
+  },
+  {
     release: '87',
     date: '2026-11-30',
     lines: [

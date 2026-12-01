@@ -25,7 +25,9 @@ import type {
   TelegraphShot,
 } from '../ShotDirector.ts';
 import { classifyFaythSchool, type SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
+import { SpiraBattleCallouts } from './SpiraBattleCallouts.ts';
 import { classifyAbilityVfx, type Spira3dVfx } from './Spira3dVfx.ts';
+import { audio } from '../../audio/index.ts';
 
 export type V3 = readonly [number, number, number];
 
@@ -43,6 +45,10 @@ export interface SpiraCameraConfig {
   readonly game?: 'ffx' | 'ffx2';
   readonly vfx?: Spira3dVfx;
   readonly glyphs?: SpiraFaythGlyphs;
+  /** Optional externally constructed callouts controller (defaults to an auto-mounted SpiraBattleCallouts instance). */
+  readonly callouts?: SpiraBattleCallouts;
+  /** Disable diegetic battle callout ribbons explicitly when false (defaults to true). */
+  readonly enableCallouts?: boolean;
   readonly where: (id: string) => V3 | null;
   readonly onVictoryStart?: () => void;
   /** Optional hook triggered on combat impacts & Overdrives to drive optical chromatic / light-flash surges. */
@@ -116,11 +122,25 @@ export class SpiraCameraDirector {
   private impactPunch = 0;
   private impactRoll = 0;
   private holdingBreath = false;
+  private readonly callouts: SpiraBattleCallouts | null;
+  private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(private readonly cfg: SpiraCameraConfig) {
     this.curPos.set(...cfg.idle.pos);
     this.curLook.set(...cfg.idle.look);
     this.curFov = cfg.idle.fov;
+    this.callouts =
+      cfg.enableCallouts === false
+        ? null
+        : (cfg.callouts ?? new SpiraBattleCallouts(cfg.game ?? 'ffx'));
+  }
+
+  private schedule(fn: () => void, ms: number): void {
+    const id = setTimeout(() => {
+      this.pendingTimers.delete(id);
+      fn();
+    }, ms);
+    this.pendingTimers.add(id);
   }
 
   bind(cam: BattleCamera | null): void {
@@ -344,6 +364,33 @@ export class SpiraCameraDirector {
       const isSummon = ctx.action.commandKind === 'summon' || ctx.action.kind === 'summon';
       const isCast = ctx.action.kind === 'cast' || vfxKind === 'fire' || vfxKind === 'ice' || vfxKind === 'thunder' || vfxKind === 'water' || vfxKind === 'holy' || vfxKind === 'dark' || vfxKind === 'heal' || vfxKind === 'buff';
 
+      if (!ctx.skipping && this.callouts) {
+        const reduced = ctx.reducedMotion === true;
+        if (isSummon) {
+          this.callouts.trigger(
+            {
+              kind: 'summon',
+              actorId: ctx.actor.id,
+              ...(ctx.action.abilityId ? { abilityId: ctx.action.abilityId } : {}),
+              ...(ctx.action.name ? { abilityName: ctx.action.name } : {}),
+            },
+            { reducedMotion: reduced },
+          );
+        } else if (ctx.actor.side === 'party') {
+          this.callouts.trigger(
+            {
+              kind: 'ability',
+              actorId: ctx.actor.id,
+              actionKind: ctx.action.kind,
+              ...(ctx.action.abilityId ? { abilityId: ctx.action.abilityId } : {}),
+              ...(ctx.action.name ? { abilityName: ctx.action.name } : {}),
+              game: this.cfg.game ?? 'ffx',
+            },
+            { reducedMotion: reduced },
+          );
+        }
+      }
+
       if (actorPos) {
         this.cfg.vfx?.setActiveAnchor(actorPos);
 
@@ -381,7 +428,7 @@ export class SpiraCameraDirector {
         if (at && vfxKind !== 'blitzball') {
           const isBig = vfxKind === 'overdrive' || ctx.targets.length > 1;
           const delayMs = flies ? Math.round(travelMs * 0.85) : ctx.action.kind === 'cast' ? 260 : 165;
-          window.setTimeout(() => {
+          this.schedule(() => {
             if (ctx.targets.length > 1) {
               for (const t of ctx.targets) {
                 const tp = this.cfg.where(t.id);
@@ -460,9 +507,30 @@ export class SpiraCameraDirector {
     },
 
     impact: (ctx: ImpactShot): boolean => {
+      const isFinisher = Boolean(ctx.lethal && ctx.target.side === 'enemy');
+      if (!ctx.skipping && this.callouts) {
+        if (isFinisher) {
+          this.callouts.trigger(
+            {
+              kind: 'finisher',
+              ...(ctx.actor?.id ? { actorId: ctx.actor.id } : {}),
+              targetId: ctx.target.id,
+            },
+            { reducedMotion: ctx.reducedMotion === true },
+          );
+        } else if (ctx.heavy && ctx.target.side === 'enemy' && ctx.hitIndex === 0) {
+          this.callouts.trigger(
+            {
+              kind: 'heavy',
+              ...(ctx.actor?.id ? { actorId: ctx.actor.id } : {}),
+              targetId: ctx.target.id,
+            },
+            { reducedMotion: ctx.reducedMotion === true },
+          );
+        }
+      }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
       // Punchy impact recoil + micro-shake + slight FOV kick + cinema chromatic surge on landed blows
-      const isFinisher = Boolean(ctx.lethal && ctx.target.side === 'enemy');
       const strength = isFinisher || ctx.heavy || ctx.lethal ? 1.0 : ctx.hitIndex === 0 ? 0.58 : 0.36;
       this.impactPunch = Math.max(this.impactPunch, strength);
       this.impactRoll = (ctx.target.side === 'enemy' ? 1 : -1) * (isFinisher ? 0.032 : 0.022) * strength;
@@ -471,6 +539,7 @@ export class SpiraCameraDirector {
       const tPos = this.cfg.where(ctx.target.id);
       if (isFinisher) {
         this.cfg.onSlowMo?.(650);
+        audio.pulseSlowMo?.(650);
         if (tPos) {
           this.cfg.vfx?.spawn('overdrive', tPos, 1.65);
           this.cfg.vfx?.spawnGroundShockwave(tPos, 0xffe494, 7.2, 1.15);
@@ -486,8 +555,22 @@ export class SpiraCameraDirector {
 
     telegraph: (ctx: TelegraphShot): ShotAnswer => {
       const enemyPos = this.cfg.where(ctx.enemy.id);
-      if (enemyPos && this.cfg.glyphs && !ctx.skipping) {
-        this.cfg.glyphs.spawnCastGlyph(enemyPos, 'dark', ctx.stage === 2 ? 1.55 : 1.15, 1.3);
+      if (!ctx.skipping) {
+        this.callouts?.trigger(
+          {
+            kind: 'telegraph',
+            enemyId: ctx.enemy.id,
+            stage: ctx.stage,
+            ...(ctx.name ? { name: ctx.name } : {}),
+          },
+          { reducedMotion: ctx.reducedMotion === true },
+        );
+        if (enemyPos && this.cfg.glyphs) {
+          this.cfg.glyphs.spawnCastGlyph(enemyPos, 'dark', ctx.stage === 2 ? 1.55 : 1.15, 1.3);
+        }
+        if (enemyPos && ctx.stage === 2) {
+          this.cfg.onWorldReaction?.({ color: 0xff5a7a, pos: [enemyPos[0], enemyPos[1] + 2.2, enemyPos[2]], intensity: 11.0, eclipse: 0.36 });
+        }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
 
@@ -514,8 +597,14 @@ export class SpiraCameraDirector {
 
     formChange: (ctx: FormChangeShot): ShotAnswer => {
       const enemyPos = this.cfg.where(ctx.enemy.id);
-      if (enemyPos && this.cfg.glyphs && !ctx.skipping) {
-        this.cfg.glyphs.spawnSummonPillar(enemyPos, 1.55);
+      if (!ctx.skipping) {
+        this.callouts?.trigger(
+          { kind: 'formChange', enemyId: ctx.enemy.id },
+          { reducedMotion: ctx.reducedMotion === true },
+        );
+        if (enemyPos && this.cfg.glyphs) {
+          this.cfg.glyphs.spawnSummonPillar(enemyPos, 1.55);
+        }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
 
@@ -543,12 +632,24 @@ export class SpiraCameraDirector {
 
     overdriveStart: (ctx: ActionShot): ShotAnswer => {
       const actorPos = this.cfg.where(ctx.actor.id);
-      if (actorPos && !ctx.skipping) {
-        this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.5, 1.55);
-        this.cfg.vfx?.spawn('overdrive', actorPos, 1.45);
-        this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffdf78, 5.8, 0.9);
-        this.cfg.onWorldReaction?.({ color: 0xffdf78, pos: [actorPos[0], actorPos[1] + 2.2, actorPos[2]], intensity: 14.0, eclipse: 0.58 });
-        this.cfg.onImpact?.(0.95);
+      if (!ctx.skipping) {
+        this.callouts?.trigger(
+          {
+            kind: 'overdrive',
+            actorId: ctx.actor.id,
+            ...(ctx.action.abilityId ? { abilityId: ctx.action.abilityId } : {}),
+            ...(ctx.action.name ? { abilityName: ctx.action.name } : {}),
+            game: this.cfg.game ?? 'ffx',
+          },
+          { reducedMotion: ctx.reducedMotion === true },
+        );
+        if (actorPos) {
+          this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.5, 1.55);
+          this.cfg.vfx?.spawn('overdrive', actorPos, 1.45);
+          this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffdf78, 5.8, 0.9);
+          this.cfg.onWorldReaction?.({ color: 0xffdf78, pos: [actorPos[0], actorPos[1] + 2.2, actorPos[2]], intensity: 14.0, eclipse: 0.58 });
+          this.cfg.onImpact?.(0.95);
+        }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
       const center = new Vector3(actorPos[0], actorPos[1] + 1.35, actorPos[2]);
@@ -588,8 +689,17 @@ export class SpiraCameraDirector {
       this.cfg.vfx?.setActiveAnchor(null);
       this.cfg.vfx?.setTargetAnchor(null);
       this.holdingBreath = false;
+      const victoryOrigin: V3 = [this.cfg.partySign * 2.2, 0, 0.5];
+      if (!ctx.skipping) {
+        this.cfg.vfx?.spawnVictorySending(victoryOrigin, 1.18);
+        this.cfg.onWorldReaction?.({ color: 0xffe494, pos: [victoryOrigin[0], 2.4, victoryOrigin[2]], intensity: 11.5, eclipse: 0 });
+        this.callouts?.trigger(
+          { kind: 'victory', game: this.cfg.game ?? 'ffx' },
+          { reducedMotion: ctx.reducedMotion === true },
+        );
+      }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
-      const focus = new Vector3(this.cfg.partySign * 2.2, 1.35, 0.5);
+      const focus = new Vector3(victoryOrigin[0], 1.35, victoryOrigin[2]);
       void this.launch({
         kind: 'victory',
         duration: 4.5,
@@ -615,6 +725,9 @@ export class SpiraCameraDirector {
 
   dispose(): void {
     this.stop();
+    for (const id of this.pendingTimers) clearTimeout(id);
+    this.pendingTimers.clear();
+    this.callouts?.dispose();
     this.cam = null;
   }
 }

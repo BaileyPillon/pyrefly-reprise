@@ -92,6 +92,10 @@ export const GradeShader = {
     uImpactPulse: { value: 0 },
     uSunGlow: { value: new Vector3(0.5, 0.78, 0) },
     uSunColor: { value: new Vector3(1.0, 0.88, 0.68) },
+    // --- Release 88 2026 AAA Cinema Optics: Screen-Space Crepuscular Shafts & Dynamic Boss Crisis / Slow-Mo Focus (strictly inside `uFilmic > 0.5`).
+    uSunShafts: { value: 0 },
+    uBossCrisis: { value: 0 },
+    uSlowMo: { value: 0 },
   },
 
   vertexShader: /* glsl */ `
@@ -138,6 +142,9 @@ export const GradeShader = {
     uniform float uImpactPulse;
     uniform vec3 uSunGlow;
     uniform vec3 uSunColor;
+    uniform float uSunShafts;
+    uniform float uBossCrisis;
+    uniform float uSlowMo;
 
     varying vec2 vUv;
 
@@ -196,9 +203,11 @@ export const GradeShader = {
       float luma = 0.0;
 
       if (uFilmic > 0.5) {
-        // Release 84 Living Spira 2026 Cinema Optics (linear HDR space, strictly opt-in under uFilmic)
-        // 1. Delicate radial optical lens dispersion near corners + synchronized heavy-hit combat impact surge
-        float caStrength = uChroma + uImpactPulse * 0.0042;
+        // Release 84 + 88 Living Spira 2026 Cinema Optics (linear HDR space, strictly opt-in under uFilmic)
+        float crisisPulse = uBossCrisis > 0.004 ? (0.72 + 0.28 * sin(time * 3.1)) : 0.0;
+
+        // 1. Delicate radial optical lens dispersion near corners + synchronized combat impact & boss crisis edge tension
+        float caStrength = uChroma + uImpactPulse * 0.0042 + uBossCrisis * crisisPulse * 0.00185 + uSlowMo * 0.0012;
         if (caStrength > 0.00005) {
           vec2 fromC = vUv - 0.5;
           float r2 = dot(fromC, fromC) * 4.0;
@@ -209,7 +218,7 @@ export const GradeShader = {
         }
 
         // 2. Silky continuous horizontal anamorphic cinema lens sheen strictly on HDR specular / pyrefly / spell peaks
-        float ana = uAnamorphic + uImpactPulse * 0.20;
+        float ana = uAnamorphic + uImpactPulse * 0.20 + uBossCrisis * 0.08 + uSlowMo * 0.16;
         if (ana > 0.005) {
           vec3 streak = vec3(0.0);
           float th = 1.22;
@@ -242,23 +251,50 @@ export const GradeShader = {
           c += vec3(1.0, 0.48, 0.28) * halLuma * 0.030;
         }
 
-        // 3. Silky atmospheric radial sun/aurora/sin-core optical scatter wash in linear light
+        // 3. Silky atmospheric radial sun/aurora/sin-core optical scatter + Screen-Space Crepuscular Volumetric Shafts
         if (uSunGlow.z > 0.002) {
           vec2 sd = (vUv - uSunGlow.xy) * vec2(1.42, 1.0);
           float sunDist = length(sd);
           float sunHalo = pow(clamp(1.0 - sunDist * 0.88, 0.0, 1.0), 3.1);
-          c += uSunColor * sunHalo * uSunGlow.z;
+          c += uSunColor * sunHalo * (uSunGlow.z * 0.90);
+
+          if (uSunShafts > 0.01) {
+            vec2 toSun = uSunGlow.xy - vUv;
+            vec2 rayStep = toSun * (0.46 / 6.0);
+            float jitter = bayer(gl_FragCoord.xy) + 0.5;
+            vec3 shaftAccum = vec3(0.0);
+            float weight = 0.27;
+            for (int i = 0; i < 6; i++) {
+              vec2 sUv = clamp(vUv + rayStep * (float(i) + jitter), 0.002, 0.998);
+              vec3 tap = max(texture2D(tDiffuse, sUv).rgb, 0.0);
+              float tapLuma = dot(tap, vec3(0.2126, 0.7152, 0.0722));
+              float brightMask = smoothstep(0.46, 1.55, tapLuma);
+              vec3 rayTint = mix(uSunColor, tap / max(tapLuma, 0.001), 0.26);
+              shaftAccum += rayTint * brightMask * weight;
+              weight *= 0.80;
+            }
+            float sunAng = atan(sd.y, sd.x + 1e-5);
+            float rayFan = 0.74
+              + 0.16 * sin(sunAng * 7.0 + time * 0.14)
+              + 0.10 * cos(sunAng * 13.0 - time * 0.19);
+            float rayReach = pow(clamp(1.0 - sunDist * 0.76, 0.0, 1.0), 1.8) * smoothstep(0.04, 0.25, vUv.y);
+            float cLuma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float blackGuard = smoothstep(0.012, 0.20, cLuma + rayReach * 0.36);
+            vec3 crepuscular = shaftAccum * rayFan * rayReach * blackGuard * min(uSunGlow.z * 2.1, 0.22) * uSunShafts;
+            c += min(crepuscular, vec3(0.24));
+          }
         }
 
-        // 4. Kinetic radial speed-focus + bright energy surge on heavy impacts, Overdrives & Aeon Summons
-        if (uImpactPulse > 0.005) {
+        // 4. Kinetic radial speed-focus on heavy impacts, Overdrives & silky bullet-time slow-motion finishers
+        float radialMix = max(uImpactPulse, uSlowMo * 0.42);
+        if (radialMix > 0.005) {
           vec2 fromC = vUv - 0.5;
           float radEdge = smoothstep(0.18, 0.65, length(fromC));
-          vec2 rStep = fromC * (0.018 * uImpactPulse * radEdge);
+          vec2 rStep = fromC * ((0.018 * uImpactPulse + 0.0085 * uSlowMo) * radEdge);
           vec3 blurA = max(texture2D(tDiffuse, clamp(vUv - rStep, 0.001, 0.999)).rgb, 0.0);
           vec3 blurB = max(texture2D(tDiffuse, clamp(vUv - rStep * 2.0, 0.001, 0.999)).rgb, 0.0);
-          c = mix(c, (c + blurA + blurB) / 3.0, clamp(uImpactPulse * radEdge * 0.62, 0.0, 0.55));
-          c *= 1.0 + uImpactPulse * 0.16;
+          c = mix(c, (c + blurA + blurB) / 3.0, clamp(radialMix * radEdge * 0.62, 0.0, 0.55));
+          c *= 1.0 + uImpactPulse * 0.16 + uSlowMo * (1.0 - radEdge) * 0.075;
         }
 
         // Real Spira 3D PBR Filmic Pipeline: linear exposure -> ACES Filmic RRT+ODT -> exact sRGB transfer
@@ -275,6 +311,26 @@ export const GradeShader = {
         c = mix(c, c * shadowTint * 1.65, shadowMask * shadowTintAmount);
         c = mix(vec3(luma), c, saturation);
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+
+        // 5. Dynamic Boss Crisis peripheral tension & silky golden-sapphire slow-motion vignette focus
+        if (uBossCrisis > 0.004 || uSlowMo > 0.004) {
+          vec2 od = vUv - 0.5;
+          od.x *= 1.08;
+          float orad = length(od) * 1.4142;
+          if (uBossCrisis > 0.004) {
+            float cEdge = smoothstep(0.56, 1.12, orad);
+            vec3 crisisTinted = c * vec3(0.92, 0.78, 0.86) + vec3(0.028, 0.006, 0.020) * crisisPulse;
+            c = mix(c, crisisTinted, cEdge * uBossCrisis * (0.24 + 0.10 * crisisPulse));
+          }
+          if (uSlowMo > 0.004) {
+            float smOuter = smoothstep(0.46, 1.06, orad);
+            float smRing = smoothstep(0.36, 0.72, orad) * (1.0 - smoothstep(0.72, 1.06, orad));
+            vec3 sapphireIris = c * vec3(0.38, 0.58, 0.88) + vec3(0.022, 0.055, 0.12);
+            c = mix(c, sapphireIris, smOuter * uSlowMo * 0.44);
+            c += vec3(0.20, 0.15, 0.06) * smRing * uSlowMo * (0.45 + 0.55 * luma);
+          }
+          luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
       } else {
         // lift / gamma / gain
         c = c * gain + lift;

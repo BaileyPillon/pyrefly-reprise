@@ -3,21 +3,23 @@
  *
  * Elevates authentic Square Enix FFX / FFX-2 3D stages into a living 2026 world with
  * bespoke, lore-accurate procedural GLSL environmental motion & dynamic lighting per arena:
- *  - `campfire` (Zanarkand Ruins): diagonal amber sunset god-rays & rising Farplane Sending ribbons
- *  - `fahrenheit` (Airship Foredeck): rushing 2-layer FBM cumulus cloud sea, high-altitude wind streaks & Evrae aura
- *  - `zanarkand` (Zanarkand Dome): cathedral golden-violet god-rays, floating Spiran Fayth Mandala halos & altar light
- *  - `dreams-end` (Inside Sin): shimmering Farplane liquid-memory floor caustics, live Yu Pagoda -> BFA energy tethers & Sin core glow
- *  - `gagazet` (Mt. Gagazet): driving alpine snow-mist wind sheets, glacial sunbeams & pulsing Mortiorchis light
- *  - `macalania` (Frozen Lake): shimmering vertical emerald-cyan aurora curtains & diamond ice-glitter mist
- *  - `bevelle` (FFX-2 Underground): machina cathedral prism god-rays, floating Gullwings Garment-Grid rings & Mega-Flare pulse
+ *  - `campfire` (Zanarkand Ruins): diagonal amber sunset god-rays, golden-violet Farplane Spirit Ribbons & floating low-gravity ruin stones
+ *  - `fahrenheit` (Airship Foredeck): rushing 2-layer FBM cloud sea, passing volumetric cloud-sea mist banks, slipstream contrails & Evrae aura
+ *  - `zanarkand` (Zanarkand Dome): cathedral god-rays, Fayth Mandala halos, Farplane Spirit Ribbons & low-gravity cathedral stone fragments
+ *  - `dreams-end` (Inside Sin): liquid-memory floor caustics, spiraling Sin Gravity Storm arcs & amber-cyan Yu Pagoda -> BFA Fayth plasma streams
+ *  - `gagazet` (Mt. Gagazet): rolling snow-mist sheets, horizontal blizzard snow-squall streaks, glacial sunbeams & Mortiorchis glow
+ *  - `macalania` (Frozen Lake): vertical emerald-cyan aurora curtains, prismatic aurora ice-floor refraction caustics & diamond ice-glitter mist
+ *  - `bevelle` (FFX-2 Underground): machina prism god-rays, Gullwings Garment-Grid halos & ascending neon-magenta / cerulean Dressphere ribbon arcs
  */
 
 import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  CatmullRomCurve3,
   Color,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
   Group,
   Mesh,
@@ -26,8 +28,11 @@ import {
   Points,
   RingGeometry,
   ShaderMaterial,
+  TubeGeometry,
+  Vector2,
   Vector3,
 } from 'three';
+import { eyeCandy } from '../fx/EyeCandy.ts';
 
 export type LivingWorldTheme =
   | 'campfire'
@@ -371,6 +376,303 @@ const WIND_PARTICLES_FRAG = /* glsl */ `
   }
 `;
 
+// ============================================================================
+// 9. Flowing Volumetric Energy / Spirit / Contrail / Garment-Grid Ribbon Shader
+// ============================================================================
+const RIBBON_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uSpeed;
+  uniform float uSway;
+  uniform float uPhase;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  void main() {
+    vUv = uv;
+    vec3 p = position;
+    float env = sin(uv.x * 3.14159265);
+    float waveA = sin(uv.x * 9.4247 - uTime * (1.25 * uSpeed) + uPhase);
+    float waveB = cos(uv.x * 15.708 - uTime * (1.85 * uSpeed) + uPhase * 1.7);
+    p += normal * (waveA * 0.65 + waveB * 0.35) * uSway * env;
+    p.y += sin(uv.x * 6.2831 - uTime * (0.9 * uSpeed) + uPhase) * uSway * 0.75 * env;
+
+    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const RIBBON_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uOpacity;
+  uniform float uSpeed;
+  uniform float uPhase;
+  uniform float uPulseFreq;
+  uniform float uFeather;
+  uniform float uGain;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  void main() {
+    float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+    float fres = pow(clamp(ndv, 0.0, 1.0), uFeather);
+    float lenFade = smoothstep(0.0, 0.20, vUv.x) * (1.0 - smoothstep(0.80, 1.0, vUv.x));
+    float spiral = 0.55
+      + 0.30 * sin(vUv.y * 12.5663 + vUv.x * 16.0 - uTime * 2.6 * uSpeed + uPhase)
+      + 0.15 * cos(vUv.y * 25.1327 - vUv.x * 9.0 + uTime * 1.9 * uSpeed);
+    float pulse = pow(0.5 + 0.5 * sin(vUv.x * uPulseFreq - uTime * 3.1 * uSpeed + uPhase), 3.0);
+    float ribbon = clamp(fres * lenFade * (0.58 * spiral + 0.52 * pulse), 0.0, 1.0);
+    float alpha = ribbon * uOpacity;
+    if (alpha < 0.004) discard;
+    vec3 col = mix(uColorA, uColorB, 0.5 + 0.5 * sin(vUv.x * 6.2831 - uTime * 0.85 * uSpeed + uPhase));
+    col += mix(uColorA, uColorB, 0.45) * pulse * 0.38;
+    gl_FragColor = vec4(col * uGain, alpha);
+  }
+`;
+
+// ============================================================================
+// 10. Low-Gravity Ruined Stone Fragments Caught in Fayth Currents (Zanarkand)
+// ============================================================================
+const FAYTH_STONE_VERT = /* glsl */ `
+  uniform float uTime;
+  attribute vec3 aCenter;
+  attribute vec3 aAxis;
+  attribute vec3 aSeed;
+  varying vec3 vWorldNorm;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+  varying float vCamDist;
+  varying float vPhase;
+
+  vec3 rotateAxis(vec3 v, vec3 k, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+  }
+
+  void main() {
+    float ang = uTime * aSeed.x + aSeed.z * 6.2831853;
+    vec3 rotPos = rotateAxis(position, aAxis, ang);
+    vec3 rotNorm = normalize(rotateAxis(normal, aAxis, ang));
+
+    vec3 ctr = aCenter;
+    ctr.y += sin(uTime * 0.62 + aSeed.z * 6.2831853) * aSeed.y;
+    ctr.x += cos(uTime * 0.30 + aSeed.z * 9.42) * 0.11;
+    ctr.z += sin(uTime * 0.26 + aSeed.z * 7.85) * 0.10;
+
+    vec4 wp = modelMatrix * vec4(ctr + rotPos, 1.0);
+    vec4 mvPos = viewMatrix * wp;
+    vWorldNorm = normalize(mat3(modelMatrix) * rotNorm);
+    vViewDir = normalize(-mvPos.xyz);
+    vLocalPos = position;
+    vCamDist = length(mvPos.xyz);
+    vPhase = aSeed.z;
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const FAYTH_STONE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uBaseColor;
+  uniform vec3 uKeyColor;
+  uniform vec3 uRimColor;
+  uniform vec3 uFogColor;
+  uniform vec2 uFogRange;
+  varying vec3 vWorldNorm;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+  varying float vCamDist;
+  varying float vPhase;
+
+  void main() {
+    vec3 n = normalize(vWorldNorm);
+    vec3 v = normalize(vViewDir);
+    float ndl = max(0.0, dot(n, normalize(vec3(0.42, 0.72, -0.55))));
+    float grain = 0.86 + 0.14 * sin(vLocalPos.x * 26.0 + vLocalPos.y * 21.0) * cos(vLocalPos.z * 23.0 + vPhase * 9.0);
+    float underGlow = clamp(-n.y * 0.55 + 0.25, 0.0, 1.0);
+    float fres = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.8);
+    float pulse = 0.78 + 0.22 * sin(uTime * 1.25 + vPhase * 12.0);
+    vec3 col = uBaseColor * grain * (0.28 + 0.72 * ndl) + uKeyColor * ndl * 0.22;
+    col += uRimColor * (fres * 0.34 + underGlow * 0.16) * pulse;
+    float fogK = smoothstep(uFogRange.x, uFogRange.y, vCamDist) * 0.76;
+    col = mix(col, uFogColor, fogK);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// ============================================================================
+// 11. Wind-Driven Horizontal Blizzard Snow-Squall Streaks (Mt. Gagazet)
+// ============================================================================
+const SQUALL_STREAK_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uVelocity;
+  uniform vec3 uSpan;
+  uniform vec3 uCenter;
+  attribute vec3 aDir;
+  attribute vec3 aSeed;
+  attribute float aWidth;
+  varying vec2 vUv;
+  varying float vAlpha;
+  varying float vPhase;
+
+  void main() {
+    vUv = uv;
+    vPhase = aSeed.y;
+    vec3 base = position + uVelocity * (uTime * (0.72 + aSeed.x * 0.58));
+    base = uCenter + mod(base - uCenter + uSpan * 0.5, uSpan) - uSpan * 0.5;
+    base.y += sin(uTime * 2.4 + aSeed.y * 6.2831853) * 0.16;
+
+    vec3 norm = abs((base - uCenter) / max(uSpan * 0.5, vec3(0.01)));
+    float boxFade = (1.0 - smoothstep(0.68, 1.0, norm.x))
+      * (1.0 - smoothstep(0.72, 1.0, norm.y))
+      * (1.0 - smoothstep(0.68, 1.0, norm.z));
+    vAlpha = boxFade * (0.45 + 0.55 * aSeed.z);
+
+    vec3 wp = base + aDir * (uv.x - 0.5);
+    wp.y += sin(uTime * 5.2 + aSeed.y * 9.0 + uv.x * 3.14159) * 0.045;
+    vec3 viewVec = normalize(cameraPosition - wp);
+    vec3 dirN = normalize(aDir);
+    vec3 perp = normalize(cross(dirN, viewVec) + vec3(0.0, 0.001, 0.0));
+    wp += perp * ((uv.y - 0.5) * aWidth);
+
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`;
+
+const SQUALL_STREAK_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  varying float vAlpha;
+  varying float vPhase;
+
+  void main() {
+    float along = pow(max(0.0, sin(vUv.x * 3.14159265)), 1.35);
+    float across = exp(-pow((vUv.y - 0.5) * 3.6, 2.0));
+    float gust = 0.68 + 0.32 * sin(uTime * 1.45 + vPhase * 6.2831853);
+    float alpha = along * across * gust * vAlpha * uOpacity;
+    if (alpha < 0.006) discard;
+    vec3 col = mix(uColorB, uColorA, along * across);
+    gl_FragColor = vec4(col * 1.25, alpha);
+  }
+`;
+
+// ============================================================================
+// 12. Prismatic Aurora Ice-Floor Refraction Caustics (Lake Macalania)
+// ============================================================================
+const ICE_CAUSTIC_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ICE_CAUSTIC_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  float iceCaustic(vec2 p, float t) {
+    vec2 i = p;
+    float c = 0.0;
+    float inten = 0.052;
+    for (int n = 0; n < 3; n++) {
+      float fn = float(n + 1);
+      float tn = t * (0.34 - 0.06 * fn);
+      i = p + vec2(cos(tn - i.x) + sin(tn + i.y), sin(tn - i.y) + cos(tn + i.x));
+      c += 1.0 / max(0.18, length(vec2(p.x / (sin(i.x + tn) / inten), p.y / (cos(i.y + tn) / inten))));
+    }
+    c /= 3.0;
+    return pow(clamp(1.12 - pow(c, 1.28), 0.0, 1.0), 5.2);
+  }
+
+  void main() {
+    vec2 centered = (vUv - 0.5) * 2.0;
+    float r = length(centered);
+    float radialFade = 1.0 - smoothstep(0.32, 0.98, r);
+    if (radialFade < 0.008) discard;
+
+    vec2 p = centered * 4.4;
+    vec2 drift = vec2(uTime * 0.045, -uTime * 0.032);
+    float cR = iceCaustic(p + drift + vec2(0.035, -0.02), uTime * 0.72);
+    float cG = iceCaustic(p + drift, uTime * 0.72 + 0.14);
+    float cB = iceCaustic(p + drift - vec2(0.035, 0.025), uTime * 0.72 + 0.28);
+    float cSub = iceCaustic(p * 1.48 - drift * 1.2, uTime * 0.55 + 1.9);
+
+    vec3 prism = vec3(
+      cR * 0.44 + cSub * 0.30,
+      cG * 0.92 + cSub * 0.54,
+      cB * 1.00 + cSub * 0.66
+    );
+    float auroraBand = 0.52 + 0.48 * sin(centered.x * 4.2 + centered.y * 2.4 - uTime * 0.62 + sin(centered.y * 3.0 + uTime * 0.35));
+    vec3 auroraTint = mix(vec3(0.34, 0.96, 0.84), vec3(0.68, 0.58, 1.0), 0.5 + 0.5 * sin(centered.x * 2.8 - uTime * 0.4));
+    vec3 col = (prism * 0.78 + auroraTint * (cG * 0.55 + cSub * 0.45)) * (0.62 + 0.58 * auroraBand);
+    float energy = max(max(cR, cG), max(cB, cSub));
+    float alpha = clamp(energy * radialFade * (0.55 + 0.45 * auroraBand) * uOpacity, 0.0, 0.52);
+    if (alpha < 0.005) discard;
+    gl_FragColor = vec4(col * 1.25, alpha);
+  }
+`;
+
+// ============================================================================
+// 13. Passing High-Altitude Volumetric Cloud-Sea Mist Banks (The Fahrenheit)
+// ============================================================================
+const SLIP_MIST_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uSpeed;
+  uniform vec3 uSunColor;
+  uniform vec3 uShadowColor;
+  uniform float uOpacity;
+  uniform float uPhase;
+  varying vec2 vUv;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.54;
+    for (int i = 0; i < 3; i++) {
+      v += a * noise(p);
+      p = p * 2.07 + vec2(3.1, 1.9);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    float xFade = smoothstep(0.0, 0.24, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
+    float yFade = smoothstep(0.0, 0.30, vUv.y) * (1.0 - smoothstep(0.65, 1.0, vUv.y));
+    vec2 flow = vec2(vUv.x * 2.8 + uTime * uSpeed + uPhase, vUv.y * 1.8 - uTime * 0.05);
+    float n1 = fbm(flow);
+    float n2 = fbm(flow * 1.9 + vec2(uTime * uSpeed * 0.4, 1.4));
+    float bank = smoothstep(0.30, 0.80, n1 * 0.62 + n2 * 0.38);
+    float silverEdge = smoothstep(0.42, 0.88, vUv.y) * smoothstep(0.35, 0.78, n2);
+    vec3 col = mix(uShadowColor, uSunColor, clamp(0.45 + bank * 0.35 + silverEdge * 0.45, 0.0, 1.0));
+    float alpha = bank * xFade * yFade * uOpacity;
+    if (alpha < 0.008) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export class SpiraLivingWorld {
   readonly group = new Group();
   private readonly geometries: BufferGeometry[] = [];
@@ -543,6 +845,311 @@ export class SpiraLivingWorld {
     this.group.add(light);
   }
 
+  private addEnergyRibbon(cfg: {
+    points: readonly (readonly [number, number, number])[];
+    radius: number;
+    colorA: number;
+    colorB: number;
+    opacity: number;
+    speed?: number;
+    sway?: number;
+    phase?: number;
+    pulseFreq?: number;
+    segments?: number;
+    feather?: number;
+    gain?: number;
+  }): void {
+    const curve = new CatmullRomCurve3(cfg.points.map((p) => new Vector3(p[0], p[1], p[2])));
+    const geo = new TubeGeometry(curve, cfg.segments ?? 48, cfg.radius, 8, false);
+    const mat = new ShaderMaterial({
+      vertexShader: RIBBON_VERT,
+      fragmentShader: RIBBON_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: new Color(cfg.colorA) },
+        uColorB: { value: new Color(cfg.colorB) },
+        uOpacity: { value: cfg.opacity },
+        uSpeed: { value: cfg.speed ?? 1.0 },
+        uSway: { value: cfg.sway ?? 0.24 },
+        uPhase: { value: cfg.phase ?? 0 },
+        uPulseFreq: { value: cfg.pulseFreq ?? 18.0 },
+        uFeather: { value: cfg.feather ?? 1.35 },
+        uGain: { value: cfg.gain ?? 1.28 },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 17;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
+  private addFloatingStones(cfg: {
+    count: number;
+    center: readonly [number, number, number];
+    span: readonly [number, number, number];
+    minSize: number;
+    maxSize: number;
+    baseColor: number;
+    keyColor: number;
+    rimColor: number;
+    fogColor: number;
+    fogRange: readonly [number, number];
+    seed: number;
+  }): void {
+    let s = cfg.seed >>> 0;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    const rawTemplate = new DodecahedronGeometry(1, 0);
+    const template = rawTemplate.index ? rawTemplate.toNonIndexed() : rawTemplate;
+    if (template !== rawTemplate) rawTemplate.dispose();
+    const tPos = template.getAttribute('position') as BufferAttribute;
+    const tNorm = template.getAttribute('normal') as BufferAttribute;
+    const vertsPerRock = tPos.count;
+    const totalVerts = vertsPerRock * cfg.count;
+
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const centers = new Float32Array(totalVerts * 3);
+    const axes = new Float32Array(totalVerts * 3);
+    const seeds = new Float32Array(totalVerts * 3);
+
+    const axisTmp = new Vector3();
+    for (let i = 0; i < cfg.count; i++) {
+      const cx = cfg.center[0] + (rnd() - 0.5) * cfg.span[0];
+      const cy = cfg.center[1] + (rnd() - 0.5) * cfg.span[1];
+      const cz = cfg.center[2] + (rnd() - 0.5) * cfg.span[2];
+      const baseScale = cfg.minSize + rnd() * (cfg.maxSize - cfg.minSize);
+      const sx = baseScale * (0.76 + rnd() * 0.68);
+      const sy = baseScale * (0.42 + rnd() * 0.48);
+      const sz = baseScale * (0.68 + rnd() * 0.60);
+      axisTmp.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5);
+      if (axisTmp.lengthSq() < 1e-4) axisTmp.set(0.3, 0.9, 0.2);
+      axisTmp.normalize();
+      const tumbleSpeed = (rnd() > 0.5 ? 1 : -1) * (0.12 + rnd() * 0.20);
+      const bobAmp = 0.10 + rnd() * 0.20;
+      const phase = rnd();
+      const rockSeed = i * 17.3 + cfg.seed * 0.01;
+
+      const baseIdx = i * vertsPerRock;
+      for (let v = 0; v < vertsPerRock; v++) {
+        const o3 = (baseIdx + v) * 3;
+        const vx = tPos.getX(v);
+        const vy = tPos.getY(v);
+        const vz = tPos.getZ(v);
+        // Watertight irregular stone chisel keyed to shared vertex coordinates
+        const chisel = 0.84 + 0.30 * Math.abs(Math.sin(vx * 5.7 + vy * 8.3 + vz * 6.1 + rockSeed));
+        positions[o3] = vx * sx * chisel;
+        positions[o3 + 1] = vy * sy * chisel;
+        positions[o3 + 2] = vz * sz * chisel;
+        normals[o3] = tNorm.getX(v);
+        normals[o3 + 1] = tNorm.getY(v);
+        normals[o3 + 2] = tNorm.getZ(v);
+        centers[o3] = cx;
+        centers[o3 + 1] = cy;
+        centers[o3 + 2] = cz;
+        axes[o3] = axisTmp.x;
+        axes[o3 + 1] = axisTmp.y;
+        axes[o3 + 2] = axisTmp.z;
+        seeds[o3] = tumbleSpeed;
+        seeds[o3 + 1] = bobAmp;
+        seeds[o3 + 2] = phase;
+      }
+    }
+    template.dispose();
+
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new BufferAttribute(normals, 3));
+    geo.setAttribute('aCenter', new BufferAttribute(centers, 3));
+    geo.setAttribute('aAxis', new BufferAttribute(axes, 3));
+    geo.setAttribute('aSeed', new BufferAttribute(seeds, 3));
+
+    const mat = new ShaderMaterial({
+      vertexShader: FAYTH_STONE_VERT,
+      fragmentShader: FAYTH_STONE_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uBaseColor: { value: new Color(cfg.baseColor) },
+        uKeyColor: { value: new Color(cfg.keyColor) },
+        uRimColor: { value: new Color(cfg.rimColor) },
+        uFogColor: { value: new Color(cfg.fogColor) },
+        uFogRange: { value: new Vector2(cfg.fogRange[0], cfg.fogRange[1]) },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 8;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
+  private addBlizzardStreaks(cfg: {
+    count: number;
+    center: readonly [number, number, number];
+    span: readonly [number, number, number];
+    velocity: readonly [number, number, number];
+    colorA: number;
+    colorB: number;
+    opacity: number;
+    seed: number;
+  }): void {
+    let s = cfg.seed >>> 0;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    const totalVerts = cfg.count * 6;
+    const positions = new Float32Array(totalVerts * 3);
+    const dirs = new Float32Array(totalVerts * 3);
+    const seeds = new Float32Array(totalVerts * 3);
+    const widths = new Float32Array(totalVerts);
+    const uvs = new Float32Array(totalVerts * 2);
+
+    const wind = new Vector3(...cfg.velocity).normalize();
+    const quadUvs: readonly [number, number][] = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+      [1, 1],
+      [0, 1],
+    ];
+
+    for (let i = 0; i < cfg.count; i++) {
+      const bx = cfg.center[0] + (rnd() - 0.5) * cfg.span[0];
+      const by = cfg.center[1] + (rnd() - 0.5) * cfg.span[1];
+      const bz = cfg.center[2] + (rnd() - 0.5) * cfg.span[2];
+      const len = 1.65 + rnd() * 2.25;
+      const dx = wind.x * len;
+      const dy = (wind.y + (rnd() - 0.5) * 0.12) * len;
+      const dz = (wind.z + (rnd() - 0.5) * 0.14) * len;
+      const w = 0.032 + rnd() * 0.044;
+      const s0 = rnd();
+      const s1 = rnd();
+      const s2 = rnd();
+
+      for (let v = 0; v < 6; v++) {
+        const idx = i * 6 + v;
+        const o3 = idx * 3;
+        const o2 = idx * 2;
+        positions[o3] = bx;
+        positions[o3 + 1] = by;
+        positions[o3 + 2] = bz;
+        dirs[o3] = dx;
+        dirs[o3 + 1] = dy;
+        dirs[o3 + 2] = dz;
+        seeds[o3] = s0;
+        seeds[o3 + 1] = s1;
+        seeds[o3 + 2] = s2;
+        widths[idx] = w;
+        uvs[o2] = quadUvs[v]![0];
+        uvs[o2 + 1] = quadUvs[v]![1];
+      }
+    }
+
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(positions, 3));
+    geo.setAttribute('aDir', new BufferAttribute(dirs, 3));
+    geo.setAttribute('aSeed', new BufferAttribute(seeds, 3));
+    geo.setAttribute('aWidth', new BufferAttribute(widths, 1));
+    geo.setAttribute('uv', new BufferAttribute(uvs, 2));
+
+    const mat = new ShaderMaterial({
+      vertexShader: SQUALL_STREAK_VERT,
+      fragmentShader: SQUALL_STREAK_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uVelocity: { value: new Vector3(...cfg.velocity) },
+        uSpan: { value: new Vector3(...cfg.span) },
+        uCenter: { value: new Vector3(...cfg.center) },
+        uColorA: { value: new Color(cfg.colorA) },
+        uColorB: { value: new Color(cfg.colorB) },
+        uOpacity: { value: cfg.opacity },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 21;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
+  private addPrismaticIceCaustics(pos: readonly [number, number, number], size: number, opacity: number): void {
+    const geo = new PlaneGeometry(size, size, 1, 1);
+    const mat = new ShaderMaterial({
+      vertexShader: ICE_CAUSTIC_VERT,
+      fragmentShader: ICE_CAUSTIC_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: opacity },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 9;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
+  private addSlipMistBank(cfg: {
+    pos: readonly [number, number, number];
+    w: number;
+    h: number;
+    rotY: number;
+    rotX?: number;
+    speed: number;
+    opacity: number;
+    phase: number;
+  }): void {
+    const geo = new PlaneGeometry(cfg.w, cfg.h, 1, 1);
+    const mat = new ShaderMaterial({
+      vertexShader: CLOUD_VERT,
+      fragmentShader: SLIP_MIST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uSpeed: { value: cfg.speed },
+        uSunColor: { value: new Color(0xfff9ee) },
+        uShadowColor: { value: new Color(0x8bc2ea) },
+        uOpacity: { value: cfg.opacity },
+        uPhase: { value: cfg.phase },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    mesh.rotation.y = cfg.rotY;
+    if (cfg.rotX) mesh.rotation.x = cfg.rotX;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 16;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
   // --------------------------------------------------------------------------
   // 1. ZANARKAND RUINS CAMPFIRE (Title Vista)
   // --------------------------------------------------------------------------
@@ -594,6 +1201,62 @@ export class SpiraLivingWorld {
         seed: 6283,
       });
     }
+
+    // Delicate gossamer golden-violet Farplane Spirit Ribbons rising over the distant ruined skyline
+    this.addEnergyRibbon({
+      points: [
+        [5.4, 1.6, -18.5],
+        [7.8, 3.6, -21.5],
+        [10.4, 5.8, -24.5],
+        [12.6, 8.4, -27.5],
+        [14.8, 11.0, -30.5],
+      ],
+      radius: 0.15,
+      colorA: 0xffc978,
+      colorB: 0xa27ae8,
+      opacity: 0.19,
+      speed: 0.38,
+      sway: 0.34,
+      phase: 0.3,
+      pulseFreq: 12.0,
+      feather: 2.6,
+      gain: 0.90,
+    });
+    if (!low) {
+      this.addEnergyRibbon({
+        points: [
+          [10.6, 1.4, -20.5],
+          [12.8, 3.5, -23.5],
+          [14.4, 5.9, -26.8],
+          [16.8, 8.6, -30.0],
+        ],
+        radius: 0.13,
+        colorA: 0xb188ec,
+        colorB: 0xffd288,
+        opacity: 0.16,
+        speed: 0.34,
+        sway: 0.30,
+        phase: 2.4,
+        pulseFreq: 10.0,
+        feather: 2.7,
+        gain: 0.88,
+      });
+    }
+
+    // Distant weathered Zanarkand ruin stone fragments drifting low along the twilight viaduct skyline
+    this.addFloatingStones({
+      count: low ? 5 : 10,
+      center: [11.2, 2.3, -24.5],
+      span: [10.5, 2.2, 8.5],
+      minSize: 0.08,
+      maxSize: 0.18,
+      baseColor: 0x5c473e,
+      keyColor: 0xffbf7a,
+      rimColor: 0xffb86c,
+      fogColor: 0x241c38,
+      fogRange: [12, 34],
+      seed: 1094,
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -688,6 +1351,75 @@ export class SpiraLivingWorld {
       seed: 2026,
     });
 
+    // High-altitude passing volumetric cloud-sea mist banks rushing right past the Fahrenheit hull flanks
+    this.addSlipMistBank({
+      pos: [7.8, -0.8, -8.5],
+      w: 28,
+      h: 5.4,
+      rotY: -0.32,
+      speed: 0.46,
+      opacity: 0.28,
+      phase: 0.6,
+    });
+    if (!low) {
+      this.addSlipMistBank({
+        pos: [-8.6, 0.6, -6.2],
+        w: 24,
+        h: 4.6,
+        rotY: 0.34,
+        speed: 0.54,
+        opacity: 0.24,
+        phase: 2.9,
+      });
+      this.addSlipMistBank({
+        pos: [2.4, -2.2, 4.8],
+        w: 22,
+        h: 3.4,
+        rotY: -0.18,
+        rotX: -0.35,
+        speed: 0.62,
+        opacity: 0.18,
+        phase: 4.5,
+      });
+    }
+
+    // Crisp aerodynamic slipstream contrails whipping cleanly past the airship prow & wings
+    this.addEnergyRibbon({
+      points: [
+        [10.5, 1.4, -8.6],
+        [5.2, 1.65, -6.2],
+        [-0.4, 1.85, -3.6],
+        [-6.8, 2.05, -0.8],
+        [-13.0, 2.2, 2.2],
+      ],
+      radius: 0.085,
+      colorA: 0xf4fbff,
+      colorB: 0x8ad8ff,
+      opacity: 0.34,
+      speed: 2.4,
+      sway: 0.12,
+      phase: 0.5,
+      pulseFreq: 22.0,
+    });
+    if (!low) {
+      this.addEnergyRibbon({
+        points: [
+          [7.4, 3.6, -11.2],
+          [1.8, 3.75, -8.6],
+          [-4.2, 3.9, -5.8],
+          [-10.8, 4.05, -2.8],
+        ],
+        radius: 0.075,
+        colorA: 0xfff8e6,
+        colorB: 0x9cdfff,
+        opacity: 0.26,
+        speed: 2.75,
+        sway: 0.10,
+        phase: 2.8,
+        pulseFreq: 24.0,
+      });
+    }
+
     // Subtle cool cyan-violet bio-luminescence pulsing around Evrae
     this.addPulsingLight(0x7beeff, [3.1, 2.9, -2.4], 3.0, 12, 2.1, 0.9, 0.5);
   }
@@ -754,6 +1486,62 @@ export class SpiraLivingWorld {
         spinSpeed: -0.08,
       });
     }
+
+    // Gossamer golden-violet Farplane Spirit Ribbons arching high around the cathedral perimeter, framing Yunalesca
+    this.addEnergyRibbon({
+      points: [
+        [-6.8, 4.8, -8.2],
+        [-2.2, 7.2, -9.2],
+        [2.6, 8.2, -8.8],
+        [7.2, 6.8, -7.6],
+        [9.4, 4.4, -6.2],
+      ],
+      radius: 0.13,
+      colorA: 0xffd588,
+      colorB: 0xa67be8,
+      opacity: 0.19,
+      speed: 0.42,
+      sway: 0.26,
+      phase: 0.8,
+      pulseFreq: 14.0,
+      feather: 2.6,
+      gain: 0.90,
+    });
+    if (!low) {
+      this.addEnergyRibbon({
+        points: [
+          [6.8, 2.4, -8.6],
+          [8.0, 4.6, -9.2],
+          [6.6, 6.9, -9.6],
+          [4.2, 8.8, -9.8],
+        ],
+        radius: 0.11,
+        colorA: 0xb48ae8,
+        colorB: 0x86d6f5,
+        opacity: 0.16,
+        speed: 0.38,
+        sway: 0.22,
+        phase: 3.1,
+        pulseFreq: 12.0,
+        feather: 2.7,
+        gain: 0.88,
+      });
+    }
+
+    // Subtle low-gravity ancient sanctuary stone fragments hovering along the distant outer dome ruins
+    this.addFloatingStones({
+      count: low ? 5 : 10,
+      center: [2.4, 3.2, -9.8],
+      span: [13.5, 2.4, 4.6],
+      minSize: 0.08,
+      maxSize: 0.18,
+      baseColor: 0x54484d,
+      keyColor: 0xffd79e,
+      rimColor: 0xffcc88,
+      fogColor: 0x211838,
+      fogRange: [7, 22],
+      seed: 3347,
+    });
 
     // Pulsing spectral violet altar light painting rim highlights onto Yunalesca & ruins
     this.addPulsingLight(0xc28cff, [2.5, 3.6, -3.4], 4.5, 14, 1.7, 1.2, 0.0);
@@ -871,6 +1659,79 @@ export class SpiraLivingWorld {
       });
     }
 
+    // Glowing amber-cyan Fayth plasma streams arcing live from both Yu Pagodas into Braska's Final Aeon
+    this.addEnergyRibbon({
+      points: [
+        [0.05, 1.9, -3.75],
+        [0.55, 2.75, -3.55],
+        [1.35, 3.1, -3.05],
+        [2.05, 2.65, -2.5],
+      ],
+      radius: 0.095,
+      colorA: 0x72f0ff,
+      colorB: 0xffbe64,
+      opacity: 0.56,
+      speed: 1.55,
+      sway: 0.15,
+      phase: 0.4,
+      pulseFreq: 20.0,
+      segments: 36,
+    });
+    this.addEnergyRibbon({
+      points: [
+        [5.1, 1.9, -1.9],
+        [4.2, 2.85, -2.1],
+        [3.1, 3.15, -2.35],
+        [2.05, 2.65, -2.5],
+      ],
+      radius: 0.095,
+      colorA: 0xffc668,
+      colorB: 0x6aeaff,
+      opacity: 0.56,
+      speed: 1.65,
+      sway: 0.15,
+      phase: 2.2,
+      pulseFreq: 20.0,
+      segments: 36,
+    });
+
+    // Intensified spiraling Sin Gravity Storm arcs sweeping across the Inner Sin abyss behind BFA
+    this.addEnergyRibbon({
+      points: [
+        [-6.4, 1.6, -5.8],
+        [-2.2, 4.4, -7.8],
+        [2.8, 6.2, -8.4],
+        [7.2, 4.8, -6.2],
+        [8.4, 2.0, -3.8],
+      ],
+      radius: 0.22,
+      colorA: 0xff7838,
+      colorB: 0x6eeeff,
+      opacity: 0.40,
+      speed: 1.25,
+      sway: 0.42,
+      phase: 0.9,
+      pulseFreq: 18.0,
+    });
+    if (!low) {
+      this.addEnergyRibbon({
+        points: [
+          [8.0, 1.4, -7.6],
+          [3.6, 5.2, -9.2],
+          [-1.6, 7.0, -8.2],
+          [-6.2, 4.4, -5.6],
+        ],
+        radius: 0.18,
+        colorA: 0x68e8ff,
+        colorB: 0xff9848,
+        opacity: 0.34,
+        speed: 1.38,
+        sway: 0.38,
+        phase: 3.4,
+        pulseFreq: 22.0,
+      });
+    }
+
     // Fiery molten Sin-core PointLight + warm portrait sculpt light illuminating Braska's Final Aeon's chest & face!
     this.addPulsingLight(0xff8438, [2.05, 1.9, -2.1], 5.6, 13, 2.3, 1.4, 0.2);
     this.addPulsingLight(0xffddb0, [1.45, 3.6, -0.8], 4.4, 9.5, 1.4, 0.6, 1.0);
@@ -936,6 +1797,18 @@ export class SpiraLivingWorld {
       seed: 7742,
     });
 
+    // Wind-driven horizontal blizzard snow-squall streaks racing across the icy Mt. Gagazet ridge
+    this.addBlizzardStreaks({
+      count: low ? 26 : 68,
+      center: [0.4, 2.9, -1.8],
+      span: [22, 7.6, 13.5],
+      velocity: [-11.5, -2.2, 1.6],
+      colorA: 0xf4fbff,
+      colorB: 0x8ccfff,
+      opacity: 0.34,
+      seed: 7907,
+    });
+
     // Pulsing eerie violet-magenta Mortiorchis bio-luminescent glow!
     this.addPulsingLight(0xc26eff, [1.55, 2.4, -2.85], 4.8, 12, 2.6, 1.4, 1.1);
   }
@@ -976,6 +1849,9 @@ export class SpiraLivingWorld {
     if (!low) {
       addAurora([-12, 21, -56], 54, 18, 0.24, 0x8ef7ff, 0xc38eff, 0.16, 2.4);
     }
+
+    // Shimmering prismatic aurora ice-floor refraction caustics pulsing gently across the frozen lake
+    this.addPrismaticIceCaustics([1.6, 0.019, -5.4], 28, low ? 0.24 : 0.34);
 
     // Sparkling low-altitude diamond ice-glitter mist drifting above the mirror ice
     this.addWindParticles({
@@ -1042,21 +1918,79 @@ export class SpiraLivingWorld {
       });
     }
 
+    // Graceful ascending neon-magenta & cerulean Dressphere Garment Grid ribbon arcs framing the cathedral colonnade
+    this.addEnergyRibbon({
+      points: [
+        [-6.6, 0.5, -5.2],
+        [-5.8, 2.8, -5.9],
+        [-6.4, 5.2, -5.4],
+        [-4.8, 7.6, -4.6],
+        [-1.8, 9.2, -4.0],
+      ],
+      radius: 0.13,
+      colorA: 0xff52c8,
+      colorB: 0x3fe4ff,
+      opacity: 0.42,
+      speed: 0.92,
+      sway: 0.22,
+      phase: 0.4,
+      pulseFreq: 20.0,
+    });
+    this.addEnergyRibbon({
+      points: [
+        [5.8, 0.5, -4.4],
+        [5.1, 2.9, -5.2],
+        [5.7, 5.4, -4.8],
+        [4.2, 7.7, -4.2],
+        [1.4, 9.2, -3.8],
+      ],
+      radius: 0.13,
+      colorA: 0x3fe4ff,
+      colorB: 0xff52c8,
+      opacity: 0.42,
+      speed: 0.96,
+      sway: 0.22,
+      phase: 2.6,
+      pulseFreq: 20.0,
+    });
+    if (!low) {
+      this.addEnergyRibbon({
+        points: [
+          [-6.4, 2.2, -6.9],
+          [-3.2, 5.8, -7.2],
+          [0.0, 7.4, -7.0],
+          [3.4, 5.8, -7.1],
+          [6.2, 2.2, -6.6],
+        ],
+        radius: 0.11,
+        colorA: 0xff7ae0,
+        colorB: 0x62ecff,
+        opacity: 0.34,
+        speed: 0.85,
+        sway: 0.18,
+        phase: 1.5,
+        pulseFreq: 24.0,
+      });
+    }
+
     // Pulsing Bahamut Mega-Flare energy core light!
     this.addPulsingLight(0xe09cff, [-2.4, 3.2, -2.5], 4.2, 14, 1.9, 1.3, 0.7);
   }
 
   update(clock: number, dt = 0.016): void {
     if (this.disposed) return;
+    const motionScale = eyeCandy.reduceMotion ? 0.22 : 1.0;
+    const t = clock * motionScale;
+    const step = dt * motionScale;
     for (const m of this.materials) {
       const u = m.uniforms['uTime'];
-      if (u) u.value = clock;
+      if (u) u.value = t;
     }
     for (const r of this.rotators) {
-      r.mesh.rotation.z += r.speed * dt;
+      r.mesh.rotation.z += r.speed * step;
     }
     for (const l of this.lights) {
-      l.light.intensity = Math.max(0.2, l.base + Math.sin(clock * l.freq + l.phase) * l.amp);
+      l.light.intensity = Math.max(0.2, l.base + Math.sin(t * l.freq + l.phase) * l.amp);
     }
   }
 

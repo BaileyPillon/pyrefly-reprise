@@ -1,0 +1,680 @@
+/*
+ * SPIRA 3D BESTIARY & GUARDIAN MODEL STUDIO — Liquid Spira Crystal Glass
+ *
+ * Full-bleed translucent 3D studio overlay pushed above the Spira 3D Atlas:
+ *  - Top studio header with brand crest, auto-spin / reset view tools & Back to Atlas pill
+ *  - Left frosted glass specimen rail grouped into Flagship Bosses (6) & Guardians of Spira (7)
+ *  - Open center 3D turntable stage (click-drag 360° orbit, scroll zoom, bottom animation pills)
+ *  - Right translucent tactical Sensor / Scan dossier card with elemental & tactical badges
+ */
+
+@keyframes bestiaryFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bestiaryPulseDot {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.spira-bestiary {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: clamp(224px, 19vw, 274px) 1fr clamp(292px, 25.5vw, 368px);
+  grid-template-areas:
+    'top top top'
+    'rail stage dossier';
+  gap: 10px clamp(12px, 1.5vw, 22px);
+  padding: clamp(12px, 1.8vh, 20px) clamp(16px, 2.2vw, 30px) clamp(12px, 1.9vh, 22px);
+  color: #edf5ff;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  background:
+    radial-gradient(64% 72% at 50% 48%, rgba(4, 12, 28, 0) 0%, rgba(4, 10, 24, 0.24) 72%, rgba(3, 8, 20, 0.56) 100%),
+    linear-gradient(to bottom, rgba(4, 10, 24, 0.52) 0%, rgba(4, 10, 24, 0) 18%, rgba(4, 10, 24, 0) 82%, rgba(4, 10, 24, 0.58) 100%);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  animation: bestiaryFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ================================================================ TOP BAR */
+
+.spira-bestiary__top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(132, 224, 255, 0.22);
+}
+
+.spira-bestiary__brand {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.spira-bestiary__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(12px, 1.05vw, 15px);
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #fff6dc;
+  text-shadow: 0 0 14px rgba(240, 201, 108, 0.45);
+}
+
+.spira-bestiary__eyebrow::before {
+  content: '';
+  display: block;
+  width: 22px;
+  height: 1.5px;
+  background: linear-gradient(90deg, #f3cd6e, #7ee8ff);
+  box-shadow: 0 0 10px rgba(126, 232, 255, 0.6);
+}
+
+.spira-bestiary__sub {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(154, 226, 255, 0.82);
+}
+
+.spira-bestiary__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.spira-bestiary__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 3px;
+  background: rgba(8, 22, 48, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(132, 224, 255, 0.30);
+  color: rgba(226, 240, 255, 0.9);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__pill:hover,
+.spira-bestiary__pill:focus-visible {
+  outline: none;
+  border-color: rgba(240, 201, 108, 0.9);
+  background: rgba(16, 38, 76, 0.88);
+  color: #ffffff;
+}
+
+.spira-bestiary__pill--active {
+  border-color: rgba(126, 232, 255, 0.82);
+  color: #9ff0ff;
+  box-shadow: 0 0 14px rgba(126, 232, 255, 0.25);
+}
+
+.spira-bestiary__pill--back {
+  border-color: rgba(240, 201, 108, 0.65);
+  color: #ffe5a0;
+  background: linear-gradient(135deg, rgba(32, 24, 54, 0.86), rgba(10, 24, 48, 0.9));
+}
+
+.spira-bestiary__pill--back:hover {
+  background: linear-gradient(125deg, #f3cd6e, #ffedb3);
+  border-color: #ffffff;
+  color: #061224;
+}
+
+.spira-bestiary__kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(240, 201, 108, 0.18);
+  border: 1px solid rgba(240, 201, 108, 0.5);
+  color: #f6d88a;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.spira-bestiary__pill--back:hover .spira-bestiary__kbd {
+  background: rgba(6, 18, 36, 0.16);
+  border-color: rgba(6, 18, 36, 0.45);
+  color: #061224;
+}
+
+/* ======================================================== LEFT SPECIMEN RAIL */
+
+.spira-bestiary__rail {
+  grid-area: rail;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 10px 12px 12px;
+  border-radius: 4px;
+  background: linear-gradient(155deg, rgba(8, 22, 48, 0.78), rgba(4, 11, 26, 0.88));
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  border: 1px solid rgba(132, 224, 255, 0.26);
+  box-shadow: 0 12px 32px rgba(2, 8, 22, 0.56), inset 0 1px 0 rgba(210, 244, 255, 0.14);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(126, 232, 255, 0.36) transparent;
+}
+
+.spira-bestiary__group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spira-bestiary__group-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 5px;
+  border-bottom: 1px solid rgba(132, 224, 255, 0.18);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #8ce4ff;
+}
+
+.spira-bestiary__group-count {
+  color: #f3cd6e;
+  font-size: 10px;
+}
+
+.spira-bestiary__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px 8px 14px;
+  border-radius: 3px;
+  background: rgba(7, 19, 42, 0.56);
+  border: 1px solid rgba(132, 224, 255, 0.15);
+  color: rgba(232, 244, 255, 0.86);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__item:hover {
+  transform: translateX(3px);
+  border-color: rgba(132, 224, 255, 0.45);
+  background: rgba(14, 34, 68, 0.78);
+  color: #ffffff;
+}
+
+.spira-bestiary__item--active {
+  transform: translateX(4px);
+  background: linear-gradient(105deg, rgba(243, 205, 110, 0.24) 0%, rgba(126, 232, 255, 0.18) 60%, rgba(10, 26, 54, 0.78) 100%);
+  border-color: rgba(243, 205, 110, 0.88);
+  color: #fffdf6;
+  box-shadow: 0 0 18px rgba(126, 232, 255, 0.22), 0 4px 14px rgba(2, 8, 22, 0.45);
+}
+
+.spira-bestiary__item--active::before {
+  background: linear-gradient(180deg, #f6d57e, #7ee8ff);
+  box-shadow: 0 0 10px rgba(243, 205, 110, 0.85);
+}
+
+.spira-bestiary__item-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+}
+
+.spira-bestiary__item-sub {
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  color: rgba(178, 222, 248, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spira-bestiary__item--active .spira-bestiary__item-sub {
+  color: #fce29a;
+}
+
+/* ====================================================== CENTER 3D TURNTABLE */
+
+.spira-bestiary__stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.spira-bestiary__stage--dragging {
+  cursor: grabbing;
+}
+
+.spira-bestiary__loading {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(6, 18, 40, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(132, 224, 255, 0.44);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #a6f0ff;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.spira-bestiary__loading--show {
+  opacity: 1;
+}
+
+.spira-bestiary__loading-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f3cd6e;
+  box-shadow: 0 0 10px #7ee8ff;
+  animation: bestiaryPulseDot 950ms ease-in-out infinite;
+}
+
+.spira-bestiary__dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.spira-bestiary__anims {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background: rgba(6, 18, 40, 0.78);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  border: 1px solid rgba(132, 224, 255, 0.30);
+  box-shadow: 0 10px 28px rgba(2, 8, 22, 0.56);
+}
+
+.spira-bestiary__anim-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(220, 238, 255, 0.84);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.spira-bestiary__anim-btn:hover {
+  background: rgba(126, 232, 255, 0.14);
+  border-color: rgba(126, 232, 255, 0.44);
+  color: #ffffff;
+}
+
+.spira-bestiary__anim-btn--active {
+  background: linear-gradient(125deg, rgba(243, 205, 110, 0.94), rgba(146, 232, 255, 0.92));
+  border-color: #ffffff;
+  color: #061224;
+  box-shadow: 0 0 16px rgba(126, 232, 255, 0.42);
+}
+
+.spira-bestiary__anim-key {
+  font-size: 9.5px;
+  opacity: 0.72;
+}
+
+.spira-bestiary__hint {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(204, 230, 252, 0.72);
+  text-shadow: 0 2px 10px rgba(2, 8, 22, 0.92);
+  text-align: center;
+}
+
+/* =================================================== RIGHT TACTICAL DOSSIER */
+
+.spira-bestiary__dossier {
+  grid-area: dossier;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(7px, 1.15vh, 11px);
+  padding: clamp(11px, 1.65vh, 16px) clamp(13px, 1.3vw, 17px);
+  border-radius: 4px;
+  background: linear-gradient(155deg, rgba(8, 22, 48, 0.80), rgba(4, 11, 26, 0.90));
+  backdrop-filter: blur(15px) saturate(1.3);
+  -webkit-backdrop-filter: blur(15px) saturate(1.3);
+  border: 1px solid rgba(132, 224, 255, 0.28);
+  box-shadow: 0 14px 36px rgba(2, 8, 22, 0.62), inset 0 1px 0 rgba(210, 244, 255, 0.16);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(126, 232, 255, 0.35) transparent;
+}
+
+.spira-bestiary__meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spira-bestiary__cat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  background: rgba(243, 205, 110, 0.16);
+  border: 1px solid rgba(243, 205, 110, 0.56);
+  color: #fce29a;
+}
+
+.spira-bestiary__cat-tag--guardian {
+  background: rgba(126, 232, 255, 0.14);
+  border-color: rgba(126, 232, 255, 0.52);
+  color: #9ff0ff;
+}
+
+.spira-bestiary__era {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: rgba(182, 218, 246, 0.72);
+}
+
+.spira-bestiary__name {
+  margin: 0;
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: clamp(23px, 2.05vw, 33px);
+  font-weight: 600;
+  font-style: italic;
+  line-height: 1;
+  color: #fffdf6;
+  text-shadow: 0 2px 14px rgba(2, 8, 22, 0.85);
+}
+
+.spira-bestiary__epithet {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f3cd6e;
+  margin-top: -3px;
+}
+
+.spira-bestiary__where {
+  font-size: 11px;
+  color: rgba(176, 224, 252, 0.86);
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(132, 224, 255, 0.20);
+}
+
+.spira-bestiary__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.spira-bestiary__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 3px;
+  background: rgba(5, 15, 34, 0.65);
+  border: 1px solid rgba(132, 224, 255, 0.18);
+}
+
+.spira-bestiary__stat-k {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8ce4ff;
+}
+
+.spira-bestiary__stat-v {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f6fbff;
+  line-height: 1.18;
+}
+
+.spira-bestiary__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spira-bestiary__sec-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #8ce4ff;
+}
+
+.spira-bestiary__sensor {
+  margin: 0;
+  padding: 6px 9px;
+  border-left: 2.5px solid #f3cd6e;
+  background: rgba(243, 205, 110, 0.08);
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: clamp(14px, 1.18vw, 15.5px);
+  font-style: italic;
+  line-height: 1.24;
+  color: #fff6dc;
+}
+
+.spira-bestiary__lore {
+  margin: 0;
+  font-family: var(--ig-font-body, system-ui, sans-serif);
+  font-size: clamp(11px, 0.92vw, 12px);
+  line-height: 1.38;
+  color: rgba(226, 240, 255, 0.9);
+}
+
+.spira-bestiary__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+}
+
+.spira-bestiary__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(132, 224, 255, 0.34);
+  background: rgba(12, 32, 64, 0.72);
+  color: #cfeaff;
+}
+
+.spira-bestiary__badge--weak {
+  background: rgba(46, 178, 126, 0.2);
+  border-color: rgba(114, 245, 184, 0.56);
+  color: #9ffed0;
+}
+
+.spira-bestiary__badge--resist {
+  background: rgba(240, 178, 72, 0.18);
+  border-color: rgba(248, 206, 118, 0.56);
+  color: #ffe39e;
+}
+
+.spira-bestiary__badge--immune {
+  background: rgba(235, 92, 118, 0.18);
+  border-color: rgba(255, 146, 168, 0.52);
+  color: #ffb8c6;
+}
+
+.spira-bestiary__badge--status {
+  background: rgba(130, 116, 248, 0.2);
+  border-color: rgba(188, 172, 255, 0.52);
+  color: #dfd6ff;
+}
+
+.spira-bestiary__tactic {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 3px;
+  background: rgba(6, 18, 40, 0.68);
+  border: 1px solid rgba(132, 224, 255, 0.22);
+  font-family: var(--ig-font-body, system-ui, sans-serif);
+  font-size: clamp(11px, 0.9vw, 11.8px);
+  line-height: 1.38;
+  color: rgba(226, 242, 255, 0.88);
+}
+
+/* =================================================== ATLAS HEADER PILL TINT */
+
+.spira-atlas-tab--bestiary {
+  border-color: rgba(126, 232, 255, 0.62);
+  color: #a6f2ff;
+  background: linear-gradient(135deg, rgba(12, 36, 68, 0.86), rgba(16, 22, 52, 0.88));
+}
+
+.spira-atlas-tab--bestiary:hover {
+  background: linear-gradient(125deg, #88ecff, #f3cd6e);
+  border-color: #ffffff;
+  color: #061224;
+  box-shadow: 0 0 16px rgba(126, 232, 255, 0.45);
+}
+
+/* ================================================================ RESPONSIVE */
+
+@media (max-width: 1020px) {
+  .spira-bestiary {
+    grid-template-columns: 210px 1fr;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      'top top'
+      'rail stage'
+      'dossier dossier';
+  }
+  .spira-bestiary__dossier {
+    max-height: 220px;
+  }
+}
+
+@media (max-width: 680px) {
+  .spira-bestiary {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      'top'
+      'rail'
+      'stage'
+      'dossier';
+    padding: 10px 12px;
+  }
+  .spira-bestiary__rail {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 8px;
+  }
+  .spira-bestiary__group {
+    flex-direction: row;
+    align-items: center;
+  }
+  .spira-bestiary__group-hdr {
+    display: none;
+  }
+  .spira-bestiary__item {
+    min-width: 128px;
+    padding: 6px 8px;
+  }
+  .spira-bestiary__hint {
+    display: none;
+  }
+}

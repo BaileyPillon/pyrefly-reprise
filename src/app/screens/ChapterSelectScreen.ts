@@ -13,7 +13,7 @@ import type { Atlas3dBackdrop } from '../../engine/spira3d/Atlas3dBackdrop.ts';
 import { readSetting } from '../SaveData.ts';
 import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
 import { buildChapterTiles, buildFlagship3dTiles, groupChapterTiles, stepGroup, stepSelection, type ChapterTile, type ClearedLookup } from './frontend/chapterGrid.ts';
-import { atlasEyebrowLabel, atlasHeaderBarHtml, decorateFlagship3dTags, mountAtlasBackdrop, resolveInitialAtlasMode, type AtlasBoardMode } from './frontend/spiraAtlas3d.ts';
+import { atlasEyebrowLabel, atlasHeaderBarHtml, decorateFlagship3dTags, mountAtlasBackdrop, openSpiraBestiary, resolveInitialAtlasMode, type AtlasBoardMode } from './frontend/spiraAtlas3d.ts';
 import { asideHtml, heroHtml, markCardCursor, proseHtml, railHtml } from './frontend/chapterCards.ts';
 import { boardProgress, progressStripHtml } from './frontend/chapterProgress.ts';
 import { initialBoardIndex, rememberBoardChapter } from './frontend/boardFocus.ts';
@@ -181,6 +181,7 @@ export class ChapterSelectScreen extends Screen {
     for (const action of input.actions) {
       if (action === 'atlas:flagship') { this.switchBoardMode('flagship'); continue; }
       if (action === 'atlas:archive') { this.switchBoardMode('archive'); continue; }
+      if (action === 'atlas:bestiary') { openSpiraBestiary(this.app, this.tiles[this.selected]?.id); continue; }
       if (action === 'atlas:pilgrimage') {
         if (!this.confirming) {
           this.confirming = true;
@@ -205,6 +206,7 @@ export class ChapterSelectScreen extends Screen {
   }
 
   override trigger(name: string): boolean {
+    if (name === 'atlas:bestiary') return openSpiraBestiary(this.app, this.tiles[this.selected]?.id);
     if (name === 'confirm') {
       this.confirm();
       return true;
@@ -312,11 +314,12 @@ export class ChapterSelectScreen extends Screen {
   }
 
   private readonly onDoorKey = (e: KeyboardEvent): void => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || this.confirming || this.opening) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || this.confirming || this.opening || this.app.overlayActive) return;
     const fed = this.doors.feedKey(e.key, now());
     if (fed.now) this.openDoor(fed.now);
     if (fed.next) this.opening = fed.next;
     if (fed.claimed) this.wordKey = true;
+    if (!fed.now && !fed.next && !fed.claimed && e.code === 'KeyB' && !this.opts.tiles) openSpiraBestiary(this.app, this.tiles[this.selected]?.id, e);
   };
 
   private readonly onDoorTap = (): void => {

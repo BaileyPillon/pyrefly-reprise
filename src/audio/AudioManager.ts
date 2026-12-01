@@ -39,6 +39,7 @@ import { noteBlowAt } from './pass/passMask.ts';
 import { baseSkipFor, playLayers, scheduleDip, sliceOnsetMs } from './pass/passMixer.ts';
 import { landingDelayMs } from './pass/passPlanner.ts';
 import type { DipPlan, PassPlan } from './pass/passTypes.ts';
+import { SpiraAmbience, biomeForTrack, type SpiraBiome } from './SpiraAmbience.ts';
 
 export interface AudioManagerOptions {
   masterVolume?: number;
@@ -164,6 +165,9 @@ export class AudioManager {
   private wantedPacks: readonly string[] = [];
   /** The cues a chapter run warmed and has not yet played: an eviction leaves them decoded (`warmMusic`, PR-0373). */
   private readonly warmHold = new MusicWarmHold();
+  /** Procedural Spira biome soundscape engine + optional shared bullet-time low-pass filter. */
+  private readonly ambience = new SpiraAmbience();
+  private slowMoFilter: BiquadFilterNode | null = null;
 
   constructor(options: AudioManagerOptions = {}) {
     this.masterVolume = options.masterVolume ?? 0.9;
@@ -175,6 +179,7 @@ export class AudioManager {
       ((typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/');
     this.synthOnly = options.synthOnly ?? false;
     this.loader = new MusicLoader(options.useWorker ?? true, this.baseUrl);
+    this.syncAmbienceMix();
   }
 
   get ready(): boolean {
@@ -201,7 +206,11 @@ export class AudioManager {
    */
   unlock(): boolean {
     if (this.ctx) {
-      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {});
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
+        void this.ctx.resume().then(() => this.ambience.syncContextState()).catch(() => {});
+      } else {
+        this.ambience.syncContextState();
+      }
       return true;
     }
     const Ctor: typeof AudioContext | undefined =
@@ -224,11 +233,24 @@ export class AudioManager {
     this.dipBus.gain.value = 1;
     this.musicBus.connect(this.dipBus);
     this.dipBus.connect(this.duckBus);
-    this.duckBus.connect(this.master);
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const slowMo = ctx.createBiquadFilter();
+      slowMo.type = 'lowpass';
+      slowMo.frequency.value = 18000;
+      slowMo.Q.value = 0.7;
+      this.duckBus.connect(slowMo);
+      slowMo.connect(this.master);
+      this.slowMoFilter = slowMo;
+    } else {
+      this.duckBus.connect(this.master);
+    }
     this.sfxBus.connect(this.master);
     this.voiceBus = ctx.createGain();
     this.voiceBus.gain.value = this.voiceGain();
     this.voiceBus.connect(this.master);
+    this.ambience.attach(ctx, this.master, { externalFilter: this.slowMoFilter, ownsMasterGain: false });
+    this.ambience.setMuted(this.muted);
+    this.syncAmbienceMix();
 
     this.buildSfxReverb(ctx);
 
@@ -376,6 +398,7 @@ export class AudioManager {
     if (!this.ctx) {
       // Remember the request; it starts as soon as the player touches something.
       this.queuedMusic = { name, options };
+      this.ambience.setBiome(biomeForTrack(name));
       return;
     }
     // Rendering can take a second; if another screen asks for different music
@@ -385,6 +408,7 @@ export class AudioManager {
     // pause cue that landed after resume took the battle theme's slot).
     const request = ++this.musicRequestId;
     this.pendingMusic = null;
+    this.ambience.setBiome(biomeForTrack(name));
     if (this.current?.name === name && !options.restart) return;
     this.pendingMusic = name;
     // Wait for the manifest before choosing a route, or the very first cue of
@@ -460,6 +484,32 @@ export class AudioManager {
     if (this.current) this.fadeOutSlot(this.current, fade);
     this.current = null;
     this.queuedMusic = null;
+    this.ambience.setBiome('silent', Math.max(0.05, fade));
+  }
+
+  /** Crossfade the procedural Spira biome soundscape directly. */
+  setSpiraAmbience(biome: SpiraBiome, fadeSec?: number): void {
+    this.ambience.setBiome(biome, fadeSec);
+  }
+
+  /** Current Spira biome ambience key (`'silent'` when none is active). */
+  get spiraAmbience(): SpiraBiome {
+    return this.ambience.biome;
+  }
+
+  /** Trigger a cinematic bullet-time sub-bass thump and resonant low-pass sweep. */
+  pulseSlowMo(durationMs = 650): void {
+    this.ambience.pulseSlowMo(durationMs);
+  }
+
+  /** Adjust subtle biome ambience base level in [0, 1] (default 0.17). */
+  setAmbienceVolume(value: number): void {
+    this.ambience.setVolume(value);
+  }
+
+  private syncAmbienceMix(): void {
+    const balance = Math.max(0, Math.min(1, this.musicVolume * 0.45 + this.sfxVolume * 0.55));
+    this.ambience.setBalance(balance);
   }
 
   /** Dip the music (dialogue, a summon, a victory sting) and bring it back. */
@@ -802,11 +852,13 @@ export class AudioManager {
   setMusicVolume(value: number): void {
     this.musicVolume = Math.max(0, Math.min(1, value));
     if (this.musicBus) this.musicBus.gain.value = this.musicVolume;
+    this.syncAmbienceMix();
   }
 
   setSfxVolume(value: number): void {
     this.sfxVolume = Math.max(0, Math.min(1, value));
     if (this.sfxBus) this.sfxBus.gain.value = sfxBusGain(this.sfxVolume, this.sfxMix);
+    this.syncAmbienceMix();
   }
 
   /**
@@ -871,6 +923,7 @@ export class AudioManager {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master) this.master.gain.value = muted ? 0 : this.masterVolume;
+    this.ambience.setMuted(muted);
   }
 
   get isMuted(): boolean {
@@ -947,6 +1000,9 @@ export class AudioManager {
 
   dispose(): void {
     this.stopMusic(0.05);
+    this.ambience.dispose();
+    this.slowMoFilter?.disconnect();
+    this.slowMoFilter = null;
     this.loader.dispose();
     this.sfxCache.clear();
     this.sprites.clear();

@@ -134,6 +134,8 @@ export class Renderer {
   private readonly onWindowResize = (): void => this.resize();
   private disposed = false;
   private impactPulse = 0;
+  private bossCrisisOptical = 0;
+  private slowMoOptical = 0;
   private lastRenderTime = 0;
 
   constructor(opts: RendererOptions = {}) {
@@ -342,7 +344,12 @@ export class Renderer {
     vec('uSunGlow', isFilmic ? (palette.sunGlow ?? [0.5, 0.78, 0]) : [0.5, 0.78, 0]);
     vec('uSunColor', palette.sunColor ?? [1.0, 0.88, 0.68]);
     this.impactPulse = 0;
+    this.bossCrisisOptical = 0;
+    this.slowMoOptical = 0;
     num('uImpactPulse', 0);
+    num('uSunShafts', isFilmic ? 1.0 : 0.0);
+    num('uBossCrisis', 0);
+    num('uSlowMo', 0);
     num('saturation', palette.saturation ?? (isFilmic ? 1.04 : undefined));
     num('vignette', palette.vignette);
     num('vignetteRadius', palette.vignetteRadius ?? (isFilmic ? 0.86 : undefined));
@@ -414,6 +421,32 @@ export class Renderer {
     }
     const impU = this.gradePass.uniforms['uImpactPulse'];
     if (impU) impU.value = this.impactPulse;
+
+    const isFilmic = ((this.gradePass.uniforms['uFilmic']?.value as number | undefined) ?? 0) > 0.5;
+    const lowTier = eyeCandy.tier === 'low';
+    const calmMotion = eyeCandy.reduceMotion || eyeCandy.reduceFlashes;
+    const rawCrisis = scene.userData['spiraBossCrisis'];
+    const targetCrisis =
+      isFilmic && typeof rawCrisis === 'number' && Number.isFinite(rawCrisis)
+        ? Math.max(0, Math.min(1, rawCrisis))
+        : 0;
+    this.bossCrisisOptical += (targetCrisis - this.bossCrisisOptical) * (1 - Math.exp(-dtFrame * 2.6));
+    if (this.bossCrisisOptical < 0.002) this.bossCrisisOptical = 0;
+
+    const rawSlowMo = scene.userData['spiraSlowMoMs'];
+    const slowMs =
+      isFilmic && typeof rawSlowMo === 'number' && Number.isFinite(rawSlowMo) && rawSlowMo > 0 ? rawSlowMo : 0;
+    const targetSlowMo = slowMs > 0 ? Math.min(1, slowMs / 260) : 0;
+    const slowRate = targetSlowMo > this.slowMoOptical ? 14.0 : 5.5;
+    this.slowMoOptical += (targetSlowMo - this.slowMoOptical) * (1 - Math.exp(-dtFrame * slowRate));
+    if (this.slowMoOptical < 0.002) this.slowMoOptical = 0;
+
+    const shaftsU = this.gradePass.uniforms['uSunShafts'];
+    if (shaftsU) shaftsU.value = isFilmic && !lowTier ? (calmMotion ? 0.45 : 1.0) : 0.0;
+    const crisisU = this.gradePass.uniforms['uBossCrisis'];
+    if (crisisU) crisisU.value = isFilmic ? this.bossCrisisOptical * (calmMotion ? 0.35 : 1.0) : 0.0;
+    const slowU = this.gradePass.uniforms['uSlowMo'];
+    if (slowU) slowU.value = isFilmic ? this.slowMoOptical * (calmMotion ? 0.4 : 1.0) : 0.0;
     if (this.fxA || eyeCandy.on.a) (this.fxA ??= new GoldenHour(this)).update(scene, camera);
     if (this.look || lookWanted()) (this.look ??= new LookRig(this)).update(scene, camera);
     this.composer.render();

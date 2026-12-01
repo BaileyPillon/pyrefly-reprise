@@ -20,6 +20,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  Color,
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
@@ -252,8 +253,31 @@ export interface TitleVistaHandle {
   /** Optional orbit pivot for Cinema View drag-orbit (defaults to baseLook). */
   readonly orbitPivot?: Vector3;
   setPointer?(nx: number, ny: number): void;
+  setFocusedSubject?(id: string | null): void;
   update(clock: number, dt: number): void;
   dispose(): void;
+}
+
+interface HeroMaterialState {
+  mat: MeshStandardMaterial;
+  baseEmissive: Color;
+  baseIntensity: number;
+}
+
+interface CampfireHeroSlot {
+  id: string;
+  wrapper: Group;
+  fit: Group;
+  baseScale: number;
+  baseYaw: number;
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+  phase: number;
+  headBone: Object3D | null;
+  materials: HeroMaterialState[];
+  focusWeight: number;
 }
 
 export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandle {
@@ -267,8 +291,9 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const materials: Array<{ dispose(): void }> = [];
   const loadedRoots: Object3D[] = [];
   const mixers: AnimationMixer[] = [];
-  const heroSlots: Array<{ id: string; wrapper: Group; x: number; z: number; radius: number }> = [];
+  const heroSlots: CampfireHeroSlot[] = [];
   let stagePivotRef: Object3D | null = null;
+  let focusedSubjectId: string | null = null;
   let disposed = false;
 
   const shadows = new SpiraContactShadows();
@@ -426,7 +451,19 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   cliffWarmBounce.position.set(FIRE_X - 0.8, 2.3, FIRE_Z + 3.6);
   const brotherhoodGlint = new PointLight(0x6ae6ff, 3.4, 6.2, 1.5);
   brotherhoodGlint.position.set(FIRE_X + 1.15, 1.05, FIRE_Z + 0.65);
-  group.add(fireLight, cliffWarmBounce, brotherhoodGlint);
+  const focusFireHighlight = new PointLight(0xff9b42, 0, 5.5, 1.45);
+  focusFireHighlight.position.set(FIRE_X, 1.4, FIRE_Z);
+  group.add(fireLight, cliffWarmBounce, brotherhoodGlint, focusFireHighlight);
+
+  // Invisible low-poly raycast hit proxy material for responsive Guardian & planted weapon selection
+  const hitProxyMat = trackMat(
+    new MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+    }),
+  );
 
   // Rising campfire embers
   const emberCount = lowEffects ? 42 : 95;
@@ -521,6 +558,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
 
   yunaStaff.position.set(FIRE_X + 0.48, 0.14, FIRE_Z - 0.44);
   yunaStaff.rotation.set(0.05, -0.45, 0.12);
+  yunaStaff.userData['campfireFocusId'] = 'staff';
+  const staffHitProxy = new Mesh(trackGeo(new CylinderGeometry(0.15, 0.14, 1.78, 8)), hitProxyMat);
+  staffHitProxy.position.set(0, 0.9, 0);
+  staffHitProxy.userData['campfireFocusId'] = 'staff';
+  staffHitProxy.userData['campfireHitProxy'] = true;
+  yunaStaff.add(staffHitProxy);
   group.add(yunaStaff);
 
   // 3. Stream Real Square Enix FFX HD Zanarkand Ruins Stage + Weapons + ALL 7 Guardians IN PARALLEL!
@@ -604,6 +647,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
 
     // 3b. Real Square Enix FFX HD Weapons beside the Campfire (Brotherhood, Auron's Katana, Wakka's Blitzball)
     const mountHdWeapon = async (
+      weaponId: 'brotherhood' | 'katana' | 'blitzball',
       rel: string,
       pos: readonly [number, number, number],
       rot: readonly [number, number, number],
@@ -635,11 +679,27 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
             }
           }
         });
-        root.position.set(pos[0], pos[1], pos[2]);
         root.rotation.set(rot[0], rot[1], rot[2]);
         root.scale.setScalar(scale);
-        group.add(root);
-        loadedRoots.push(root);
+
+        const weaponWrapper = new Group();
+        weaponWrapper.name = `campfire-weapon:${weaponId}`;
+        weaponWrapper.position.set(pos[0], pos[1], pos[2]);
+        weaponWrapper.userData['campfireFocusId'] = weaponId;
+        weaponWrapper.add(root);
+
+        const proxyGeo =
+          weaponId === 'blitzball'
+            ? trackGeo(new SphereGeometry(0.26, 10, 8))
+            : trackGeo(new CylinderGeometry(0.16, 0.14, weaponId === 'katana' ? 1.38 : 1.24, 8));
+        const proxy = new Mesh(proxyGeo, hitProxyMat);
+        proxy.position.set(0, weaponId === 'blitzball' ? 0.06 : -0.28, 0);
+        proxy.userData['campfireFocusId'] = weaponId;
+        proxy.userData['campfireHitProxy'] = true;
+        weaponWrapper.add(proxy);
+
+        group.add(weaponWrapper);
+        loadedRoots.push(weaponWrapper);
       } catch {
         // Non-fatal cosmetic weapon mount
       }
@@ -662,7 +722,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         const gltf = await loader.parseAsync(bytes, '');
         if (disposed) return;
         const body = gltf.scene;
+        let headBone: Object3D | null = null;
+        const heroMatSet = new Set<MeshStandardMaterial>();
         body.traverse((o) => {
+          if (!headBone && /head|neck/i.test(o.name) && (o as { isBone?: boolean }).isBone) {
+            headBone = o;
+          }
           const m = o as Mesh;
           if (!m.isMesh) return;
           const rawMats = Array.isArray(m.material) ? m.material : [m.material];
@@ -678,9 +743,15 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
             if (std?.isMeshStandardMaterial) {
               std.side = DoubleSide;
               patchSpiraPbr(std, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+              heroMatSet.add(std);
             }
           }
         });
+        const heroMaterials: HeroMaterialState[] = [...heroMatSet].map((mat) => ({
+          mat,
+          baseEmissive: mat.emissive.clone(),
+          baseIntensity: mat.emissiveIntensity,
+        }));
 
         let mixer: AnimationMixer | null = null;
         if (gltf.animations.length > 0) {
@@ -701,12 +772,13 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
 
         const box = computePosedBox(body);
         const fit = new Group();
+        let baseScale = 1;
         if (!box.isEmpty()) {
           const size = box.getSize(new Vector3());
           const center = box.getCenter(new Vector3());
-          const s = targetHeight / Math.max(size.y, 0.1);
+          baseScale = targetHeight / Math.max(size.y, 0.1);
           body.position.set(-center.x, -box.min.y, -center.z);
-          fit.scale.setScalar(s);
+          fit.scale.setScalar(baseScale);
         }
         fit.add(body);
 
@@ -714,10 +786,33 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         wrapper.name = `campfire-hero:${id}`;
         wrapper.position.set(x, sampleGroundY(x, z, 0.14), z);
         wrapper.rotation.y = yaw;
+        wrapper.userData['campfireFocusId'] = id;
         wrapper.add(fit);
+
+        const hitR = id === 'kimahri' ? 0.36 : id === 'auron' ? 0.30 : 0.28;
+        const heroHitProxy = new Mesh(trackGeo(new CylinderGeometry(hitR, hitR, targetHeight * 1.02, 8)), hitProxyMat);
+        heroHitProxy.position.set(0, targetHeight * 0.51, 0);
+        heroHitProxy.userData['campfireFocusId'] = id;
+        heroHitProxy.userData['campfireHitProxy'] = true;
+        wrapper.add(heroHitProxy);
+
         group.add(wrapper);
         loadedRoots.push(wrapper);
-        heroSlots.push({ id, wrapper, x, z, radius: id === 'kimahri' ? 0.68 : id === 'auron' ? 0.62 : 0.52 });
+        heroSlots.push({
+          id,
+          wrapper,
+          fit,
+          baseScale,
+          baseYaw: yaw,
+          x,
+          z,
+          radius: id === 'kimahri' ? 0.68 : id === 'auron' ? 0.62 : 0.52,
+          height: targetHeight,
+          phase: phaseOffset,
+          headBone,
+          materials: heroMaterials,
+          focusWeight: 0,
+        });
         regroundHeroes();
       } catch {
         // Non-fatal cosmetic campfire vigil cast
@@ -727,9 +822,9 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     // Wave 1 (Simultaneous parallel fetch — 2x faster cold CDN arrival!): Stage + Iconic Weapons + Lead Trio (Auron, Yuna, Tidus)
     await Promise.all([
       loadStage(),
-      mountHdWeapon('models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
-      mountHdWeapon('models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 1.04, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
-      mountHdWeapon('models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
+      mountHdWeapon('brotherhood', 'models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
+      mountHdWeapon('katana', 'models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 1.04, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
+      mountHdWeapon('blitzball', 'models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
       mountCampfireHero('auron', FIRE_X - 1.48, FIRE_Z - 1.05, 0.58, 1.80, 0.58, 1.5),
       mountCampfireHero('yuna', FIRE_X + 0.12, FIRE_Z - 1.58, 0.04, 1.58, 0.62, 0.8),
       mountCampfireHero('tidus', FIRE_X + 1.62, FIRE_Z - 0.72, -0.68, 1.72, 0.60, 0.0),
@@ -770,6 +865,15 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   let vortexTargetY = 1.6;
   let vortexTargetZ = FIRE_Z - 0.8;
   let vortexEnergy = 0;
+  let focusLightStrength = 0;
+  const focusWarmColor = new Color(0xff9238);
+  const scratchEmissive = new Color();
+  const scratchVec = new Vector3();
+
+  const setFocusedSubject = (id: string | null): void => {
+    focusedSubjectId = id;
+  };
+  group.userData['campfireBackdrop'] = { setFocusedSubject };
 
   return {
     id: 'zanarkand',
@@ -787,6 +891,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       vortexTargetZ = FIRE_Z - 0.5 - ny * 1.2;
       vortexEnergy = 1.0;
     },
+    setFocusedSubject,
     update(clock: number, dt: number): void {
       updateSpiraStageTime(clock);
       updateBrotherhoodWater(clock);
@@ -802,12 +907,61 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       emberMat.uniforms['uTime']!.value = clock;
       for (const fm of flameMats) fm.uniforms['uTime']!.value = clock;
       for (const mx of mixers) mx.update(dt);
+
+      const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
+      const focusFadeStep = 1 - Math.exp(-Math.max(dt, 0) * 5.5);
+      let focusedSlot: CampfireHeroSlot | null = null;
+
       shadows.beginFrame();
       for (const h of heroSlots) {
+        // Gentle phase-offset breathing & quiet vigil gaze life around the fire
+        const breath = Math.sin(clock * 1.48 + h.phase * 1.95) * 0.0075;
+        h.fit.scale.set(h.baseScale * (1 - breath * 0.2), h.baseScale * (1 + breath), h.baseScale * (1 - breath * 0.2));
+        h.fit.rotation.z = Math.sin(clock * 0.54 + h.phase * 1.45) * 0.0085;
+        h.fit.rotation.x = Math.cos(clock * 0.41 + h.phase * 1.1) * 0.0065;
+        const glance = Math.sin(clock * 0.34 + h.phase * 2.3) * 0.032;
+        h.wrapper.rotation.y = h.baseYaw + glance * (1 - h.focusWeight * 0.55);
+        if (h.headBone) {
+          h.headBone.rotation.y += Math.sin(clock * 0.46 + h.phase * 2.6) * 0.048 * (1 - h.focusWeight * 0.4);
+          h.headBone.rotation.x += Math.sin(clock * 0.32 + h.phase * 1.3) * 0.02;
+        }
+
+        const isFocused = focusedSubjectId === h.id;
+        if (isFocused) focusedSlot = h;
+        const prevWeight = h.focusWeight;
+        h.focusWeight += ((isFocused ? 1 : 0) - h.focusWeight) * focusFadeStep;
+        if (h.focusWeight > 0.003 || prevWeight > 0.003) {
+          const emberPulse = Math.max(0, Math.sin(clock * 5.2 + h.phase) * 0.5 + 0.5) * 0.35 + flicker * 0.65;
+          const highlight = h.focusWeight * (0.065 + 0.075 * emberPulse);
+          for (const ms of h.materials) {
+            if (h.focusWeight <= 0.003) {
+              ms.mat.emissive.copy(ms.baseEmissive);
+              ms.mat.emissiveIntensity = ms.baseIntensity;
+            } else {
+              scratchEmissive.copy(ms.baseEmissive).lerp(focusWarmColor, Math.min(0.45, highlight * 2.2));
+              ms.mat.emissive.copy(scratchEmissive);
+              ms.mat.emissiveIntensity = Math.max(ms.baseIntensity, ms.baseIntensity + highlight * 0.9);
+            }
+          }
+        }
+
         shadows.sync(h.id, h.wrapper.position.x, h.wrapper.position.y, h.wrapper.position.z, h.radius, 0.85);
       }
       shadows.endFrame();
-      const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
+
+      // Warm firelight flicker highlight grazing the focused Guardian from the hearth direction
+      focusLightStrength += ((focusedSlot ? 1 : 0) - focusLightStrength) * focusFadeStep;
+      if (focusedSlot) {
+        const dx = FIRE_X - focusedSlot.wrapper.position.x;
+        const dz = FIRE_Z - focusedSlot.wrapper.position.z;
+        const len = Math.max(0.01, Math.hypot(dx, dz));
+        const tx = focusedSlot.wrapper.position.x + (dx / len) * 0.82;
+        const ty = focusedSlot.wrapper.position.y + focusedSlot.height * 0.72 + Math.sin(clock * 7.4) * 0.05;
+        const tz = focusedSlot.wrapper.position.z + (dz / len) * 0.82;
+        focusFireHighlight.position.lerp(scratchVec.set(tx, ty, tz), focusFadeStep * 1.4);
+      }
+      focusFireHighlight.intensity = focusLightStrength * (3.6 + 1.55 * flicker);
+
       fireLight.intensity = 15.6 * flicker;
       // Subtle dancing flame centroid makes sword, staff & guardian shadows breathe organically across the ground!
       fireLight.position.set(
@@ -837,11 +991,16 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       sky.dispose();
       charcoalTex.dispose();
       fireGlowTex.dispose();
+      fireLight.dispose();
+      cliffWarmBounce.dispose();
+      brotherhoodGlint.dispose();
+      focusFireHighlight.dispose();
       moonKey.dispose();
       horizonRim.dispose();
       hemi.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      delete group.userData['campfireBackdrop'];
       group.removeFromParent();
     },
   };

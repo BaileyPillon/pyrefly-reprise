@@ -1,0 +1,1494 @@
+/**
+ * Interactive 3D Spira Bestiary & Guardian Model Studio Turntable
+ * (`src/engine/spira3d/SpiraBestiaryBackdrop.ts`).
+ *
+ * Real-time WebGL2 3D model showcase powered by:
+ *  - Biome-matched HDR Studio PMREM IBL (`SpiraStudioEnv`) + dramatic 3-point key/rim/fill lighting
+ *    with crisp PCFSoftShadowMap directional shadows & soft foot contact grounding
+ *  - Stepped obsidian-and-gold Fayth Astrolabe turntable pedestal with counter-rotating GLSL runic
+ *    circles, orbiting holographic rings, Fayth magic cast flares, and rising Farplane spirit motes
+ *  - Complete 13-specimen verified production GLB catalog (6 Flagship 3D Bosses + 7 Guardians of
+ *    Spira with hand-attached FFX HD weapons and Tidus's animated flowing-water Brotherhood blade)
+ *  - Smooth damped 360° click-drag orbit + scroll-wheel zoom + live animation clip cycling
+ *    (`idle`, `attack`, `cast`, `victory`) + cancellation-safe async streaming & full GPU disposal.
+ */
+
+import {
+  AdditiveBlending,
+  AnimationAction,
+  AnimationClip,
+  AnimationMixer,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Fog,
+  Group,
+  HemisphereLight,
+  LoopOnce,
+  LoopRepeat,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
+  Scene,
+  ShaderMaterial,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fetchGlb } from '../lake3d/load.ts';
+import { disposeSkeletonsUnder } from '../skeletons.ts';
+import { spiraBaseUrl } from './SpiraAssetUrl.ts';
+import { computePosedBox } from './Spira3dStage.ts';
+import {
+  patchBrotherhoodWater,
+  patchSpiraPbr,
+  SpiraStudioEnv,
+  updateBrotherhoodWater,
+  type SpiraLookBiome,
+} from './SpiraCharacterLook.ts';
+import { SpiraContactShadows } from './SpiraContactShadows.ts';
+import { SpiraFaythGlyphs, type FaythGlyphSchool } from './SpiraFaythGlyphs.ts';
+import { SPIRA_HD_WEAPONS, type SpiraHdHeroId } from './SpiraHdPartySkin.ts';
+import { SpiraPyreflies } from './SpiraPyreflies.ts';
+import { createSpiraSkyDome, SPIRA_SKY_THEMES, type SpiraSkyDomeHandle, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
+
+export type BestiaryCategory = 'boss' | 'guardian';
+export type BestiaryAnimKind = 'idle' | 'attack' | 'cast' | 'victory';
+export type BestiaryBadgeTone = 'weak' | 'resist' | 'immune' | 'status' | 'role';
+
+export interface BestiaryBadge {
+  readonly label: string;
+  readonly tone: BestiaryBadgeTone;
+}
+
+export interface BestiaryStatLine {
+  readonly key: string;
+  readonly value: string;
+}
+
+export interface BestiaryClipMap {
+  readonly idle: readonly string[];
+  readonly attack: readonly string[];
+  readonly cast: readonly string[];
+  readonly victory: readonly string[];
+  readonly victoryLoop?: readonly string[];
+}
+
+export interface BestiarySpecimen {
+  readonly id: string;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly category: BestiaryCategory;
+  readonly era: 'Final Fantasy X' | 'Final Fantasy X-2';
+  readonly roleOrLocation: string;
+  /** Primary shipped GLB path under `public/` (verified against `tools/dist-filter.mjs`). */
+  readonly glbPath: string;
+  /** Optional secondary shipped fallback GLB path. */
+  readonly fallbackGlbPath?: string;
+  /** Guardian id for authentic hand-bone weapon attachment (`SPIRA_HD_WEAPONS`). */
+  readonly heroWeaponId?: SpiraHdHeroId;
+  readonly displayHeight: number;
+  readonly initialYaw: number;
+  readonly liftY?: number;
+  readonly defaultZoom: number;
+  readonly shadowRadius: number;
+  readonly skyPreset: SpiraSkyPreset;
+  readonly lookBiome: SpiraLookBiome;
+  readonly glyphSchool: FaythGlyphSchool;
+  readonly accentHex: number;
+  readonly secondaryHex: number;
+  readonly clips: BestiaryClipMap;
+  /** Authentic in-world Sensor line. */
+  readonly sensorLine: string;
+  /** Authentic in-world Scan dossier excerpt. */
+  readonly scanLore: string;
+  /** Concise tactical combat counsel. */
+  readonly tacticalNote: string;
+  readonly stats: readonly BestiaryStatLine[];
+  readonly badges: readonly BestiaryBadge[];
+}
+
+const GUARDIAN_CLIPS: BestiaryClipMap = {
+  idle: ['idle', 'idle2'],
+  attack: ['attack', 'attack2', 'attack3'],
+  cast: ['skill', 'cast', 'cast2'],
+  victory: ['victory', 'victory_loop'],
+  victoryLoop: ['victory_loop'],
+};
+
+const MAGE_GUARDIAN_CLIPS: BestiaryClipMap = {
+  idle: ['idle', 'idle2'],
+  attack: ['attack', 'attack2'],
+  cast: ['cast', 'cast2', 'skill'],
+  victory: ['victory', 'victory_loop'],
+  victoryLoop: ['victory_loop'],
+};
+
+/**
+ * Complete 13-specimen production catalog (6 Flagship Bosses + 7 Guardians of Spira).
+ * Every `glbPath`, `fallbackGlbPath`, and `SPIRA_HD_WEAPONS` file is verified on disk
+ * and allow-listed in `tools/dist-filter.mjs` so production serves zero 404s.
+ */
+export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
+  // ------------------------------------------------------------------ FLAGSHIP BOSSES (6)
+  {
+    id: 'wendigo',
+    name: 'Wendigo',
+    subtitle: 'Brute of the Frozen Crossing',
+    category: 'boss',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Lake Macalania — Frozen Crossing',
+    glbPath: 'models-exp/spira-hd/wendigo.glb',
+    fallbackGlbPath: 'models-exp/lake/wendigo.glb',
+    displayHeight: 2.72,
+    initialYaw: 0.32,
+    defaultZoom: 5.15,
+    shadowRadius: 1.25,
+    skyPreset: 'macalania-aurora',
+    lookBiome: 'macalania',
+    glyphSchool: 'black',
+    accentHex: 0x62f0ff,
+    secondaryHex: 0x9bffd6,
+    clips: {
+      idle: ['idle', 'idle2'],
+      attack: ['attack', 'attack2', 'attack3', 'combo'],
+      cast: ['raise_arms', 'arms_up', 'counter'],
+      victory: ['attack_up', 'raise_arms2', 'idle_up'],
+    },
+    sensorLine: 'It hits like a falling wall. Strip its fury and keep its retainers from restoring it.',
+    scanLore:
+      'A towering frost-bound titan driven onto the frozen lake by Guado retainers. When it hoists both arms above its shoulders, every physical strike invites an immediate counter-blow.',
+    tacticalNote:
+      'Clear the Guado retainers first, then land Power Break and Darkness to blunt its swings. Switch to spells or wait out its raised-arm stance.',
+    stats: [
+      { key: 'HP', value: '18,000' },
+      { key: 'OVERKILL', value: '1,432' },
+      { key: 'THREAT', value: 'Counter Stance' },
+    ],
+    badges: [
+      { label: 'All Elements Neutral', tone: 'role' },
+      { label: 'Vulnerable: All Breaks', tone: 'weak' },
+      { label: 'Vulnerable: Darkness · Sleep', tone: 'status' },
+      { label: 'Vulnerable: Doom (5)', tone: 'status' },
+      { label: 'Immune: Poison · Slow', tone: 'immune' },
+    ],
+  },
+  {
+    id: 'evrae',
+    name: 'Evrae',
+    subtitle: 'Guardian Wyrm of Bevelle',
+    category: 'boss',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Airship Fahrenheit — Approach to Bevelle',
+    glbPath: 'models-exp/spira-pbr/evrae.glb',
+    fallbackGlbPath: 'models-exp/evrae/evrae-anims.glb',
+    displayHeight: 2.9,
+    initialYaw: 0.42,
+    liftY: 0.34,
+    defaultZoom: 5.75,
+    shadowRadius: 1.55,
+    skyPreset: 'fahrenheit-daylight',
+    lookBiome: 'fahrenheit',
+    glyphSchool: 'summon',
+    accentHex: 0xffe28a,
+    secondaryHex: 0x8be6ff,
+    clips: {
+      idle: ['EF1_IDLE1', 'idle'],
+      attack: ['EF1_ATTACK1_00', 'EF1_ATTACK1_01', 'attack'],
+      cast: ['EF1_SKILL_00', 'EF1_SP1_00', 'EF1_SP2_00', 'cast'],
+      victory: ['EF1_SP3_00', 'EF1_IDLE2'],
+    },
+    sensorLine: 'It draws breath before it breathes. That is the turn you get.',
+    scanLore:
+      'Sacred aerial wyrm tasked with guarding Bevelle from skyward approach. Its armored scales halve fire, ice, lightning, and water alike, while its breath saturates the deck with venom.',
+    tacticalNote:
+      'Order Cid to pull back whenever Evrae inhales. One of the rare bosses susceptible to Slow, Delay, Darkness, and Power Break — use Reflect to deny its late self-Haste.',
+    stats: [
+      { key: 'HP', value: '32,000' },
+      { key: 'OVERKILL', value: '2,000' },
+      { key: 'THREAT', value: 'Poison Breath · Stone Gaze' },
+    ],
+    badges: [
+      { label: 'Halves: Fire · Ice · Lightning · Water', tone: 'resist' },
+      { label: 'Vulnerable: Slow · Delay', tone: 'weak' },
+      { label: 'Vulnerable: Darkness · Power Break', tone: 'status' },
+      { label: 'Immune: Poison · Petrify', tone: 'immune' },
+    ],
+  },
+  {
+    id: 'seymour-flux',
+    name: 'Seymour Flux',
+    subtitle: 'Unsent Maester & Mortiorchis',
+    category: 'boss',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Mt. Gagazet — The Prominence',
+    glbPath: 'models-exp/spira-pbr/seymour-flux.glb',
+    fallbackGlbPath: 'models-exp/spira/seymour-flux.glb',
+    displayHeight: 2.9,
+    initialYaw: 0.24,
+    defaultZoom: 5.45,
+    shadowRadius: 1.32,
+    skyPreset: 'gagazet-squall',
+    lookBiome: 'gagazet',
+    glyphSchool: 'dark',
+    accentHex: 0x9ce2ff,
+    secondaryHex: 0xc892ff,
+    clips: {
+      idle: ['idle', 'idle2'],
+      attack: ['attack', 'attack_follow', 'm142_attack1_02'],
+      cast: ['cast', 'cast2', 'm142_magic1_01'],
+      victory: ['m142_sp0_00', 'cast2', 'idle2'],
+    },
+    sensorLine: 'Turns healing into a weapon. Strike down the floating vessel before its count completes.',
+    scanLore:
+      'An unsent maester bound to the parasitic construct Mortiorchis atop the sacred Ronso peak. Lance of Atrophy curses a guardian into undeath so Full-Life can fell them in one cast.',
+    tacticalNote:
+      'Bio lands cleanly and drains thousands of HP every turn. Dispel his Reflect and Protect, cure Zombie swiftly, and guard or summon before Total Annihilation fires.',
+    stats: [
+      { key: 'HP', value: '70,000' },
+      { key: 'OVERKILL', value: '3,500' },
+      { key: 'THREAT', value: 'Cross Cleave · Total Annihilation' },
+    ],
+    badges: [
+      { label: 'All Elements Neutral', tone: 'role' },
+      { label: 'Vulnerable: Poison (Bio)', tone: 'weak' },
+      { label: 'Vulnerable: Silence · Slow', tone: 'status' },
+      { label: 'Immune: All Breaks · Delay', tone: 'immune' },
+    ],
+  },
+  {
+    id: 'yunalesca',
+    name: 'Lady Yunalesca',
+    subtitle: 'The First Summoner',
+    category: 'boss',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Zanarkand Dome — Great Hall',
+    glbPath: 'models-exp/spira-pbr/yunalesca.glb',
+    fallbackGlbPath: 'models-exp/spira/yunalesca.glb',
+    displayHeight: 2.86,
+    initialYaw: 0.2,
+    liftY: 0.16,
+    defaultZoom: 5.35,
+    shadowRadius: 1.28,
+    skyPreset: 'zanarkand-twilight',
+    lookBiome: 'zanarkand',
+    glyphSchool: 'dark',
+    accentHex: 0xffd278,
+    secondaryHex: 0xd198ff,
+    clips: {
+      idle: ['idle', 'm130_idle2'],
+      attack: ['m130_skill_00', 'cast', 'm130_skill_01'],
+      cast: ['cast2', 'm130_magic3_00', 'cast'],
+      victory: ['m130_sp0_00', 'm130_idle3', 'idle2'],
+    },
+    sensorLine: 'She tests resolve across three forms. The curse she inflicts is also the shield against her decree.',
+    scanLore:
+      'Unsent keeper of the Final Summoning who has watched pilgrims cross Zanarkand for a millennium. Across three escalating forms she counters with dispelling blows, Hellbiter, and Mega-Death.',
+    tacticalNote:
+      'Keep at least one guardian afflicted with Zombie entering Form III so Mega-Death cannot wipe the field. Protect against Confusion before her Mind Blast volley.',
+    stats: [
+      { key: 'HP', value: '24k / 48k / 60k' },
+      { key: 'FORMS', value: '3 Phases' },
+      { key: 'THREAT', value: 'Hellbiter · Mega-Death' },
+    ],
+    badges: [
+      { label: 'All Elements Neutral', tone: 'role' },
+      { label: 'Tactic: Keep Zombie vs Mega-Death', tone: 'weak' },
+      { label: 'Immune: All Breaks · Poison', tone: 'immune' },
+      { label: 'Immune: Delay · Death', tone: 'immune' },
+    ],
+  },
+  {
+    id: 'braskas-final-aeon',
+    name: "Braska's Final Aeon",
+    subtitle: 'A Father Bound to the Core',
+    category: 'boss',
+    era: 'Final Fantasy X',
+    roleOrLocation: "Dream's End — Inside Sin",
+    glbPath: 'models-exp/spira-pbr/braskas-final-aeon.glb',
+    fallbackGlbPath: 'models-exp/spira/bfa.glb',
+    displayHeight: 2.98,
+    initialYaw: 0.28,
+    defaultZoom: 5.65,
+    shadowRadius: 1.48,
+    skyPreset: 'dreams-end-sin',
+    lookBiome: 'dreams-end',
+    glyphSchool: 'overdrive',
+    accentHex: 0xff8a4c,
+    secondaryHex: 0xffd47a,
+    clips: {
+      idle: ['idle', 'm132_idle3'],
+      attack: ['attack', 'm132_skill_00', 'm132_skill_01'],
+      cast: ['cast', 'cast2', 'm132_magic3_00'],
+      victory: ['m132_skill_02', 'idle2'],
+    },
+    sensorLine: 'The twin pillars keep him standing. Silence the pagodas before his gauge fills.',
+    scanLore:
+      'The towering vessel forged at the heart of Sin, flanked by twin Yu Pagodas that restore vitality, strip ailments, and feed his Overdrive. In his second phase he draws an immense broadsword.',
+    tacticalNote:
+      'Slow or topple the Yu Pagodas together to stall Power Wave. Zombie and Bio can stick when timed cleanly, and Tidus can Talk twice to empty his Overdrive gauge.',
+    stats: [
+      { key: 'HP', value: '60k / 120k' },
+      { key: 'FORMS', value: '2 Phases' },
+      { key: 'THREAT', value: 'Jecht Beam · Ultimate Shot' },
+    ],
+    badges: [
+      { label: 'All Elements Neutral', tone: 'role' },
+      { label: 'Vulnerable: Zombie · Poison', tone: 'weak' },
+      { label: 'Pagodas: Slow · Delay', tone: 'status' },
+      { label: 'Immune: Life · Delay', tone: 'immune' },
+    ],
+  },
+  {
+    id: 'bahamut',
+    name: 'Dark Bahamut',
+    subtitle: 'Draconic Sovereign of Bevelle',
+    category: 'boss',
+    era: 'Final Fantasy X-2',
+    roleOrLocation: 'Bevelle Underground — Vault',
+    glbPath: 'models-exp/spira-pbr/bahamut.glb',
+    fallbackGlbPath: 'models-exp/spira/bahamut-ffx.glb',
+    displayHeight: 2.95,
+    initialYaw: 0.34,
+    defaultZoom: 5.65,
+    shadowRadius: 1.5,
+    skyPreset: 'bevelle-vault',
+    lookBiome: 'bevelle',
+    glyphSchool: 'gullwings',
+    accentHex: 0xf49be2,
+    secondaryHex: 0x86e4ff,
+    clips: {
+      idle: ['idle', 'idle2'],
+      attack: ['attack', 'attack_follow'],
+      cast: ['cast2', 's006_100C', 's006_1004'],
+      victory: ['s006_1014', 'idle2'],
+    },
+    sensorLine: 'An aeon that once stood beside Yuna, now counting down toward ruin.',
+    scanLore:
+      'The king of dragons, warped by lingering malice deep beneath Bevelle. His crystalline hide boasts tremendous physical Defense (160) while leaving his Magic Defense (10) strikingly exposed.',
+    tacticalNote:
+      'Exploit his paper-thin Magic Defense or shatter his scales with Armor Break and Slow. Brace behind Shell or high HP before his five-step countdown unleashes Mega Flare.',
+    stats: [
+      { key: 'HP', value: '8,400' },
+      { key: 'DEF / MDEF', value: '160 / 10' },
+      { key: 'THREAT', value: 'Impulse · Mega Flare' },
+    ],
+    badges: [
+      { label: 'Low Magic Defense (10)', tone: 'weak' },
+      { label: 'Vulnerable: Slow · All Breaks', tone: 'weak' },
+      { label: 'Elements Neutral (Holy Incl.)', tone: 'role' },
+      { label: 'Immune: Gravity · Delay', tone: 'immune' },
+    ],
+  },
+
+  // ------------------------------------------------------------------ GUARDIANS OF SPIRA (7)
+  {
+    id: 'tidus',
+    name: 'Tidus',
+    subtitle: 'Star Player of the Zanarkand Abes',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Vanguard Striker · Time Tactician',
+    glbPath: 'models-exp/spira-hd/tidus.glb',
+    heroWeaponId: 'tidus',
+    displayHeight: 2.34,
+    initialYaw: 0.24,
+    defaultZoom: 4.55,
+    shadowRadius: 0.92,
+    skyPreset: 'macalania-aurora',
+    lookBiome: 'macalania',
+    glyphSchool: 'overdrive',
+    accentHex: 0x62e8ff,
+    secondaryHex: 0xffd978,
+    clips: GUARDIAN_CLIPS,
+    sensorLine: 'Unmatched turn velocity — bends the battlefield cadence with Haste, Slow, and Delay.',
+    scanLore:
+      'Swept across a thousand years from dream-lit Zanarkand to Spira, Tidus fights with fluid blitzball footwork and the water-forged Brotherhood blade gifted by Wakka.',
+    tacticalNote:
+      'Open major encounters with Hastega and Cheer, then control enemy turn bars with Slowga, Delay Buster, and Provoke.',
+    stats: [
+      { key: 'WEAPON', value: 'Brotherhood' },
+      { key: 'OVERDRIVE', value: 'Swordplay' },
+      { key: 'SPECIALTY', value: 'Time & Agility' },
+    ],
+    badges: [
+      { label: 'Role: Speed Striker', tone: 'role' },
+      { label: 'Time Magic: Hastega · Slowga', tone: 'status' },
+      { label: 'Control: Delay Buster · Provoke', tone: 'weak' },
+    ],
+  },
+  {
+    id: 'yuna',
+    name: 'Yuna',
+    subtitle: 'Summoner of Besaid',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'High Summoner · White Mage',
+    glbPath: 'models-exp/spira-hd/yuna.glb',
+    heroWeaponId: 'yuna',
+    displayHeight: 2.28,
+    initialYaw: 0.2,
+    defaultZoom: 4.5,
+    shadowRadius: 0.88,
+    skyPreset: 'zanarkand-twilight',
+    lookBiome: 'zanarkand',
+    glyphSchool: 'white',
+    accentHex: 0xffe494,
+    secondaryHex: 0x8beeff,
+    clips: MAGE_GUARDIAN_CLIPS,
+    sensorLine: 'Calls forth the Fayth and sustains the party with sacred wards, healing, and Holy.',
+    scanLore:
+      'Daughter of High Summoner Braska, Yuna walks the pilgrimage with quiet steel. Her prayers channel White Magic restoration while summoning Aeons to shield her guardians from lethal blows.',
+    tacticalNote:
+      'Pair Nul-element shields, Dispel, and Reflect with Grand Summon to absorb boss countdown bursts cleanly.',
+    stats: [
+      { key: 'WEAPON', value: 'Astral Rod' },
+      { key: 'OVERDRIVE', value: 'Grand Summon' },
+      { key: 'SPECIALTY', value: 'Summoning & White Magic' },
+    ],
+    badges: [
+      { label: 'Role: Summoner & Healer', tone: 'role' },
+      { label: 'Wards: Protect · Shell · Dispel', tone: 'status' },
+      { label: 'Offense: Aeons · Holy', tone: 'weak' },
+    ],
+  },
+  {
+    id: 'auron',
+    name: 'Auron',
+    subtitle: 'The Legendary Guardian',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Armor Breaker · Heavy Vanguard',
+    glbPath: 'models-exp/spira-hd/auron.glb',
+    heroWeaponId: 'auron',
+    displayHeight: 2.42,
+    initialYaw: 0.28,
+    defaultZoom: 4.65,
+    shadowRadius: 0.96,
+    skyPreset: 'dreams-end-sin',
+    lookBiome: 'dreams-end',
+    glyphSchool: 'overdrive',
+    accentHex: 0xff8c52,
+    secondaryHex: 0xffd278,
+    clips: GUARDIAN_CLIPS,
+    sensorLine: 'Cleaves straight through armored shells and shatters enemy strength with disciplined Breaks.',
+    scanLore:
+      'Ten years after guarding Lord Braska and Jecht to Zanarkand, Auron returns in scarlet coat with a single-handed katana discipline built to endure the heaviest strikes in Spira.',
+    tacticalNote:
+      'Lead with Power Break or Armor Break to crack tough bosses, use Guard/Sentinel to intercept single-target hits, and Banishing Blade to apply all four Breaks at once.',
+    stats: [
+      { key: 'WEAPON', value: 'Katana (Left-Handed)' },
+      { key: 'OVERDRIVE', value: 'Bushido' },
+      { key: 'SPECIALTY', value: 'Piercing & Breaks' },
+    ],
+    badges: [
+      { label: 'Role: Heavy Breaker', tone: 'role' },
+      { label: 'Breaks: Power · Armor · Mental', tone: 'weak' },
+      { label: 'Defense: Guard · Sentinel', tone: 'status' },
+    ],
+  },
+  {
+    id: 'wakka',
+    name: 'Wakka',
+    subtitle: 'Captain of the Besaid Aurochs',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Ranged Marksman · Status Striker',
+    glbPath: 'models-exp/spira-hd/wakka.glb',
+    heroWeaponId: 'wakka',
+    displayHeight: 2.38,
+    initialYaw: 0.24,
+    defaultZoom: 4.6,
+    shadowRadius: 0.94,
+    skyPreset: 'fahrenheit-daylight',
+    lookBiome: 'fahrenheit',
+    glyphSchool: 'overdrive',
+    accentHex: 0xffd86b,
+    secondaryHex: 0x7be0ff,
+    clips: GUARDIAN_CLIPS,
+    sensorLine: 'Pinpoint ranged blitzball volleys silence casters, blind brutes, and strike airborne foes.',
+    scanLore:
+      'Devoted guardian from Besaid who turns blitzball mastery into lethal ranged precision. Where melee blades fall short against hovering wyrms and evasive fliers, Wakka never misses.',
+    tacticalNote:
+      'Use Dark Buster and Silence Buster to shut down Wendigo and spellcasters, and unleash Attack Reels for unmatched multi-hit burst.',
+    stats: [
+      { key: 'WEAPON', value: 'Official Ball' },
+      { key: 'OVERDRIVE', value: 'Slots · Attack Reels' },
+      { key: 'SPECIALTY', value: 'Ranged Accuracy & Status' },
+    ],
+    badges: [
+      { label: 'Role: Ranged Marksman', tone: 'role' },
+      { label: 'Status: Dark · Silence · Sleep', tone: 'status' },
+      { label: 'Reach: Full Damage vs Airborne', tone: 'weak' },
+    ],
+  },
+  {
+    id: 'lulu',
+    name: 'Lulu',
+    subtitle: 'Black Mage of Besaid',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Elemental Arcanist · High Evasion',
+    glbPath: 'models-exp/spira-hd/lulu.glb',
+    heroWeaponId: 'lulu',
+    displayHeight: 2.32,
+    initialYaw: 0.22,
+    defaultZoom: 4.55,
+    shadowRadius: 0.94,
+    skyPreset: 'bevelle-vault',
+    lookBiome: 'bevelle',
+    glyphSchool: 'black',
+    accentHex: 0xc996ff,
+    secondaryHex: 0x76e0ff,
+    clips: MAGE_GUARDIAN_CLIPS,
+    sensorLine: 'Commands the four elements, Bio, and arcane Fury through enchanted marionettes.',
+    scanLore:
+      'Seasoned guardian of two prior pilgrimages whose composure masks fierce loyalty to Yuna. Her high Magic Defense and Evasion anchor the line while her spells dissolve armored foes.',
+    tacticalNote:
+      'Cast Bio early on Seymour Flux and other Poison-vulnerable bosses, stack Focus for Magic durability, and exploit elemental vulnerabilities with -ga spells.',
+    stats: [
+      { key: 'WEAPON', value: 'Moogle Doll' },
+      { key: 'OVERDRIVE', value: 'Fury' },
+      { key: 'SPECIALTY', value: 'Black Magic & Bio' },
+    ],
+    badges: [
+      { label: 'Role: Elemental Caster', tone: 'role' },
+      { label: 'Arcana: Fire · Ice · Lightning · Water', tone: 'weak' },
+      { label: 'Venom: Bio · Focus', tone: 'status' },
+    ],
+  },
+  {
+    id: 'rikku',
+    name: 'Rikku',
+    subtitle: 'Al Bhed Machinist & Alchemist',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Alchemist · Swift Support',
+    glbPath: 'models-exp/spira-hd/rikku.glb',
+    heroWeaponId: 'rikku',
+    displayHeight: 2.26,
+    initialYaw: 0.24,
+    defaultZoom: 4.45,
+    shadowRadius: 0.88,
+    skyPreset: 'fahrenheit-daylight',
+    lookBiome: 'fahrenheit',
+    glyphSchool: 'gullwings',
+    accentHex: 0x7ef7bc,
+    secondaryHex: 0xffe280,
+    clips: GUARDIAN_CLIPS,
+    sensorLine: 'Lightning-fast Use & Mix alchemy turns stolen spoils into full-party miracles.',
+    scanLore:
+      'Fearless Al Bhed diver and Yuna’s cousin who refuses to accept Spira’s fatalistic traditions. Armed with twin claws and boundless ingenuity, she outpaces every foe on the field.',
+    tacticalNote:
+      'Steal pouches from Guado retainers to deny enemy potions, toss Al Bhed Potions for instant full-party cleansing, and Mix Hyper Mighty G to stabilize any crisis.',
+    stats: [
+      { key: 'WEAPON', value: 'Al Bhed Claw' },
+      { key: 'OVERDRIVE', value: 'Mix' },
+      { key: 'SPECIALTY', value: 'Steal · Use · Alchemy' },
+    ],
+    badges: [
+      { label: 'Role: Swift Alchemist', tone: 'role' },
+      { label: 'Utility: Steal · Al Bhed Potion', tone: 'status' },
+      { label: 'Synergy: Mix Buffs & Gems', tone: 'weak' },
+    ],
+  },
+  {
+    id: 'kimahri',
+    name: 'Kimahri',
+    subtitle: 'Silent Sentinel of Mt. Gagazet',
+    category: 'guardian',
+    era: 'Final Fantasy X',
+    roleOrLocation: 'Ronso Dragoon · Blue Mage',
+    glbPath: 'models-exp/spira-hd/kimahri.glb',
+    heroWeaponId: 'kimahri',
+    displayHeight: 2.54,
+    initialYaw: 0.28,
+    defaultZoom: 4.85,
+    shadowRadius: 1.02,
+    skyPreset: 'gagazet-squall',
+    lookBiome: 'gagazet',
+    glyphSchool: 'summon',
+    accentHex: 0x8ad8ff,
+    secondaryHex: 0xd8ecff,
+    clips: GUARDIAN_CLIPS,
+    sensorLine: 'Stalwart Ronso lancer who pierces heavy armor and turns enemy arts into Ronso Rage.',
+    scanLore:
+      'Exiled from Mt. Gagazet with a broken horn yet unbroken oath, Kimahri watched over Yuna from childhood. His halberd pierces thick carapace while Lancet learns the techniques of Spira’s beasts.',
+    tacticalNote:
+      'Channel Mighty Guard for instant party Protect, Shell, and Nul-shields, or open with Stone Breath and White Wind when the battle turns perilous.',
+    stats: [
+      { key: 'WEAPON', value: 'Ronso Halberd' },
+      { key: 'OVERDRIVE', value: 'Ronso Rage' },
+      { key: 'SPECIALTY', value: 'Piercing & Blue Magic' },
+    ],
+    badges: [
+      { label: 'Role: Adaptive Dragoon', tone: 'role' },
+      { label: 'Arts: Mighty Guard · White Wind', tone: 'status' },
+      { label: 'Strike: Lancet · Piercing', tone: 'weak' },
+    ],
+  },
+];
+
+const SPECIMEN_BY_ID = new Map<string, BestiarySpecimen>(BESTIARY_SPECIMENS.map((s) => [s.id, s]));
+
+/** Map an Atlas chapter id (e.g. `'evrae-airship'`, `'ffx2-bahamut'`) to its matching Bestiary specimen id. */
+export function specimenIdForChapter(chapterId?: string | null): string {
+  if (!chapterId) return 'seymour-flux';
+  if (SPECIMEN_BY_ID.has(chapterId)) return chapterId;
+  if (chapterId === 'wendigo-lake') return 'wendigo';
+  if (chapterId === 'evrae-airship') return 'evrae';
+  if (chapterId === 'ffx2-bahamut') return 'bahamut';
+  return 'seymour-flux';
+}
+
+export function getBestiarySpecimen(id: string): BestiarySpecimen {
+  return SPECIMEN_BY_ID.get(id) ?? BESTIARY_SPECIMENS[0]!;
+}
+
+// ---------------------------------------------------------------------------
+// Glowing Fayth Astrolabe Turntable Pedestal Shaders
+// ---------------------------------------------------------------------------
+
+const PEDESTAL_RUNE_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv * 2.0 - 1.0;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const PEDESTAL_RUNE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uPulse;
+  varying vec2 vUv;
+
+  float ring(float r, float c, float w) {
+    return smoothstep(w, 0.0, abs(r - c));
+  }
+
+  void main() {
+    vec2 p = vUv;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float ang = atan(p.y, p.x);
+    float a1 = ang + uTime * 0.38;
+    float a2 = ang - uTime * 0.56;
+
+    float outer = ring(r, 0.93, 0.022) + ring(r, 0.86, 0.011);
+    float mid = ring(r, 0.63, 0.018) + ring(r, 0.42, 0.014);
+    float inner = ring(r, 0.22, 0.016);
+
+    float outerRunes = smoothstep(0.45, 0.78, sin(a1 * 24.0)) * smoothstep(0.06, 0.0, abs(r - 0.895));
+    float innerTicks = smoothstep(0.50, 0.82, sin(a2 * 16.0)) * smoothstep(0.055, 0.0, abs(r - 0.63));
+
+    // Sacred Spiran octagram inlay
+    float sides = 8.0;
+    float pa = mod(a1 + 3.14159 / sides, 6.28318 / sides) - 3.14159 / sides;
+    float pb = mod(a2 + 3.14159 / sides, 6.28318 / sides) - 3.14159 / sides;
+    float starA = ring(cos(pa) * r, 0.52, 0.016) * step(r, 0.82);
+    float starB = ring(cos(pb) * r, 0.52, 0.014) * step(r, 0.82);
+
+    float sweep = 0.76 + 0.24 * sin(ang * 3.0 - uTime * 1.4);
+    float coreGlow = exp(-r * r * 5.2) * (0.28 + uPulse * 0.45);
+    float radialPulse = exp(-pow((r - (1.0 - uPulse) * 1.05) * 9.0, 2.0)) * uPulse * 0.95;
+
+    float lum = (outer + mid * 0.82 + inner * 0.75 + outerRunes * 0.85 + innerTicks * 0.75 + (starA + starB) * 0.62) * sweep + coreGlow + radialPulse;
+    vec3 col = mix(uColorA, uColorB, smoothstep(0.25, 0.92, r) * 0.7 + 0.15 * sin(a1 * 2.0));
+    col = mix(col, vec3(1.0, 0.98, 0.92), clamp(coreGlow * 0.7 + radialPulse * 0.8, 0.0, 1.0));
+    float alpha = clamp(lum * (0.58 + uPulse * 0.35), 0.0, 0.96);
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col * (1.22 + uPulse * 0.45), alpha);
+  }
+`;
+
+const ORBIT_RING_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ORBIT_RING_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uPulse;
+  varying vec2 vUv;
+  void main() {
+    float ang = vUv.x * 6.2831853;
+    float seg = smoothstep(0.32, 0.82, sin(ang * 16.0 + uTime * 0.9) * 0.5 + 0.5);
+    float band = pow(sin(vUv.y * 3.14159265), 1.2);
+    vec3 col = mix(uColorA, uColorB, seg * 0.7);
+    float alpha = clamp((0.18 + seg * 0.36 + uPulse * 0.35) * band, 0.0, 0.85);
+    gl_FragColor = vec4(col * 1.2, alpha * 0.55);
+  }
+`;
+
+interface LoadedSpecimenRig {
+  readonly specimen: BestiarySpecimen;
+  readonly root: Group;
+  readonly yawGroup: Group;
+  readonly mixer: AnimationMixer | null;
+  readonly clips: Map<string, AnimationClip>;
+  readonly actions: Map<string, AnimationAction>;
+  readonly materials: Array<{ dispose(): void }>;
+  currentAction: AnimationAction | null;
+  currentClipName: string | null;
+  attackVariant: number;
+  victoryMode: boolean;
+  appearAge: number;
+  readonly baseLiftY: number;
+}
+
+function disposeObjectTree(root: Object3D, extraMaterials?: ReadonlyArray<{ dispose(): void }>): void {
+  disposeSkeletonsUnder(root);
+  const geometries = new Set<{ dispose(): void }>();
+  const materials = new Set<{ dispose(): void }>();
+  const textures = new Set<{ dispose(): void }>();
+  const collectTextures = (mat: unknown): void => {
+    const std = mat as Partial<MeshStandardMaterial> | null;
+    if (!std) return;
+    for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap, std.aoMap, std.alphaMap]) {
+      if (tex && typeof tex.dispose === 'function') textures.add(tex);
+    }
+  };
+  if (extraMaterials) {
+    for (const m of extraMaterials) {
+      materials.add(m);
+      collectTextures(m);
+    }
+  }
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (m) {
+        materials.add(m);
+        collectTextures(m);
+      }
+    }
+  });
+  for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  for (const t of textures) t.dispose();
+  root.removeFromParent();
+}
+
+export interface BestiaryLoadCallbacks {
+  readonly onLoadingChange?: (loading: boolean, specimenId: string) => void;
+  readonly onAnimChange?: (kind: BestiaryAnimKind, clipName: string | null) => void;
+  readonly onError?: (specimenId: string) => void;
+}
+
+export class SpiraBestiaryBackdrop {
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(35, 16 / 9, 0.1, 260);
+
+  private readonly loader = new GLTFLoader();
+  private readonly studioEnv = new SpiraStudioEnv('studio');
+  private readonly sky: SpiraSkyDomeHandle;
+  private readonly pyreflies: SpiraPyreflies;
+  private readonly glyphs = new SpiraFaythGlyphs();
+  private readonly contactShadows = new SpiraContactShadows(0.015, 0.62);
+
+  private readonly pedestalGroup = new Group();
+  private readonly runeMat: ShaderMaterial;
+  private readonly orbitRings: Array<{ mesh: Mesh; mat: ShaderMaterial; speedY: number; speedZ: number }> = [];
+  private readonly pedestalUpLight: PointLight;
+  private readonly keyLight: DirectionalLight;
+  private readonly rimLight: DirectionalLight;
+  private readonly fillLight: DirectionalLight;
+  private readonly hemiLight: HemisphereLight;
+  private readonly specimenMount = new Group();
+
+  private readonly ownedGeometries: Array<{ dispose(): void }> = [];
+  private readonly ownedMaterials: Array<{ dispose(): void }> = [];
+
+  private readonly bgColor = new Color(0x09162d);
+  private readonly targetBg = new Color(0x09162d);
+  private readonly accentA = new Color(0x62f0ff);
+  private readonly targetAccentA = new Color(0x62f0ff);
+  private readonly accentB = new Color(0xffe28a);
+  private readonly targetAccentB = new Color(0xffe28a);
+  private readonly lookTarget = new Vector3(0, 1.38, 0);
+
+  private targetSkyPreset: SpiraSkyPreset = 'gagazet-squall';
+  private activeRig: LoadedSpecimenRig | null = null;
+  private currentSpecimen: BestiarySpecimen = getBestiarySpecimen('seymour-flux');
+  private activeAnim: BestiaryAnimKind = 'idle';
+  private loadToken = 0;
+  private loading = false;
+
+  // Smooth turntable orbit & zoom camera state
+  private orbitYaw = 0.24;
+  private targetOrbitYaw = 0.24;
+  private orbitPitch = 0.14;
+  private targetOrbitPitch = 0.14;
+  private zoomDist = 5.45;
+  private targetZoomDist = 5.45;
+  private autoRotate = true;
+  private dragging = false;
+
+  private pulse = 0.85;
+  private vortexEnergy = 0.6;
+  private clock = 0;
+  private disposed = false;
+  private readonly callbacks: BestiaryLoadCallbacks;
+
+  constructor(
+    initialSpecimenId = 'seymour-flux',
+    lowEffects = false,
+    callbacks: BestiaryLoadCallbacks = {},
+  ) {
+    this.callbacks = callbacks;
+    const initial = getBestiarySpecimen(initialSpecimenId);
+    this.currentSpecimen = initial;
+    this.targetSkyPreset = initial.skyPreset;
+    this.targetOrbitYaw = initial.initialYaw;
+    this.orbitYaw = initial.initialYaw;
+    this.targetZoomDist = initial.defaultZoom;
+    this.zoomDist = initial.defaultZoom;
+
+    const skyTheme = SPIRA_SKY_THEMES[initial.skyPreset];
+    this.bgColor.setHex(skyTheme.mid);
+    this.targetBg.setHex(skyTheme.mid);
+    this.accentA.setHex(initial.accentHex);
+    this.targetAccentA.setHex(initial.accentHex);
+    this.accentB.setHex(initial.secondaryHex);
+    this.targetAccentB.setHex(initial.secondaryHex);
+
+    this.scene.background = this.bgColor;
+    this.scene.fog = new Fog(this.bgColor, 16, 86);
+
+    // 1. Animated Spira Sky Dome + Lazy Studio PMREM IBL
+    this.sky = createSpiraSkyDome(initial.skyPreset, 150);
+    const origSkyRender = this.sky.mesh.onBeforeRender;
+    this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+      origSkyRender.call(this.sky.mesh, renderer, scene, camera, geometry, material, batch);
+      if (!this.studioEnv.ready) this.studioEnv.build(renderer, scene, camera);
+    };
+    this.scene.add(this.sky.mesh);
+
+    // 2. Dramatic 3-Point Studio Key / Rim / Fill Lighting + Real Soft Shadows
+    this.keyLight = new DirectionalLight(0xfff5e8, 2.85);
+    this.keyLight.position.set(3.8, 6.8, 5.2);
+    this.keyLight.castShadow = true;
+    const shadowSize = lowEffects ? 1024 : 2048;
+    this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.keyLight.shadow.camera.near = 1;
+    this.keyLight.shadow.camera.far = 22;
+    this.keyLight.shadow.camera.left = -3.8;
+    this.keyLight.shadow.camera.right = 3.8;
+    this.keyLight.shadow.camera.top = 4.6;
+    this.keyLight.shadow.camera.bottom = -2.4;
+    this.keyLight.shadow.bias = -0.0004;
+    this.keyLight.shadow.normalBias = 0.02;
+
+    this.rimLight = new DirectionalLight(initial.accentHex, 2.45);
+    this.rimLight.position.set(-4.6, 4.4, -4.8);
+
+    this.fillLight = new DirectionalLight(initial.secondaryHex, 1.15);
+    this.fillLight.position.set(-4.2, 2.6, 4.0);
+
+    this.hemiLight = new HemisphereLight(0xb2dcff, 0x161d30, 0.98);
+
+    this.pedestalUpLight = new PointLight(initial.accentHex, 2.6, 7.5, 1.5);
+    this.pedestalUpLight.position.set(0, 0.42, 0.45);
+
+    this.scene.add(this.keyLight, this.rimLight, this.fillLight, this.hemiLight, this.pedestalUpLight);
+
+    // 3. Glowing Fayth Astrolabe Turntable Pedestal (real shadow receiver + GLSL rune inlay)
+    this.pedestalGroup.name = 'spira-bestiary:pedestal';
+    const topPlinthGeo = new CylinderGeometry(2.04, 2.18, 0.16, 64);
+    const topPlinthMat = new MeshStandardMaterial({
+      color: 0x0e172a,
+      roughness: 0.34,
+      metalness: 0.52,
+    });
+    const topPlinth = new Mesh(topPlinthGeo, topPlinthMat);
+    topPlinth.position.y = -0.08;
+    topPlinth.receiveShadow = true;
+    topPlinth.castShadow = false;
+
+    const basePlinthGeo = new CylinderGeometry(2.26, 2.54, 0.24, 64);
+    const basePlinthMat = new MeshStandardMaterial({
+      color: 0x091020,
+      roughness: 0.46,
+      metalness: 0.64,
+    });
+    const basePlinth = new Mesh(basePlinthGeo, basePlinthMat);
+    basePlinth.position.y = -0.28;
+    basePlinth.receiveShadow = true;
+
+    const rimTorusGeo = new TorusGeometry(2.06, 0.032, 12, 96);
+    const rimTorusMat = new MeshStandardMaterial({
+      color: 0xe8c574,
+      emissive: 0x4e3b12,
+      emissiveIntensity: 0.45,
+      roughness: 0.26,
+      metalness: 0.88,
+    });
+    const rimTorus = new Mesh(rimTorusGeo, rimTorusMat);
+    rimTorus.rotation.x = Math.PI / 2;
+    rimTorus.position.y = -0.008;
+
+    const runeGeo = new PlaneGeometry(4.02, 4.02);
+    this.runeMat = new ShaderMaterial({
+      vertexShader: PEDESTAL_RUNE_VERT,
+      fragmentShader: PEDESTAL_RUNE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: this.accentA.clone() },
+        uColorB: { value: this.accentB.clone() },
+        uPulse: { value: this.pulse },
+      },
+    });
+    const runeDisc = new Mesh(runeGeo, this.runeMat);
+    runeDisc.rotation.x = -Math.PI / 2;
+    runeDisc.position.y = 0.011;
+    runeDisc.renderOrder = 3;
+
+    this.ownedGeometries.push(topPlinthGeo, basePlinthGeo, rimTorusGeo, runeGeo);
+    this.ownedMaterials.push(topPlinthMat, basePlinthMat, rimTorusMat, this.runeMat);
+    this.pedestalGroup.add(topPlinth, basePlinth, rimTorus, runeDisc);
+
+    // Outer floating Astrolabe orbital rings framing the turntable
+    const ringSpecs = [
+      { radius: 2.38, tube: 0.018, y: 0.08, tiltX: Math.PI / 2 + 0.08, speedY: 0.18, speedZ: 0.06 },
+      { radius: 2.74, tube: 0.015, y: 0.24, tiltX: Math.PI / 2 - 0.14, speedY: -0.12, speedZ: -0.05 },
+    ];
+    for (const rs of ringSpecs) {
+      const geo = new TorusGeometry(rs.radius, rs.tube, 8, lowEffects ? 56 : 96);
+      const mat = new ShaderMaterial({
+        vertexShader: ORBIT_RING_VERT,
+        fragmentShader: ORBIT_RING_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        side: DoubleSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uColorA: { value: this.accentA.clone() },
+          uColorB: { value: this.accentB.clone() },
+          uPulse: { value: this.pulse },
+        },
+      });
+      const mesh = new Mesh(geo, mat);
+      mesh.rotation.x = rs.tiltX;
+      mesh.position.y = rs.y;
+      this.ownedGeometries.push(geo);
+      this.ownedMaterials.push(mat);
+      this.pedestalGroup.add(mesh);
+      this.orbitRings.push({ mesh, mat, speedY: rs.speedY, speedZ: rs.speedZ });
+    }
+
+    this.scene.add(this.pedestalGroup);
+
+    // 4. Specimen mount, soft grounded shadows, Fayth magic glyphs & rising spirit motes
+    this.specimenMount.name = 'spira-bestiary:specimen-mount';
+    this.scene.add(this.specimenMount, this.contactShadows.group, this.glyphs.group);
+
+    this.pyreflies = new SpiraPyreflies({
+      theme: 'title',
+      count: lowEffects ? 60 : 145,
+      radius: 5.4,
+      height: 6.2,
+      minY: -0.15,
+      center: [0, 0, 0],
+      sizeScale: 1.05,
+    });
+    this.scene.add(this.pyreflies.points);
+
+    this.syncCameraPosition();
+    void this.selectSpecimen(initial.id);
+  }
+
+  get specimen(): BestiarySpecimen {
+    return this.currentSpecimen;
+  }
+
+  get isLoading(): boolean {
+    return this.loading;
+  }
+
+  get animationKind(): BestiaryAnimKind {
+    return this.activeAnim;
+  }
+
+  get isAutoRotating(): boolean {
+    return this.autoRotate;
+  }
+
+  get activeClipName(): string | null {
+    return this.activeRig?.currentClipName ?? null;
+  }
+
+  /** Stream and showcase a specimen by id (cancels any stale in-flight load cleanly). */
+  async selectSpecimen(id: string): Promise<void> {
+    if (this.disposed) return;
+    const spec = getBestiarySpecimen(id);
+    const token = ++this.loadToken;
+    this.currentSpecimen = spec;
+    this.activeAnim = 'idle';
+    this.targetSkyPreset = spec.skyPreset;
+    this.targetBg.setHex(SPIRA_SKY_THEMES[spec.skyPreset].mid);
+    this.targetAccentA.setHex(spec.accentHex);
+    this.targetAccentB.setHex(spec.secondaryHex);
+    this.targetOrbitYaw = spec.initialYaw;
+    this.targetOrbitPitch = 0.14;
+    this.targetZoomDist = spec.defaultZoom;
+    this.pulse = 1.0;
+    this.vortexEnergy = 1.0;
+    this.loading = true;
+    this.callbacks.onLoadingChange?.(true, spec.id);
+    this.callbacks.onAnimChange?.('idle', null);
+
+    // Clear the previous specimen immediately and project a brief Fayth invocation pulse
+    this.clearActiveRig();
+    this.glyphs.spawnCastGlyph([0, 0.02, 0], spec.glyphSchool, 0.82, 0.95);
+
+    const base = spiraBaseUrl();
+    const parseUrl = async (rel: string): Promise<{ scene: Object3D; animations: AnimationClip[] } | null> => {
+      const bytes = await fetchGlb(`${base}${rel}`);
+      if (!bytes || this.disposed || token !== this.loadToken) return null;
+      try {
+        const gltf = await this.loader.parseAsync(bytes, '');
+        return { scene: gltf.scene, animations: gltf.animations };
+      } catch (err) {
+        console.warn(`[spira-bestiary] failed to parse ${rel}:`, err);
+        return null;
+      }
+    };
+
+    const weaponSpec = spec.heroWeaponId ? SPIRA_HD_WEAPONS[spec.heroWeaponId] : null;
+    const [bodyPrimary, weaponParsed] = await Promise.all([
+      parseUrl(spec.glbPath),
+      weaponSpec ? parseUrl(`models-exp/spira-hd/${weaponSpec.file}`) : Promise.resolve(null),
+    ]);
+
+    if (this.disposed || token !== this.loadToken) {
+      if (bodyPrimary) disposeObjectTree(bodyPrimary.scene);
+      if (weaponParsed) disposeObjectTree(weaponParsed.scene);
+      return;
+    }
+
+    let bodyParsed = bodyPrimary;
+    if (!bodyParsed && spec.fallbackGlbPath) {
+      bodyParsed = await parseUrl(spec.fallbackGlbPath);
+      if (this.disposed || token !== this.loadToken) {
+        if (bodyParsed) disposeObjectTree(bodyParsed.scene);
+        if (weaponParsed) disposeObjectTree(weaponParsed.scene);
+        return;
+      }
+    }
+
+    if (!bodyParsed) {
+      if (weaponParsed) disposeObjectTree(weaponParsed.scene);
+      this.loading = false;
+      this.callbacks.onLoadingChange?.(false, spec.id);
+      this.callbacks.onError?.(spec.id);
+      return;
+    }
+
+    const rig = this.buildSpecimenRig(spec, bodyParsed.scene, bodyParsed.animations, weaponParsed?.scene ?? null);
+    this.activeRig = rig;
+    this.specimenMount.add(rig.root);
+    this.loading = false;
+    this.pulse = 1.0;
+    this.callbacks.onLoadingChange?.(false, spec.id);
+    this.callbacks.onAnimChange?.('idle', rig.currentClipName);
+  }
+
+  private buildSpecimenRig(
+    spec: BestiarySpecimen,
+    bodyScene: Object3D,
+    animations: readonly AnimationClip[],
+    weaponScene: Object3D | null,
+  ): LoadedSpecimenRig {
+    const materials: Array<{ dispose(): void }> = [];
+    const role: 'hero' | 'boss' = spec.category === 'boss' ? 'boss' : 'hero';
+
+    const prepTree = (tree: Object3D, isWeapon: boolean, isBrotherhood: boolean): void => {
+      tree.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh) return;
+        const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        // Hide unkeyed FFX cloth-sim ribbon strips (e.g. Rikku's `cloth_ribbon1`)
+        if (rawMats.every((m) => /cloth_ribbon/i.test(m?.name || ''))) {
+          mesh.visible = false;
+          return;
+        }
+        mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        const cloned = rawMats.map((m) => {
+          const cm = m.clone();
+          const std = cm as MeshStandardMaterial;
+          if (std.isMeshStandardMaterial) {
+            const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
+            std.side = DoubleSide;
+            if (std.map) std.map.anisotropy = 8;
+            if (std.normalMap) std.normalMap.anisotropy = 8;
+            if (hasAuthoredPbr) {
+              if (std.emissiveMap) {
+                std.emissive.setRGB(1, 1, 1);
+                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, isWeapon ? 1.35 : 1.15);
+              }
+            } else {
+              std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.6));
+              std.metalness = Math.min(0.24, std.metalness || 0.08);
+              if (std.map) {
+                std.emissive.setRGB(0.14, 0.14, 0.14);
+                std.emissiveMap = std.map;
+                std.emissiveIntensity = 1.0;
+              }
+            }
+            const skinBoost = !isWeapon && /sss|skin|face|flesh|body/i.test(std.name || '');
+            patchSpiraPbr(std, { biome: 'studio', role, skinBoost, hasAuthoredPbr });
+            if (isBrotherhood) patchBrotherhoodWater(std);
+            materials.push(std);
+          } else {
+            materials.push(cm);
+          }
+          return cm;
+        });
+        mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
+      });
+    };
+
+    prepTree(bodyScene, false, false);
+
+    const clips = new Map<string, AnimationClip>();
+    const actions = new Map<string, AnimationAction>();
+    let mixer: AnimationMixer | null = null;
+    if (animations.length > 0) {
+      mixer = new AnimationMixer(bodyScene);
+      for (const c of animations) clips.set(c.name, c);
+    }
+
+    const root = new Group();
+    root.name = `spira-bestiary:${spec.id}`;
+    const yawGroup = new Group();
+    const fitGroup = new Group();
+
+    const rig: LoadedSpecimenRig = {
+      specimen: spec,
+      root,
+      yawGroup,
+      mixer,
+      clips,
+      actions,
+      materials,
+      currentAction: null,
+      currentClipName: null,
+      attackVariant: 0,
+      victoryMode: false,
+      appearAge: 0,
+      baseLiftY: spec.liftY ?? 0,
+    };
+
+    // Start idle pose BEFORE measuring posed skin bounds!
+    if (mixer) {
+      const idleClip = this.resolveClipName(rig, spec.clips.idle);
+      if (idleClip) {
+        this.playRigClip(rig, idleClip, true, 0);
+        mixer.update(0.08);
+      }
+      mixer.addEventListener('finished', () => {
+        if (this.disposed || this.activeRig !== rig) return;
+        if (rig.victoryMode && spec.clips.victoryLoop) {
+          const vLoop = this.resolveClipName(rig, spec.clips.victoryLoop);
+          if (vLoop && rig.currentClipName !== vLoop) {
+            this.playRigClip(rig, vLoop, true, 0.18);
+            this.callbacks.onAnimChange?.('victory', vLoop);
+            return;
+          }
+        }
+        rig.victoryMode = false;
+        this.activeAnim = 'idle';
+        const backIdle = this.resolveClipName(rig, spec.clips.idle);
+        if (backIdle) this.playRigClip(rig, backIdle, true, 0.24);
+        this.callbacks.onAnimChange?.('idle', rig.currentClipName);
+      });
+    }
+
+    // Exact posed-skin auto-centering & foot grounding on y = 0 BEFORE weapon attachment
+    const box = computePosedBox(bodyScene);
+    if (!box.isEmpty()) {
+      const size = box.getSize(new Vector3());
+      const center = box.getCenter(new Vector3());
+      const effectiveSpan = Math.max(size.y, size.x * 0.5, size.z * 0.5, 0.1);
+      const scale = spec.displayHeight / effectiveSpan;
+      bodyScene.position.set(-center.x, -box.min.y, -center.z);
+      fitGroup.scale.setScalar(scale);
+    }
+
+    // Attach authentic FFX HD hand weapon onto Guardian skeleton hand bone
+    if (weaponScene && spec.heroWeaponId) {
+      const weaponSpec = SPIRA_HD_WEAPONS[spec.heroWeaponId];
+      prepTree(weaponScene, true, spec.heroWeaponId === 'tidus');
+      const bone = bodyScene.getObjectByName(weaponSpec.attachNode);
+      if (bone) {
+        weaponScene.quaternion.set(weaponSpec.quat[0], weaponSpec.quat[1], weaponSpec.quat[2], weaponSpec.quat[3]);
+        bone.add(weaponScene);
+      } else {
+        bodyScene.add(weaponScene);
+      }
+    }
+
+    fitGroup.add(bodyScene);
+    fitGroup.position.y = rig.baseLiftY;
+    yawGroup.add(fitGroup);
+    root.add(yawGroup);
+    return rig;
+  }
+
+  private resolveClipName(rig: LoadedSpecimenRig, candidates: readonly string[]): string | null {
+    for (const c of candidates) {
+      if (rig.clips.has(c)) return c;
+    }
+    for (const c of candidates) {
+      const low = c.toLowerCase();
+      for (const k of rig.clips.keys()) {
+        if (k.toLowerCase().includes(low)) return k;
+      }
+    }
+    return rig.clips.keys().next().value ?? null;
+  }
+
+  private playRigClip(rig: LoadedSpecimenRig, name: string | null, loop: boolean, fade = 0.16): boolean {
+    if (!rig.mixer || !name) return false;
+    const clip = rig.clips.get(name);
+    if (!clip) return false;
+    let action = rig.actions.get(name);
+    if (!action) {
+      action = rig.mixer.clipAction(clip);
+      rig.actions.set(name, action);
+    }
+    if (rig.currentAction === action && loop) return true;
+    action.reset();
+    action.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.setEffectiveWeight(1);
+    action.setEffectiveTimeScale(1);
+    if (rig.currentAction && rig.currentAction !== action && fade > 0) {
+      rig.currentAction.fadeOut(fade);
+      action.fadeIn(fade);
+    } else if (rig.currentAction && rig.currentAction !== action) {
+      rig.currentAction.stop();
+    }
+    action.play();
+    rig.currentAction = action;
+    rig.currentClipName = name;
+    return true;
+  }
+
+  /** Trigger a live showcase animation (`idle`, `attack`, `cast`, `victory`) on the active 3D model. */
+  playAction(kind: BestiaryAnimKind): boolean {
+    const rig = this.activeRig;
+    if (!rig || !rig.mixer) return false;
+    const spec = rig.specimen;
+    this.activeAnim = kind;
+
+    if (kind === 'idle') {
+      rig.victoryMode = false;
+      const clip = this.resolveClipName(rig, spec.clips.idle);
+      const ok = this.playRigClip(rig, clip, true, 0.22);
+      this.callbacks.onAnimChange?.('idle', rig.currentClipName);
+      return ok;
+    }
+
+    if (kind === 'attack') {
+      rig.victoryMode = false;
+      const available = spec.clips.attack.filter((c) => rig.clips.has(c));
+      const pick =
+        available.length > 0
+          ? available[rig.attackVariant++ % available.length]!
+          : this.resolveClipName(rig, spec.clips.attack);
+      this.pulse = Math.max(this.pulse, 0.65);
+      const ok = this.playRigClip(rig, pick, false, 0.12);
+      this.callbacks.onAnimChange?.('attack', rig.currentClipName);
+      return ok;
+    }
+
+    if (kind === 'cast') {
+      rig.victoryMode = false;
+      const pick = this.resolveClipName(rig, spec.clips.cast);
+      this.pulse = 1.0;
+      this.vortexEnergy = 1.0;
+      this.glyphs.spawnCastGlyph([0, 0.02, 0], spec.glyphSchool, 1.05, 1.45);
+      const ok = this.playRigClip(rig, pick, false, 0.14);
+      this.callbacks.onAnimChange?.('cast', rig.currentClipName);
+      return ok;
+    }
+
+    // Victory / Signature pose
+    rig.victoryMode = Boolean(spec.clips.victoryLoop);
+    const pick = this.resolveClipName(rig, spec.clips.victory);
+    const loopDirect = pick !== null && spec.clips.victoryLoop?.includes(pick) === true;
+    this.pulse = Math.max(this.pulse, 0.85);
+    this.vortexEnergy = Math.max(this.vortexEnergy, 0.75);
+    const ok = this.playRigClip(rig, pick, loopDirect, 0.18);
+    this.callbacks.onAnimChange?.('victory', rig.currentClipName);
+    return ok;
+  }
+
+  /** Smooth 360° click-drag turntable spin + vertical inspection angle. */
+  addOrbitDelta(deltaYaw: number, deltaPitch: number): void {
+    this.targetOrbitYaw += deltaYaw;
+    this.targetOrbitPitch = Math.max(-0.22, Math.min(0.62, this.targetOrbitPitch + deltaPitch));
+  }
+
+  /** Smooth mouse-wheel / pinch zoom (positive zooms out, negative zooms in). */
+  addZoomDelta(delta: number): void {
+    this.targetZoomDist = Math.max(2.65, Math.min(8.4, this.targetZoomDist + delta));
+  }
+
+  setDragging(active: boolean): void {
+    this.dragging = active;
+  }
+
+  setAutoRotate(enabled: boolean): void {
+    this.autoRotate = enabled;
+  }
+
+  resetView(): void {
+    this.targetOrbitYaw = this.currentSpecimen.initialYaw;
+    this.targetOrbitPitch = 0.14;
+    this.targetZoomDist = this.currentSpecimen.defaultZoom;
+  }
+
+  resize(width: number, height: number): void {
+    if (width <= 0 || height <= 0) return;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private syncCameraPosition(): void {
+    const focusY = this.currentSpecimen.displayHeight * 0.5 + (this.currentSpecimen.liftY ?? 0) * 0.55;
+    this.lookTarget.y += (focusY - this.lookTarget.y) * 0.14;
+    const cosP = Math.cos(this.orbitPitch);
+    const camX = Math.sin(this.orbitYaw) * cosP * this.zoomDist;
+    const camY = this.lookTarget.y + Math.sin(this.orbitPitch) * this.zoomDist;
+    const camZ = Math.cos(this.orbitYaw) * cosP * this.zoomDist;
+    this.camera.position.set(camX, Math.max(0.32, camY), camZ);
+    this.camera.lookAt(this.lookTarget);
+  }
+
+  update(dt: number, reducedMotion = false): void {
+    if (this.disposed) return;
+    const step = Math.min(Math.max(dt, 0), 0.05);
+
+    if (!reducedMotion) {
+      this.clock += step;
+      if (this.autoRotate && !this.dragging) {
+        this.targetOrbitYaw += step * 0.24;
+      }
+      if (this.pulse > 0.004) this.pulse = Math.max(0, this.pulse - step * 0.85);
+      if (this.vortexEnergy > 0.004) this.vortexEnergy = Math.max(0, this.vortexEnergy - step * 0.45);
+    }
+
+    const damp = reducedMotion ? 1 : 1 - Math.exp(-step * 9.0);
+    this.orbitYaw += (this.targetOrbitYaw - this.orbitYaw) * damp;
+    this.orbitPitch += (this.targetOrbitPitch - this.orbitPitch) * damp;
+    this.zoomDist += (this.targetZoomDist - this.zoomDist) * damp;
+
+    const blend = reducedMotion ? 1 : 1 - Math.exp(-step * 4.2);
+    this.sky.lerpToward(this.targetSkyPreset, blend);
+    this.sky.update(this.clock);
+    this.bgColor.lerp(this.targetBg, blend);
+    this.accentA.lerp(this.targetAccentA, blend);
+    this.accentB.lerp(this.targetAccentB, blend);
+    if (this.scene.fog instanceof Fog) this.scene.fog.color.copy(this.bgColor);
+
+    this.rimLight.color.copy(this.accentA);
+    this.fillLight.color.copy(this.accentB);
+    this.pedestalUpLight.color.copy(this.accentA);
+    this.pedestalUpLight.intensity = 2.4 + this.pulse * 2.1;
+
+    this.runeMat.uniforms['uTime']!.value = this.clock;
+    (this.runeMat.uniforms['uColorA']!.value as Color).copy(this.accentA);
+    (this.runeMat.uniforms['uColorB']!.value as Color).copy(this.accentB);
+    this.runeMat.uniforms['uPulse']!.value = this.pulse;
+
+    for (const ring of this.orbitRings) {
+      if (!reducedMotion) {
+        ring.mesh.rotation.y += step * ring.speedY;
+        ring.mesh.rotation.z += step * ring.speedZ;
+      }
+      ring.mat.uniforms['uTime']!.value = this.clock;
+      (ring.mat.uniforms['uColorA']!.value as Color).copy(this.accentA);
+      (ring.mat.uniforms['uColorB']!.value as Color).copy(this.accentB);
+      ring.mat.uniforms['uPulse']!.value = this.pulse;
+    }
+
+    updateBrotherhoodWater(this.clock);
+    this.glyphs.update(reducedMotion ? 0 : step);
+    this.pyreflies.setVortex(0, 1.35, 0, this.vortexEnergy * 0.85);
+    this.pyreflies.update(this.clock);
+
+    // Advance active 3D model animation & entrance polish
+    this.contactShadows.beginFrame();
+    if (this.activeRig) {
+      if (!reducedMotion) {
+        this.activeRig.mixer?.update(step);
+      }
+      this.activeRig.appearAge = Math.min(1, this.activeRig.appearAge + (reducedMotion ? 1 : step * 3.4));
+      const ease = 1 - Math.pow(1 - this.activeRig.appearAge, 3);
+      const scalePop = 0.92 + 0.08 * ease;
+      this.activeRig.root.scale.setScalar(scalePop);
+      const hoverBob =
+        !reducedMotion && this.activeRig.baseLiftY > 0.05 ? Math.sin(this.clock * 1.9) * 0.065 : 0;
+      this.activeRig.root.position.y = hoverBob;
+      this.contactShadows.sync(
+        this.activeRig.specimen.id,
+        0,
+        this.activeRig.baseLiftY + Math.max(0, hoverBob),
+        0,
+        this.activeRig.specimen.shadowRadius,
+        ease,
+      );
+    }
+    this.contactShadows.endFrame();
+
+    this.syncCameraPosition();
+  }
+
+  private clearActiveRig(): void {
+    if (!this.activeRig) return;
+    this.activeRig.mixer?.stopAllAction();
+    disposeObjectTree(this.activeRig.root, this.activeRig.materials);
+    this.activeRig = null;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.loadToken++;
+    this.clearActiveRig();
+    this.pyreflies.dispose();
+    this.glyphs.dispose();
+    this.contactShadows.dispose();
+    this.sky.dispose();
+    this.studioEnv.dispose();
+    for (const g of this.ownedGeometries) g.dispose();
+    for (const m of this.ownedMaterials) m.dispose();
+    this.ownedGeometries.length = 0;
+    this.ownedMaterials.length = 0;
+    this.scene.clear();
+  }
+}

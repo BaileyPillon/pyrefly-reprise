@@ -167,6 +167,15 @@ export class Spira3dVfx {
   private readonly activeChevronMat: MeshBasicMaterial;
   private readonly targetHalo: Group;
   private readonly targetHaloMat: MeshBasicMaterial;
+  private readonly targetAccentMat: MeshBasicMaterial;
+  private readonly targetChevronMat: MeshBasicMaterial;
+  private readonly targetOuterRing: Mesh;
+  private readonly targetDiamondA: Mesh;
+  private readonly targetDiamondB: Mesh;
+  private readonly targetChevronsLower: Group;
+  private readonly targetChevronsUpper: Group;
+  private targetBaseRadius = 1.25;
+  private targetSnap = 0;
   private clock = 0;
 
   // Shared geometries reused across bursts to avoid GPU buffer churn
@@ -229,22 +238,77 @@ export class Spira3dVfx {
     }
     this.activeChevrons.visible = false;
 
-    // Subtle crimson-gold world-space target lock halo on the targeted foe
+    // 3D Tactical Target Resonance Halo: outer ground lock ring + dual counter-rotating crystalline FFX Fayth diamonds & chevrons
     this.targetHalo = new Group();
+    this.targetHalo.name = 'spira3d-target-resonance-halo';
     this.targetHaloMat = new MeshBasicMaterial({
       color: game === 'ffx2' ? 0xff7eb6 : 0xff9e5e,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.56,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
     });
-    const tRing = new Mesh(new RingGeometry(0.88, 0.96, 40), this.targetHaloMat);
-    tRing.rotation.x = -Math.PI / 2;
-    this.targetHalo.add(tRing);
+    this.targetAccentMat = new MeshBasicMaterial({
+      color: game === 'ffx2' ? 0xc8a4ff : 0x7ee8ff,
+      transparent: true,
+      opacity: 0.64,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    this.targetChevronMat = new MeshBasicMaterial({
+      color: game === 'ffx2' ? 0xffd0ea : 0xffe494,
+      transparent: true,
+      opacity: 0.86,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.targetOuterRing = new Mesh(new RingGeometry(0.90, 0.99, 48), this.targetHaloMat);
+    this.targetOuterRing.rotation.x = -Math.PI / 2;
+    this.targetHalo.add(this.targetOuterRing);
+
+    // Dual counter-rotating 4-sided crystalline Fayth diamond lock frames on the ground
+    this.targetDiamondA = new Mesh(new RingGeometry(0.73, 0.80, 4), this.targetAccentMat);
+    this.targetDiamondA.rotation.x = -Math.PI / 2;
+    this.targetDiamondA.position.y = 0.014;
+    this.targetDiamondB = new Mesh(new RingGeometry(0.58, 0.64, 4), this.targetHaloMat);
+    this.targetDiamondB.rotation.x = -Math.PI / 2;
+    this.targetDiamondB.rotation.z = Math.PI / 4;
+    this.targetDiamondB.position.y = 0.022;
+    this.targetHalo.add(this.targetDiamondA, this.targetDiamondB);
+
+    // Dual counter-rotating elevated crystalline Fayth diamond chevron orbits
+    this.targetChevronsLower = new Group();
+    this.targetChevronsUpper = new Group();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const lower = new Mesh(this.shardGeo, this.targetChevronMat);
+      lower.position.set(Math.cos(a) * 1.04, 0.24, Math.sin(a) * 1.04);
+      lower.scale.set(0.24, 0.56, 0.24);
+      lower.rotation.set(0, -a, 0.36);
+      this.targetChevronsLower.add(lower);
+
+      const b = a + Math.PI / 4;
+      const upper = new Mesh(this.shardGeo, this.targetAccentMat);
+      upper.position.set(Math.cos(b) * 0.88, 0.56, Math.sin(b) * 0.88);
+      upper.scale.set(0.20, 0.48, 0.20);
+      upper.rotation.set(0, -b, -0.34);
+      this.targetChevronsUpper.add(upper);
+    }
+    this.targetHalo.add(this.targetChevronsLower, this.targetChevronsUpper);
     this.targetHalo.visible = false;
 
     this.group.add(this.activeRing, this.activeOuter, this.activeChevrons, this.targetHalo);
+  }
+
+  get activeBurstCount(): number {
+    return this.bursts.length;
+  }
+
+  get targetHaloActive(): boolean {
+    return this.targetHalo.visible;
   }
 
   /** Place a gentle luminous ground glyph beneath the currently active fighter. */
@@ -263,15 +327,23 @@ export class Spira3dVfx {
     this.activeChevrons.position.set(pos[0], pos[1], pos[2]);
   }
 
-  /** Highlight a targeted enemy with a subtle rotating Spiran lock ring on the floor. */
+  /** Highlight a targeted enemy with a dual counter-rotating 3D Tactical Target Resonance Halo. */
   setTargetAnchor(pos: readonly [number, number, number] | null, radius = 1.25): void {
     if (!pos) {
       this.targetHalo.visible = false;
+      this.targetSnap = 0;
       return;
     }
+    const switched =
+      !this.targetHalo.visible ||
+      Math.hypot(this.targetHalo.position.x - pos[0], this.targetHalo.position.z - pos[2]) > 0.15;
+    this.targetBaseRadius = Math.max(0.55, radius);
     this.targetHalo.visible = true;
     this.targetHalo.position.set(pos[0], pos[1] + 0.04, pos[2]);
-    this.targetHalo.scale.setScalar(radius);
+    if (switched) {
+      this.targetSnap = 1.0;
+    }
+    this.targetHalo.scale.setScalar(this.targetBaseRadius * (1 + this.targetSnap * 0.26));
   }
 
   /**
@@ -1076,6 +1148,149 @@ export class Spira3dVfx {
     });
   }
 
+  /**
+   * Radiant golden-sapphire Victory Sending Swirl Burst rising in intertwined double-helix ribbons
+   * around the victorious party with expanding Fayth resonance rings and warm dynamic illumination.
+   */
+  spawnVictorySending(at: readonly [number, number, number], scale = 1.0): void {
+    const g = new Group();
+    g.name = 'spira3d-victory-sending';
+    const goldColor = this.game === 'ffx2' ? 0xffb6df : 0xffe28a;
+    const cyanColor = this.game === 'ffx2' ? 0xc2a8ff : 0x7ee8ff;
+    const ivoryColor = 0xfff8e4;
+
+    const goldMat = new MeshBasicMaterial({
+      color: goldColor,
+      transparent: true,
+      opacity: 0.96,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const cyanMat = new MeshBasicMaterial({
+      color: cyanColor,
+      transparent: true,
+      opacity: 0.92,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const ivoryMat = new MeshBasicMaterial({
+      color: ivoryColor,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const motes: Array<{
+      mesh: Mesh;
+      baseAngle: number;
+      strand: number;
+      baseRadius: number;
+      speed: number;
+      phase: number;
+      baseScale: number;
+    }> = [];
+
+    for (let i = 0; i < 36; i++) {
+      const strand = i % 3;
+      const mat = strand === 0 ? goldMat : strand === 1 ? cyanMat : ivoryMat;
+      const m = new Mesh(this.shardGeo, mat);
+      const baseScale = (0.24 + (i % 4) * 0.11) * scale;
+      m.scale.set(baseScale * 0.72, baseScale * 1.45, baseScale * 0.72);
+      motes.push({
+        mesh: m,
+        baseAngle: (i / 36) * Math.PI * 6,
+        strand,
+        baseRadius: (0.95 + (i % 5) * 0.42) * scale,
+        speed: strand === 1 ? -4.8 : 5.4,
+        phase: (i / 36) * 0.85,
+        baseScale,
+      });
+      g.add(m);
+    }
+
+    // Two ascending glowing halo bands gliding upward through the Sending column
+    const riseRingMatA = new MeshBasicMaterial({
+      color: goldColor,
+      transparent: true,
+      opacity: 0.75,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const riseRingA = new Mesh(this.shockRingGeo, riseRingMatA);
+    riseRingA.rotation.x = -Math.PI / 2;
+    riseRingA.position.set(at[0], at[1] + 0.12, at[2]);
+    g.add(riseRingA);
+
+    const riseRingMatB = new MeshBasicMaterial({
+      color: cyanColor,
+      transparent: true,
+      opacity: 0.65,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const riseRingB = new Mesh(this.shockRingGeo, riseRingMatB);
+    riseRingB.rotation.x = -Math.PI / 2;
+    riseRingB.position.set(at[0], at[1] + 0.25, at[2]);
+    g.add(riseRingB);
+
+    const light = new PointLight(goldColor, 9.5, 19 * scale);
+    light.position.set(at[0], at[1] + 1.4 * scale, at[2]);
+    g.add(light);
+
+    this.spawnGroundShockwave(at, goldColor, 6.2 * scale, 1.35);
+
+    this.addBurst({
+      group: g,
+      light,
+      age: 0,
+      duration: 2.8,
+      update: (p, dt) => {
+        const env = Math.sin(Math.min(1, p) * Math.PI);
+        const fadeOut = 1 - Math.max(0, (p - 0.68) / 0.32);
+        const fadeIn = Math.min(1, p / 0.14);
+        const alpha = fadeIn * fadeOut;
+
+        goldMat.opacity = 0.96 * alpha;
+        cyanMat.opacity = 0.90 * alpha;
+        ivoryMat.opacity = 0.94 * alpha;
+
+        for (const item of motes) {
+          const t = Math.min(1.25, p * 1.15 + item.phase * 0.45);
+          const ang = item.baseAngle + p * item.speed;
+          const rad = item.baseRadius * (0.72 + Math.sin(t * Math.PI * 0.85) * 0.58 + p * 0.32);
+          const y = at[1] + 0.15 + (t * 3.85 + Math.sin(p * 7 + item.baseAngle) * 0.18) * scale;
+          item.mesh.position.set(at[0] + Math.cos(ang) * rad, y, at[2] + Math.sin(ang) * rad);
+          item.mesh.rotation.y += dt * 4.5;
+          item.mesh.rotation.z = Math.sin(ang) * 0.35;
+        }
+
+        riseRingA.position.y = at[1] + 0.1 + p * 3.9 * scale;
+        riseRingA.scale.setScalar((1.1 + p * 2.8) * scale);
+        riseRingA.rotation.z = p * 3.2;
+        riseRingMatA.opacity = 0.72 * env;
+
+        const pb = Math.max(0, (p - 0.12) / 0.88);
+        riseRingB.position.y = at[1] + 0.18 + pb * 3.5 * scale;
+        riseRingB.scale.setScalar((0.85 + pb * 3.4) * scale);
+        riseRingB.rotation.z = -pb * 2.6;
+        riseRingMatB.opacity = 0.64 * Math.sin(pb * Math.PI);
+
+        light.position.y = at[1] + (1.2 + p * 2.1) * scale;
+        light.intensity = 9.5 * env;
+      },
+      dispose: () => {
+        goldMat.dispose();
+        cyanMat.dispose();
+        ivoryMat.dispose();
+        riseRingMatA.dispose();
+        riseRingMatB.dispose();
+      },
+    });
+  }
+
   update(dt: number): void {
     this.clock += dt;
     if (this.activeRing.visible) {
@@ -1089,8 +1304,24 @@ export class Spira3dVfx {
       this.activeChevronMat.opacity = 0.56 + Math.sin(this.clock * 3.4) * 0.22;
     }
     if (this.targetHalo.visible) {
-      this.targetHalo.rotation.y = -this.clock * 0.8;
-      this.targetHaloMat.opacity = 0.32 + Math.sin(this.clock * 4.2) * 0.14;
+      if (this.targetSnap > 0.002) {
+        this.targetSnap *= Math.exp(-Math.max(0, dt) * 9.5);
+      } else {
+        this.targetSnap = 0;
+      }
+      const breathe = 1 + Math.sin(this.clock * 4.4) * 0.032;
+      this.targetHalo.scale.setScalar(this.targetBaseRadius * breathe * (1 + this.targetSnap * 0.26));
+      this.targetOuterRing.rotation.z = -this.clock * 0.65;
+      this.targetDiamondA.rotation.z = this.clock * 1.15;
+      this.targetDiamondB.rotation.z = Math.PI / 4 - this.clock * 1.45;
+      this.targetChevronsLower.rotation.y = this.clock * 1.55;
+      this.targetChevronsLower.position.y = Math.sin(this.clock * 4.0) * 0.045;
+      this.targetChevronsUpper.rotation.y = -this.clock * 1.95;
+      this.targetChevronsUpper.position.y = Math.cos(this.clock * 4.0) * 0.055;
+      const snapBoost = this.targetSnap * 0.32;
+      this.targetHaloMat.opacity = Math.min(1, 0.44 + Math.sin(this.clock * 4.4) * 0.14 + snapBoost);
+      this.targetAccentMat.opacity = Math.min(1, 0.54 + Math.cos(this.clock * 3.8) * 0.16 + snapBoost);
+      this.targetChevronMat.opacity = Math.min(1, 0.74 + Math.sin(this.clock * 5.2) * 0.16 + snapBoost);
     }
 
     for (const aura of this.statusAuras.values()) {
@@ -1133,9 +1364,12 @@ export class Spira3dVfx {
     this.activeOuter.geometry.dispose();
     this.activeOuterMat.dispose();
     this.activeChevronMat.dispose();
-    const targetRing = this.targetHalo.children[0] as Mesh | undefined;
-    targetRing?.geometry.dispose();
+    this.targetOuterRing.geometry.dispose();
+    this.targetDiamondA.geometry.dispose();
+    this.targetDiamondB.geometry.dispose();
     this.targetHaloMat.dispose();
+    this.targetAccentMat.dispose();
+    this.targetChevronMat.dispose();
     this.shardGeo.dispose();
     this.orbGeo.dispose();
     this.ballGeo.dispose();

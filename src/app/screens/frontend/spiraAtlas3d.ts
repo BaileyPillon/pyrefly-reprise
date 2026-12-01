@@ -4,13 +4,54 @@
  */
 
 import { Atlas3dBackdrop } from '../../../engine/spira3d/Atlas3dBackdrop.ts';
+import { specimenIdForChapter } from '../../../engine/spira3d/SpiraBestiaryBackdrop.ts';
 import { vault2dEnabled } from '../../../engine/spira3d/SpiraPbrManifest.ts';
 import { classic2dForced } from '../../../scenes/spira-flagship-scenes.ts';
 import { readSetting } from '../../SaveData.ts';
 import type { App } from '../../App.ts';
+import type { ScenePalette } from '../../../engine/Renderer.ts';
+import { SpiraBestiaryScreen } from '../SpiraBestiaryScreen.ts';
 import { FLAGSHIP_3D_SET } from './chapterGrid.ts';
 
 export type AtlasBoardMode = 'flagship' | 'archive';
+
+const ATLAS_3D_PALETTE: ScenePalette = {
+  name: 'spira-atlas-3d',
+  filmic: true,
+  exposure: 1.05,
+  saturation: 1.06,
+  bloomThreshold: 1.02,
+  bloomStrength: 0.28,
+  bloomRadius: 0.60,
+  vignette: 0.24,
+  vignetteRadius: 0.86,
+  grain: 0.006,
+  tiltMaxBlur: 0,
+  anamorphic: 0.22,
+  anamorphicTint: [0.78, 0.94, 1.0],
+};
+
+export function applyAtlas3dPalette(app: App): void {
+  const renderer = (app as { renderer?: { applyPalette?: (p: ScenePalette) => void } } | undefined)?.renderer;
+  renderer?.applyPalette?.(ATLAS_3D_PALETTE);
+}
+
+/** Open the Interactive 3D Spira Bestiary & Guardian Model Studio overlay above the Atlas. */
+export function openSpiraBestiary(app: App, selectedChapterId?: string | null, keyEvent?: KeyboardEvent): boolean {
+  if (keyEvent) {
+    const tag = (keyEvent.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  }
+  const push = (app as { pushOverlay?: App['pushOverlay']; overlayActive?: boolean } | undefined)?.pushOverlay;
+  if (typeof push !== 'function' || app.overlayActive) return false;
+  void app.pushOverlay(
+    new SpiraBestiaryScreen({
+      initialSpecimenId: specimenIdForChapter(selectedChapterId),
+      onClose: () => applyAtlas3dPalette(app),
+    }),
+  );
+  return true;
+}
 
 export function resolveInitialAtlasMode(
   hasCustomTiles: boolean,
@@ -33,21 +74,7 @@ export function mountAtlasBackdrop(
   try {
     const backdrop = new Atlas3dBackdrop(firstId, readSetting('lowEffects') === true);
     backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
-    app.renderer.applyPalette({
-      name: 'spira-atlas-3d',
-      filmic: true,
-      exposure: 1.05,
-      saturation: 1.06,
-      bloomThreshold: 1.02,
-      bloomStrength: 0.28,
-      bloomRadius: 0.60,
-      vignette: 0.24,
-      vignetteRadius: 0.86,
-      grain: 0.006,
-      tiltMaxBlur: 0,
-      anamorphic: 0.22,
-      anamorphicTint: [0.78, 0.94, 1.0],
-    });
+    applyAtlas3dPalette(app);
     window.addEventListener('resize', onResize, { passive: true });
     return backdrop;
   } catch {
@@ -99,6 +126,7 @@ export function atlasHeaderBarHtml(mode: AtlasBoardMode, hasCustomTiles: boolean
     <button type="button" class="spira-atlas-tab${mode === 'flagship' ? ' spira-atlas-tab--active' : ''}" data-action="atlas:flagship">Spira 3D Atlas (6)</button>
     ${archiveTab}
     <button type="button" class="spira-atlas-tab spira-atlas-tab--pilgrim" data-action="atlas:pilgrimage">★ 3D Pilgrimage</button>
+    <button type="button" class="spira-atlas-tab spira-atlas-tab--bestiary" data-action="atlas:bestiary" title="Open 3D Bestiary &amp; Guardian Model Studio (B)">✦ 3D Bestiary</button>
   </div>`;
 }
 

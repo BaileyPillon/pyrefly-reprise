@@ -1,0 +1,551 @@
+/**
+ * Interactive 3D Spira Bestiary & Guardian Model Studio Overlay
+ * (`src/app/screens/SpiraBestiaryScreen.ts`).
+ *
+ * Pushed cleanly over the Spira 3D Atlas via `app.pushOverlay(...)`:
+ *  - Renders its own live 3D studio scene (`SpiraBestiaryBackdrop`) via `override render()`
+ *  - Temporarily hides sibling `.screen` DOM layers underneath so the 3D turntable shines cleanly
+ *  - Full 360° click-drag orbit + scroll-wheel zoom + animation cycling (`Idle / Attack / Cast / Victory`)
+ *  - Authentic FFX/FFX-2 Sensor / Scan tactical dossier for all 6 Flagship Bosses & 7 Guardians
+ */
+
+import '../../ui/spira/spira-bestiary.css';
+import type { Camera, Scene } from 'three';
+import { Screen } from '../Screen.ts';
+import type { InputSnapshot } from '../Input.ts';
+import { readSetting } from '../SaveData.ts';
+import { audio } from '../../audio/index.ts';
+import { escapeHtml } from '../../ui/common/html.ts';
+import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
+import {
+  BESTIARY_SPECIMENS,
+  getBestiarySpecimen,
+  SpiraBestiaryBackdrop,
+  type BestiaryAnimKind,
+  type BestiarySpecimen,
+} from '../../engine/spira3d/SpiraBestiaryBackdrop.ts';
+
+export interface SpiraBestiaryScreenOptions {
+  /** Initial specimen id to showcase when opening the Bestiary. */
+  readonly initialSpecimenId?: string;
+  /** Invoked on close so the caller can restore its renderer palette. */
+  readonly onClose?: () => void;
+}
+
+const ANIM_BUTTONS: ReadonlyArray<{ readonly kind: BestiaryAnimKind; readonly label: string; readonly key: string }> = [
+  { kind: 'idle', label: 'Idle', key: '1' },
+  { kind: 'attack', label: 'Attack', key: '2' },
+  { kind: 'cast', label: 'Cast', key: '3' },
+  { kind: 'victory', label: 'Victory', key: '4' },
+];
+
+export class SpiraBestiaryScreen extends Screen {
+  readonly name = 'spira-bestiary';
+
+  private backdrop: SpiraBestiaryBackdrop | null = null;
+  private selectedId: string;
+  private activeAnim: BestiaryAnimKind = 'idle';
+  private loading = false;
+  private autoRotate = true;
+  private reduceMotion = false;
+  private closing = false;
+
+  private stageEl: HTMLElement | null = null;
+  private dragging = false;
+  private dragPointerId: number | null = null;
+  private lastX = 0;
+  private lastY = 0;
+
+  private releaseKeyboard: (() => void) | null = null;
+  private readonly hiddenSiblings: Array<{ el: HTMLElement; prevDisplay: string }> = [];
+
+  private readonly onResize = (): void => {
+    this.backdrop?.resize(window.innerWidth || 1280, window.innerHeight || 720);
+  };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || !this.backdrop || !this.stageEl) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, [data-action]')) return;
+    this.dragging = true;
+    this.dragPointerId = e.pointerId;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    this.backdrop.setDragging(true);
+    this.stageEl.classList.add('spira-bestiary__stage--dragging');
+    try {
+      this.stageEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events in tests may not have an active pointer id
+    }
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.dragging || !this.backdrop) return;
+    if (this.dragPointerId !== null && e.pointerId !== this.dragPointerId) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    this.backdrop.addOrbitDelta(-dx * 0.0072, dy * 0.0048);
+  };
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (!this.dragging) return;
+    if (this.dragPointerId !== null && e.pointerId !== this.dragPointerId) return;
+    this.dragging = false;
+    this.dragPointerId = null;
+    this.backdrop?.setDragging(false);
+    this.stageEl?.classList.remove('spira-bestiary__stage--dragging');
+  };
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    if (!this.backdrop) return;
+    const target = e.target as HTMLElement | null;
+    // Let the left rail and right dossier scroll naturally when hovering over them
+    if (target?.closest('.spira-bestiary__rail, .spira-bestiary__dossier')) return;
+    e.preventDefault();
+    const step = Math.sign(e.deltaY) * Math.min(0.65, Math.max(0.14, Math.abs(e.deltaY) * 0.0032));
+    this.backdrop.addZoomDelta(step);
+  };
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (this.closing) return;
+    if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'KeyB') {
+      if (!e.repeat) {
+        e.preventDefault();
+        this.close();
+      }
+      return;
+    }
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      this.stepSpecimen(-1);
+      return;
+    }
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      e.preventDefault();
+      this.stepSpecimen(1);
+      return;
+    }
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      e.preventDefault();
+      this.backdrop?.addOrbitDelta(0.28, 0);
+      return;
+    }
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      e.preventDefault();
+      this.backdrop?.addOrbitDelta(-0.28, 0);
+      return;
+    }
+    if (e.repeat) return;
+    if (e.code === 'Digit1') this.playAnimation('idle');
+    else if (e.code === 'Digit2') this.playAnimation('attack');
+    else if (e.code === 'Digit3') this.playAnimation('cast');
+    else if (e.code === 'Digit4') this.playAnimation('victory');
+    else if (e.code === 'Space') {
+      e.preventDefault();
+      this.toggleAutoRotate();
+    } else if (e.code === 'KeyR') {
+      this.resetCamera();
+    } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+      this.backdrop?.addZoomDelta(-0.45);
+    } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+      this.backdrop?.addZoomDelta(0.45);
+    }
+  };
+
+  constructor(private readonly opts: SpiraBestiaryScreenOptions = {}) {
+    super();
+    this.selectedId = getBestiarySpecimen(opts.initialSpecimenId ?? 'seymour-flux').id;
+  }
+
+  override enter(): void {
+    installInkGoldStyles();
+    this.reduceMotion = prefersReducedMotion() || readSetting('reduceMotion') === true;
+    this.autoRotate = !this.reduceMotion;
+    audio.playSfx('menu-page');
+
+    // Hide sibling screens underneath in `#ui` so the 3D turntable stage has zero DOM bleed-through
+    const parent = this.root.parentElement;
+    if (parent) {
+      for (const child of Array.from(parent.children)) {
+        if (child !== this.root && child instanceof HTMLElement && child.classList.contains('screen')) {
+          this.hiddenSiblings.push({ el: child, prevDisplay: child.style.display });
+          child.style.display = 'none';
+        }
+      }
+    }
+
+    // Claim keyboard so ChapterSelect's door listeners never receive keys while inspecting models
+    if (typeof this.app.input?.claimKeyboard === 'function') {
+      this.releaseKeyboard = this.app.input.claimKeyboard(this.onKey);
+    }
+
+    // Mount 3D Bestiary studio backdrop when WebGL renderer is available
+    const hasRenderer = Boolean((this.app as { renderer?: unknown } | undefined)?.renderer);
+    if (hasRenderer && typeof document !== 'undefined') {
+      try {
+        this.backdrop = new SpiraBestiaryBackdrop(this.selectedId, readSetting('lowEffects') === true, {
+          onLoadingChange: (loading) => {
+            this.loading = loading;
+            this.syncLoadingBadge();
+          },
+          onAnimChange: (kind) => {
+            this.activeAnim = kind;
+            this.syncAnimButtons();
+          },
+        });
+        this.backdrop.setAutoRotate(this.autoRotate);
+        this.backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
+        this.app.renderer.applyPalette({
+          name: 'spira-bestiary-studio',
+          filmic: true,
+          exposure: 1.12,
+          saturation: 1.07,
+          bloomThreshold: 1.08,
+          bloomStrength: 0.20,
+          bloomRadius: 0.54,
+          vignette: 0.22,
+          vignetteRadius: 0.88,
+          grain: 0.004,
+          tiltMaxBlur: 0,
+          anamorphic: 0.16,
+          anamorphicTint: [0.78, 0.94, 1.0],
+        });
+        window.addEventListener('resize', this.onResize, { passive: true });
+      } catch {
+        this.backdrop = null;
+      }
+    }
+
+    this.root.className = 'screen ig';
+    this.renderShell();
+    this.syncSelectionDom();
+
+    this.stageEl = this.root.querySelector<HTMLElement>('.spira-bestiary__stage');
+    this.stageEl?.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    window.addEventListener('pointerup', this.onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', this.onPointerUp, { passive: true });
+    this.root.addEventListener('wheel', this.onWheel, { passive: false });
+  }
+
+  override update(dt: number): void {
+    this.backdrop?.update(dt, this.reduceMotion);
+  }
+
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.backdrop ? { scene: this.backdrop.scene, camera: this.backdrop.camera } : null;
+  }
+
+  override handleInput(input: InputSnapshot): void {
+    if (this.closing) return;
+
+    for (const action of input.actions) {
+      if (action === 'bestiary:back') {
+        this.close();
+        return;
+      }
+      if (action === 'bestiary:spin') {
+        this.toggleAutoRotate();
+        continue;
+      }
+      if (action === 'bestiary:reset') {
+        this.resetCamera();
+        continue;
+      }
+      if (action.startsWith('bestiary:select:')) {
+        this.selectSpecimen(action.slice('bestiary:select:'.length));
+        continue;
+      }
+      if (action.startsWith('bestiary:anim:')) {
+        const kind = action.slice('bestiary:anim:'.length) as BestiaryAnimKind;
+        this.playAnimation(kind);
+        continue;
+      }
+    }
+
+    // Gamepad navigation & back support (keyboard is already handled immediately via claimKeyboard)
+    if (input.lastDevice === 'gamepad') {
+      if (input.consume('cancel') || input.consume('start')) {
+        this.close();
+        return;
+      }
+      if (input.consume('up')) this.stepSpecimen(-1);
+      else if (input.consume('down')) this.stepSpecimen(1);
+      if (input.pressed('left')) this.backdrop?.addOrbitDelta(0.04, 0);
+      if (input.pressed('right')) this.backdrop?.addOrbitDelta(-0.04, 0);
+      if (input.consume('l1')) this.cycleAnim(-1);
+      else if (input.consume('r1')) this.cycleAnim(1);
+    }
+  }
+
+  override trigger(name: string): boolean {
+    if (name === 'bestiary:back' || name === 'close') {
+      this.close();
+      return true;
+    }
+    if (name.startsWith('bestiary:select:')) {
+      this.selectSpecimen(name.slice('bestiary:select:'.length));
+      return true;
+    }
+    if (name.startsWith('bestiary:anim:')) {
+      const kind = name.slice('bestiary:anim:'.length) as BestiaryAnimKind;
+      this.playAnimation(kind);
+      return true;
+    }
+    if (name === 'bestiary:reset') {
+      this.resetCamera();
+      return true;
+    }
+    return false;
+  }
+
+  override snapshot(): Record<string, unknown> {
+    return {
+      specimenId: this.selectedId,
+      specimenCount: BESTIARY_SPECIMENS.length,
+      animation: this.activeAnim,
+      clipName: this.backdrop?.activeClipName ?? null,
+      loading: this.loading,
+      autoRotate: this.autoRotate,
+    };
+  }
+
+  override exit(): void {
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+    this.stageEl?.removeEventListener('pointerdown', this.onPointerDown);
+    this.root.removeEventListener('wheel', this.onWheel);
+    this.stageEl = null;
+
+    this.releaseKeyboard?.();
+    this.releaseKeyboard = null;
+
+    // Absorb any pending cancel edge so Esc closing the Bestiary never also cancels the Atlas below
+    if (typeof this.app.input?.claimKeyboard === 'function') {
+      this.app.input.claimKeyboard(() => undefined, { exclusive: true })();
+    }
+
+    this.backdrop?.dispose();
+    this.backdrop = null;
+
+    for (const item of this.hiddenSiblings) {
+      item.el.style.display = item.prevDisplay;
+    }
+    this.hiddenSiblings.length = 0;
+
+    this.opts.onClose?.();
+    this.root.innerHTML = '';
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  private selectSpecimen(id: string): void {
+    const spec = getBestiarySpecimen(id);
+    if (spec.id === this.selectedId) return;
+    this.selectedId = spec.id;
+    this.activeAnim = 'idle';
+    audio.playSfx('cursor-move');
+    void this.backdrop?.selectSpecimen(spec.id);
+    this.syncSelectionDom();
+  }
+
+  private stepSpecimen(delta: number): void {
+    const idx = BESTIARY_SPECIMENS.findIndex((s) => s.id === this.selectedId);
+    const next = BESTIARY_SPECIMENS[(idx + delta + BESTIARY_SPECIMENS.length) % BESTIARY_SPECIMENS.length]!;
+    this.selectSpecimen(next.id);
+  }
+
+  private playAnimation(kind: BestiaryAnimKind): void {
+    if (!ANIM_BUTTONS.some((b) => b.kind === kind)) return;
+    this.activeAnim = kind;
+    audio.playSfx('confirm');
+    this.backdrop?.playAction(kind);
+    this.syncAnimButtons();
+  }
+
+  private cycleAnim(delta: number): void {
+    const idx = ANIM_BUTTONS.findIndex((b) => b.kind === this.activeAnim);
+    const next = ANIM_BUTTONS[(idx + delta + ANIM_BUTTONS.length) % ANIM_BUTTONS.length]!;
+    this.playAnimation(next.kind);
+  }
+
+  private toggleAutoRotate(): void {
+    this.autoRotate = !this.autoRotate;
+    this.backdrop?.setAutoRotate(this.autoRotate);
+    audio.playSfx('cursor-move');
+    const btn = this.root.querySelector<HTMLElement>('[data-action="bestiary:spin"]');
+    if (btn) {
+      btn.classList.toggle('spira-bestiary__pill--active', this.autoRotate);
+      btn.setAttribute('aria-pressed', String(this.autoRotate));
+    }
+  }
+
+  private resetCamera(): void {
+    this.backdrop?.resetView();
+    audio.playSfx('cursor-move');
+  }
+
+  private close(): void {
+    if (this.closing) return;
+    this.closing = true;
+    audio.playSfx('cancel');
+    void this.app.popOverlay();
+  }
+
+  // ------------------------------------------------------------------- markup
+
+  private renderShell(): void {
+    const bosses = BESTIARY_SPECIMENS.filter((s) => s.category === 'boss');
+    const guardians = BESTIARY_SPECIMENS.filter((s) => s.category === 'guardian');
+
+    const groupHtml = (title: string, items: readonly BestiarySpecimen[]): string => `
+      <div class="spira-bestiary__group">
+        <div class="spira-bestiary__group-hdr">
+          <span>${escapeHtml(title)}</span>
+          <span class="spira-bestiary__group-count">${items.length}</span>
+        </div>
+        ${items
+          .map(
+            (s) => `
+          <button type="button" class="spira-bestiary__item" data-specimen="${escapeHtml(s.id)}" data-action="bestiary:select:${escapeHtml(s.id)}">
+            <span class="spira-bestiary__item-name">${escapeHtml(s.name)}</span>
+            <span class="spira-bestiary__item-sub">${escapeHtml(s.subtitle)}</span>
+          </button>`,
+          )
+          .join('')}
+      </div>
+    `;
+
+    const animButtonsHtml = ANIM_BUTTONS.map(
+      (b) => `
+      <button type="button" class="spira-bestiary__anim-btn" data-anim="${b.kind}" data-action="bestiary:anim:${b.kind}">
+        <span>${escapeHtml(b.label)}</span>
+        <span class="spira-bestiary__anim-key">[${b.key}]</span>
+      </button>`,
+    ).join('');
+
+    this.root.innerHTML = `
+      <div class="spira-bestiary" role="dialog" aria-label="Spira 3D Bestiary and Guardian Model Studio">
+        <header class="spira-bestiary__top">
+          <div class="spira-bestiary__brand">
+            <div class="spira-bestiary__eyebrow">✦ Spira 3D Bestiary</div>
+            <div class="spira-bestiary__sub">Guardian Model Studio</div>
+          </div>
+          <div class="spira-bestiary__tools">
+            <button type="button" class="spira-bestiary__pill${this.autoRotate ? ' spira-bestiary__pill--active' : ''}" data-action="bestiary:spin" aria-pressed="${String(this.autoRotate)}">
+              <span>Turntable</span>
+              <span class="spira-bestiary__kbd">SPACE</span>
+            </button>
+            <button type="button" class="spira-bestiary__pill" data-action="bestiary:reset">
+              <span>Reset View</span>
+              <span class="spira-bestiary__kbd">R</span>
+            </button>
+            <button type="button" class="spira-bestiary__pill spira-bestiary__pill--back" data-action="bestiary:back">
+              <span>← Back</span>
+              <span class="spira-bestiary__kbd">ESC</span>
+            </button>
+          </div>
+        </header>
+
+        <nav class="spira-bestiary__rail" aria-label="Spira 3D Specimens">
+          ${groupHtml('Flagship Bosses', bosses)}
+          ${groupHtml('Guardians of Spira', guardians)}
+        </nav>
+
+        <section class="spira-bestiary__stage" aria-label="3D Turntable Stage">
+          <div class="spira-bestiary__loading" role="status" aria-live="polite">
+            <span class="spira-bestiary__loading-dot"></span>
+            <span>Summoning 3D Model…</span>
+          </div>
+          <div class="spira-bestiary__dock">
+            <div class="spira-bestiary__anims" role="group" aria-label="Animation Controls">
+              ${animButtonsHtml}
+            </div>
+            <div class="spira-bestiary__hint">Drag to Spin 360° · Scroll to Zoom · ↑↓ Switch Model · 1–4 Animate · Esc Back</div>
+          </div>
+        </section>
+
+        <aside class="spira-bestiary__dossier" aria-label="Tactical Sensor Dossier"></aside>
+      </div>
+    `;
+  }
+
+  private syncSelectionDom(): void {
+    const spec = getBestiarySpecimen(this.selectedId);
+    for (const btn of this.root.querySelectorAll<HTMLElement>('.spira-bestiary__item[data-specimen]')) {
+      const active = btn.dataset['specimen'] === spec.id;
+      btn.classList.toggle('spira-bestiary__item--active', active);
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+      if (active && typeof btn.scrollIntoView === 'function') {
+        btn.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    const dossier = this.root.querySelector<HTMLElement>('.spira-bestiary__dossier');
+    if (dossier) {
+      const catLabel = spec.category === 'boss' ? 'Flagship Boss' : 'Guardian of Spira';
+      const catMod = spec.category === 'guardian' ? ' spira-bestiary__cat-tag--guardian' : '';
+      const statsHtml = spec.stats
+        .map(
+          (st) => `
+          <div class="spira-bestiary__stat">
+            <span class="spira-bestiary__stat-k">${escapeHtml(st.key)}</span>
+            <span class="spira-bestiary__stat-v">${escapeHtml(st.value)}</span>
+          </div>`,
+        )
+        .join('');
+      const badgesHtml = spec.badges
+        .map(
+          (b) => `<span class="spira-bestiary__badge spira-bestiary__badge--${b.tone}">${escapeHtml(b.label)}</span>`,
+        )
+        .join('');
+
+      dossier.innerHTML = `
+        <div class="spira-bestiary__meta-row">
+          <span class="spira-bestiary__cat-tag${catMod}">${escapeHtml(catLabel)}</span>
+          <span class="spira-bestiary__era">${escapeHtml(spec.era)}</span>
+        </div>
+        <h2 class="spira-bestiary__name">${escapeHtml(spec.name)}</h2>
+        <div class="spira-bestiary__epithet">${escapeHtml(spec.subtitle)}</div>
+        <div class="spira-bestiary__where">${escapeHtml(spec.roleOrLocation)}</div>
+
+        <div class="spira-bestiary__stats">${statsHtml}</div>
+
+        <div class="spira-bestiary__section">
+          <div class="spira-bestiary__sec-lbl">Sensor · Scan</div>
+          <blockquote class="spira-bestiary__sensor">“${escapeHtml(spec.sensorLine)}”</blockquote>
+          <p class="spira-bestiary__lore">${escapeHtml(spec.scanLore)}</p>
+        </div>
+
+        <div class="spira-bestiary__section">
+          <div class="spira-bestiary__sec-lbl">Affinities & Tactical Profile</div>
+          <div class="spira-bestiary__badges">${badgesHtml}</div>
+        </div>
+
+        <div class="spira-bestiary__section">
+          <div class="spira-bestiary__sec-lbl">Field Counsel</div>
+          <p class="spira-bestiary__tactic">${escapeHtml(spec.tacticalNote)}</p>
+        </div>
+      `;
+    }
+
+    this.syncAnimButtons();
+    this.syncLoadingBadge();
+  }
+
+  private syncAnimButtons(): void {
+    for (const btn of this.root.querySelectorAll<HTMLElement>('.spira-bestiary__anim-btn[data-anim]')) {
+      btn.classList.toggle('spira-bestiary__anim-btn--active', btn.dataset['anim'] === this.activeAnim);
+    }
+  }
+
+  private syncLoadingBadge(): void {
+    const el = this.root.querySelector<HTMLElement>('.spira-bestiary__loading');
+    if (el) el.classList.toggle('spira-bestiary__loading--show', this.loading);
+  }
+}

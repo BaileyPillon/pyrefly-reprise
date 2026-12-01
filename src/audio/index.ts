@@ -7,6 +7,15 @@
 
 export { AudioManager, audio } from './AudioManager.ts';
 export type { AudioManagerOptions, PlayMusicOptions, PlaySfxOptions } from './AudioManager.ts';
+export {
+  AMBIENCE_CROSSFADE_SEC,
+  DEFAULT_AMBIENCE_VOLUME,
+  SPIRA_BIOMES,
+  SpiraAmbience,
+  biomeForTrack,
+  isSpiraBiome,
+} from './SpiraAmbience.ts';
+export type { SpiraAmbienceAttachOptions, SpiraAmbienceOptions, SpiraBiome } from './SpiraAmbience.ts';
 export { MusicLoader } from './MusicLoader.ts';
 export type { LoopedBuffer } from './MusicLoader.ts';
 export { renderTrack, renderNotes } from './render.ts';

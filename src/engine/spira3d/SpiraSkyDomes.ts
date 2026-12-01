@@ -21,6 +21,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { eyeCandy } from '../fx/EyeCandy.ts';
 
 export type SpiraSkyPreset =
   | 'zanarkand-twilight'
@@ -181,39 +182,73 @@ const SKY_FRAG = /* glsl */ `
     float below = smoothstep(0.02, -0.28, y);
     col = mix(col, uMid * 0.55 + uHorizon * 0.25, below * 0.72);
 
+    vec3 sDir = normalize(uSunDir);
+    float sunDot = max(0.0, dot(d, sDir));
+
     // Spherical UV projection for clouds & nebula swirls
-    float az = atan(d.x, -d.z);
+    float az = atan(d.x, -d.z + 1e-5);
     vec2 cloudUv = vec2(az * 1.45 + uTime * uCloudSpeed, y * 4.2);
     float c1 = fbm(cloudUv);
     float c2 = fbm(cloudUv * 2.1 - vec2(uTime * uCloudSpeed * 1.5, 0.4));
-    float cloudMask = smoothstep(0.38, 0.82, c1 * 0.65 + c2 * 0.35);
+    float cloudDensity = c1 * 0.65 + c2 * 0.35;
+    float cloudMask = smoothstep(0.38, 0.82, cloudDensity);
     float bandFade = smoothstep(-0.04, 0.16, y) * (1.0 - smoothstep(0.45, 0.92, y));
     vec3 cloudCol = mix(uHorizon * 1.15, uGlow * 0.92 + uAccent * 0.28, clamp(c2, 0.0, 1.0));
     col = mix(col, cloudCol, cloudMask * bandFade * uCloudStrength);
 
-    // Swirling pyrefly / Sin core / aurora energy ribbons
+    // Cloud-sea forward-scattered silver lining rim along sunlit / moonlit cloud crests
+    float cloudRim = smoothstep(0.30, 0.56, cloudDensity) * (1.0 - smoothstep(0.56, 0.86, cloudDensity));
+    float silverPhase = 0.26 + 0.74 * pow(sunDot, 3.2);
+    float silverBreath = 0.84 + 0.16 * sin(uTime * 0.46 + c2 * 6.2831);
+    col += mix(uGlow, vec3(1.0), 0.46) * cloudRim * bandFade * uCloudStrength * silverPhase * silverBreath * 0.52;
+
+    // Swirling pyrefly / Sin core / dynamic aurora curtain waves
     if (uSwirlStrength > 0.01) {
       float wave = sin(az * 4.0 + uTime * 0.35 + c1 * 4.5) * 0.5 + 0.5;
       float ribbon = pow(wave, 2.5) * smoothstep(0.02, 0.28, y) * (1.0 - smoothstep(0.42, 0.85, y));
       float coreVein = fbm(vec2(az * 2.6 - uTime * 0.12, y * 3.0 + sin(az * 2.0) * 0.4));
-      col += mix(uGlow, uAccent, coreVein) * ribbon * uSwirlStrength * 0.65;
+      col += mix(uGlow, uAccent, coreVein) * ribbon * uSwirlStrength * 0.62;
+
+      // Secondary undulating vertical aurora curtain folds & harmonic wave shimmer
+      float curtainWave = sin(az * 9.0 + uTime * 0.52 + c1 * 5.2) * 0.5 + 0.5;
+      float curtainFolds = pow(curtainWave, 3.2) * (0.65 + 0.35 * sin(az * 21.0 - uTime * 0.85 + y * 5.0));
+      float curtainBand = smoothstep(0.05, 0.22, y) * (1.0 - smoothstep(0.38, 0.78, y));
+      vec3 curtainCol = mix(uGlow, uAccent, smoothstep(0.10, 0.56, y));
+      col += curtainCol * curtainFolds * curtainBand * uSwirlStrength * 0.44;
     }
 
-    // Solar / lunar / Sin core horizon corona
-    vec3 sDir = normalize(uSunDir);
-    float sunDot = max(0.0, dot(d, sDir));
+    // Solar / lunar / Sin core horizon corona + subtle dynamic sky-dome horizon atmospheric pulse
     float halo = pow(sunDot, 6.0) * 0.46 + pow(sunDot, 42.0) * 0.65;
-    float horizonGlow = (1.0 - smoothstep(0.0, 0.32, abs(y))) * (0.6 + 0.4 * sin(az * 2.0 + uTime * 0.18));
-    col += uGlow * (halo + horizonGlow * 0.16);
+    float horizonBand = 1.0 - smoothstep(0.0, 0.32, abs(y));
+    float horizonPulse = 0.72 + 0.28 * sin(uTime * 0.36 + az * 1.6);
+    float horizonGlow = horizonBand * (0.58 + 0.42 * sin(az * 2.0 + uTime * 0.18)) * horizonPulse;
+    float thinRim = pow(1.0 - smoothstep(0.0, 0.13, abs(y)), 2.2) * (0.78 + 0.22 * cos(uTime * 0.52 - az * 2.5));
+    col += uGlow * (halo + horizonGlow * 0.17) + mix(uGlow, uAccent, 0.35) * thinRim * 0.11;
 
-    // Subtle crisp twilight stars in upper sky
-    if (uStarStrength > 0.01 && y > 0.12) {
-      vec2 starGrid = floor(vec2(az * 54.0, y * 54.0));
-      float h = hash21(starGrid);
-      if (h > 0.986) {
-        float twinkle = 0.6 + 0.4 * sin(uTime * 2.4 + h * 90.0);
-        float starFade = smoothstep(0.14, 0.48, y) * (1.0 - cloudMask * 0.75);
-        col += mix(vec3(1.0), uAccent, 0.35) * twinkle * starFade * uStarStrength * 0.85;
+    // Crisp dual-layer sub-cell twinkling twilight stars in upper sky
+    if (uStarStrength > 0.01 && y > 0.10) {
+      float starFade = smoothstep(0.12, 0.46, y) * (1.0 - cloudMask * 0.78);
+      vec2 sg1 = vec2(az * 36.0, y * 36.0);
+      vec2 sc1 = floor(sg1);
+      vec2 sf1 = fract(sg1);
+      float h1 = hash21(sc1);
+      if (h1 > 0.962) {
+        vec2 jitter1 = vec2(hash21(sc1 + 17.3), hash21(sc1 + 41.7)) * 0.56 + 0.22;
+        float core1 = smoothstep(0.24, 0.02, length(sf1 - jitter1));
+        float twinkle1 = 0.52 + 0.48 * sin(uTime * (1.9 + h1 * 3.4) + h1 * 120.0);
+        vec3 starTint1 = mix(vec3(1.0, 0.95, 0.86), mix(vec3(1.0), uAccent, 0.45), fract(h1 * 31.7));
+        col += starTint1 * core1 * twinkle1 * starFade * uStarStrength * 0.95;
+      }
+
+      vec2 sg2 = vec2(az * 76.0, y * 76.0);
+      vec2 sc2 = floor(sg2);
+      vec2 sf2 = fract(sg2);
+      float h2 = hash21(sc2 + 91.1);
+      if (h2 > 0.972) {
+        vec2 jitter2 = vec2(hash21(sc2 + 5.7), hash21(sc2 + 29.3)) * 0.54 + 0.23;
+        float core2 = smoothstep(0.28, 0.03, length(sf2 - jitter2));
+        float twinkle2 = 0.58 + 0.42 * cos(uTime * (2.6 + h2 * 2.8) + h2 * 95.0);
+        col += mix(vec3(1.0), uAccent, 0.32) * core2 * twinkle2 * starFade * uStarStrength * 0.56;
       }
     }
 
@@ -291,7 +326,7 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       material.uniforms['uSwirlStrength']!.value += (t.swirlStrength - (material.uniforms['uSwirlStrength']!.value as number)) * a;
     },
     update(clock: number): void {
-      material.uniforms['uTime']!.value = clock;
+      material.uniforms['uTime']!.value = clock * (eyeCandy.reduceMotion ? 0.25 : 1.0);
     },
     dispose(): void {
       geo.dispose();
@@ -330,8 +365,11 @@ const SHAFT_FRAG = /* glsl */ `
   void main() {
     float edge = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.75);
     float vertical = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-    float shimmer = 0.84 + 0.16 * sin(uTime * 0.75 + uPhase + vUv.x * 6.2831);
-    float alpha = edge * vertical * shimmer * uOpacity;
+    float striation = 0.78
+      + 0.14 * sin(uTime * 0.72 + uPhase + vUv.x * 12.5663)
+      + 0.08 * cos(uTime * 0.48 - uPhase * 0.6 + vUv.y * 6.2831);
+    float alpha = edge * vertical * striation * uOpacity;
+    if (alpha < 0.003) discard;
     gl_FragColor = vec4(uColor, alpha);
   }
 `;
@@ -385,7 +423,8 @@ export function createVolumetricShafts(colorHex: number, specs: readonly LightSh
   return {
     group,
     update(clock: number): void {
-      for (const m of materials) m.uniforms['uTime']!.value = clock;
+      const t = clock * (eyeCandy.reduceMotion ? 0.25 : 1.0);
+      for (const m of materials) m.uniforms['uTime']!.value = t;
     },
     dispose(): void {
       for (const g of geometries) g.dispose();
