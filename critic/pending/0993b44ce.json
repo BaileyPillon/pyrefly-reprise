@@ -1,23 +1,24 @@
 {
-  "mainSha": "9f02c258e",
-  "bundle": "DcbSomwA",
-  "deployedAt": "2026-12-01T04:52:33.128Z",
+  "mainSha": "0993b44ce",
+  "bundle": "Ck4MTnCJ",
+  "deployedAt": "2026-12-01T06:07:12.521Z",
   "liveUrl": "https://echoesofspira.com/",
   "artFiles": 5408,
   "policyVersion": 2,
-  "artifactHash": "4c8537248267ecc32c5165fc791bf6c2d2faecd2b2c780ecf999f172eabeb73a",
+  "artifactHash": "0d6feb75b9455bc52b48db7c409e8729be129031f7c31960d66900ac13e29a96",
   "review": "deep",
   "reasons": [
     "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system",
     "src/audio/AudioManager.ts: audio routing is a shared system",
-    "src/engine/Renderer.ts: global layout, input and boot is a shared system",
-    "src/ui/spira/SpiraGlassShatter.ts: unclassified product path is a shared system",
-    "src/ui/spira/spira-bestiary.css: unclassified product path is a shared system"
+    "src/ui/spira/SpiraBossIntroCard.ts: unclassified product path is a shared system",
+    "src/ui/spira/SpiraMusicSphere.ts: unclassified product path is a shared system",
+    "src/ui/spira/spira-bestiary.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-boss-intro.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-music-sphere.css: unclassified product path is a shared system"
   ],
   "systems": [
     "audio routing",
     "effects, lighting and sprites",
-    "global layout, input and boot",
     "music and sound files",
     "title, chapter select, prep, pause and results screens, and the Pilgrimage run's own screens (a hidden prototype: src/app/pilgrim/)",
     "unclassified product path"
@@ -64,8 +65,8 @@
   ],
   "liveArtifact": {
     "result": "PASS",
-    "checked": 93,
-    "at": "2026-12-01T04:52:33.128Z"
+    "checked": 92,
+    "at": "2026-12-01T06:07:12.521Z"
   },
   "obligations": [
     {
@@ -92,13 +93,14 @@
         "00fe94d06",
         "f90e1c3b9",
         "81d52a683",
-        "ccc551268"
+        "ccc551268",
+        "9f02c258e"
       ]
     }
   ],
   "ownerOverride": {
-    "words": "Bailey approved Release 90 Theatrical 3D Ultimates, Gullwings Parity, Glass Shatter & Adaptive Score deploy",
-    "date": "2026-12-01T04:52:33.128Z",
+    "words": "Bailey approved Release 91 Kilika Bay Sending, 14-Dressphere Wardrobe, Boss Intro Cards & Music Sphere deploy",
+    "date": "2026-12-01T06:07:12.521Z",
     "report": null,
     "changedArea": null
   }
