@@ -18,7 +18,7 @@
  *  - Synchronized world-space Spiran Fayth glyphs, 3D projectiles, VFX bursts, callouts & slow-mo audio
  */
 
-import { Vector3 } from 'three';
+import { Object3D, Vector3 } from 'three';
 import type { BattleCamera } from '../BattleCamera.ts';
 import type {
   ActionShot,
@@ -33,8 +33,18 @@ import type {
 } from '../ShotDirector.ts';
 import { classifyFaythSchool, type SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { SpiraBattleCallouts } from './SpiraBattleCallouts.ts';
-import { classifyAbilityVfx, type Spira3dVfx } from './Spira3dVfx.ts';
+import {
+  ULTIMATE_META,
+  classifyAbilityVfx,
+  classifyFormChangeUltimate,
+  classifySignatureUltimate,
+  type BattleScarKind,
+  type Spira3dVfx,
+  type UltimateKind,
+  type VfxKind,
+} from './Spira3dVfx.ts';
 import { audio } from '../../audio/index.ts';
+import { hasSfx } from '../../audio/sfx/index.ts';
 
 export type V3 = readonly [number, number, number];
 
@@ -64,6 +74,34 @@ export interface SpiraCameraConfig {
   readonly onWorldReaction?: (reaction: { color: number; pos: V3; intensity: number; eclipse: number }) => void;
   /** Optional hook triggered on lethal enemy finishing blows to cue dramatic 3D bullet-time slow-motion. */
   readonly onSlowMo?: (durationMs: number) => void;
+  /** Optional hook triggered to drive subtle Cinema Shallow Depth-of-Field bokeh (`0..1`, always `0` in neutral combat). */
+  readonly onDof?: (amount: number) => void;
+}
+
+function vfxKindToScar(kind: VfxKind): BattleScarKind | null {
+  switch (kind) {
+    case 'fire':
+      return 'scorch';
+    case 'ice':
+      return 'frost';
+    case 'thunder':
+      return 'lightning';
+    case 'holy':
+    case 'dark':
+    case 'overdrive':
+      return 'fayth';
+    default:
+      return null;
+  }
+}
+
+function elementToScar(element: string | undefined): BattleScarKind | null {
+  const el = (element ?? '').toLowerCase();
+  if (el === 'fire') return 'scorch';
+  if (el === 'ice') return 'frost';
+  if (el === 'lightning' || el === 'thunder') return 'lightning';
+  if (el === 'holy' || el === 'dark') return 'fayth';
+  return null;
 }
 
 const VFX_ELEMENT_LIGHT: Readonly<Record<string, number>> = {
@@ -178,6 +216,11 @@ export class SpiraCameraDirector {
   private impactPunch = 0;
   /** Brief impact roll kick in degrees. */
   private impactRoll = 0;
+  /** Subtle Cinema Shallow Depth-of-Field state (`0` during neutral combat, ramped smoothly on close-ups). */
+  private dofTarget = 0;
+  private dofCurrent = 0;
+  /** Deduplicate signature ultimate launches when both `overdriveStart` and `actionOpen` fire for the same move. */
+  private lastUltimateSig: { key: string; at: number } | null = null;
   private holdingBreath = false;
   private readonly callouts: SpiraBattleCallouts | null;
   private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -198,6 +241,87 @@ export class SpiraCameraDirector {
       fn();
     }, ms);
     this.pendingTimers.add(id);
+  }
+
+  private playGuardedSfx(name: string, options?: { volume?: number; pitch?: number }): void {
+    if (hasSfx(name)) {
+      audio.playSfx(name, options);
+    }
+  }
+
+  private writeSceneDof(amount: number): void {
+    const clamped = clamp(amount, 0, 1);
+    this.cfg.onDof?.(clamped);
+    const anchor: Object3D | null =
+      this.cfg.vfx?.group ?? this.cfg.glyphs?.group ?? this.cam?.camera.parent ?? null;
+    let root: Object3D | null = anchor;
+    while (root?.parent) root = root.parent;
+    if (root && root.userData) {
+      root.userData['spiraDofAmount'] = clamped;
+    }
+  }
+
+  private setDof(target: number, immediate = false): void {
+    this.dofTarget = clamp(target, 0, 1);
+    if (immediate) {
+      this.dofCurrent = this.dofTarget;
+      this.writeSceneDof(this.dofCurrent);
+    }
+  }
+
+  /**
+   * Launch a signature 3D Aeon Overdrive / Boss Ultimate / Phase-Shift set-piece with
+   * synchronized eclipse lighting, guarded ultimate audio cues, subtle shallow DoF, and
+   * persistent arena floor battle scars on impact.
+   */
+  private triggerSignatureUltimate(
+    ultKind: UltimateKind,
+    actorId: string,
+    fromPos: V3,
+    targetPositions: readonly V3[],
+    ctx: ShotCtx,
+  ): boolean {
+    const sigKey = `${actorId}:${ultKind}`;
+    if (this.lastUltimateSig && this.lastUltimateSig.key === sigKey && this.clock - this.lastUltimateSig.at < 1.35) {
+      return true;
+    }
+    this.lastUltimateSig = { key: sigKey, at: this.clock };
+
+    const primaryTarget = targetPositions[0] ?? fromPos;
+    const meta = this.cfg.vfx?.spawnUltimate(ultKind, fromPos, primaryTarget, 1.0) ?? ULTIMATE_META[ultKind];
+
+    this.playGuardedSfx('ultimate-charge', { volume: 0.92 });
+    this.cfg.onWorldReaction?.({
+      color: meta.color,
+      pos: [fromPos[0], fromPos[1] + 2.4, fromPos[2]],
+      intensity: meta.lightIntensity * 0.65,
+      eclipse: meta.eclipse,
+    });
+    this.cfg.onImpact?.(0.58);
+    if (ctx.reducedMotion !== true) {
+      this.setDof(meta.dofAmount);
+    }
+
+    const scarTargets = targetPositions.length > 0 ? targetPositions : [primaryTarget];
+    this.schedule(() => {
+      this.playGuardedSfx('ultimate-impact', { volume: 0.96 });
+      for (const tp of scarTargets) {
+        this.cfg.vfx?.spawnBattleScar(tp, meta.scarKind, meta.scarRadius);
+      }
+      this.cfg.onWorldReaction?.({
+        color: meta.accentColor,
+        pos: [primaryTarget[0], primaryTarget[1] + 2.0, primaryTarget[2]],
+        intensity: meta.lightIntensity,
+        eclipse: meta.eclipse,
+      });
+      this.cfg.onImpact?.(0.68);
+      if (ctx.reducedMotion !== true) {
+        this.impactPunch = Math.max(this.impactPunch, 0.85);
+        this.cam?.shake(0.14, 240);
+      }
+    }, Math.max(60, ctx.ms(meta.impactDelayMs)));
+
+    return true;
   }
 
   /** Clamp any camera position strictly inside the open spectator front hemisphere and above floor height. */
@@ -240,12 +364,17 @@ export class SpiraCameraDirector {
     this.writeRig(this.curPos, this.curLook, this.curFov, start.roll ?? 0);
   }
 
-  stop(): void {
+  private cancelShot(): void {
     const r = this.shot?.resolve;
     this.shot = null;
     this.holdingBreath = false;
     this.cam?.setRoll(0);
     r?.();
+  }
+
+  stop(): void {
+    this.cancelShot();
+    this.setDof(0, true);
   }
 
   private rateOf(ctx: ShotCtx): number {
@@ -271,7 +400,7 @@ export class SpiraCameraDirector {
   }
 
   private launch(s: Omit<ActiveShot, 't' | 'resolved' | 'resolve'>): Promise<void> {
-    this.stop();
+    this.cancelShot();
     if (!this.cam) return Promise.resolve();
     this.curPos.copy(s.fromPos);
     this.curLook.copy(s.fromLook);
@@ -283,14 +412,23 @@ export class SpiraCameraDirector {
   }
 
   update(dt: number): void {
-    this.clock += Math.max(0, dt);
+    const safeDt = Math.max(0, dt);
+    this.clock += safeDt;
+
+    // Smoothly ramp subtle Cinema Shallow DoF toward target (`0` in neutral combat)
+    if (Math.abs(this.dofCurrent - this.dofTarget) > 0.002) {
+      this.dofCurrent += (this.dofTarget - this.dofCurrent) * (1 - Math.exp(-safeDt * 6.5));
+      if (this.dofTarget === 0 && this.dofCurrent < 0.004) this.dofCurrent = 0;
+      this.writeSceneDof(this.dofCurrent);
+    }
+
     const cam = this.cam;
     if (!cam) return;
 
     // Decay impact FOV/roll punch smoothly
     if (this.impactPunch > 0.001) {
-      this.impactPunch *= Math.exp(-dt * 12.5);
-      this.impactRoll *= Math.exp(-dt * 10.0);
+      this.impactPunch *= Math.exp(-safeDt * 12.5);
+      this.impactRoll *= Math.exp(-safeDt * 10.0);
     } else {
       this.impactPunch = 0;
       this.impactRoll = 0;
@@ -406,6 +544,7 @@ export class SpiraCameraDirector {
     },
 
     turnStart: (ctx: ActorShot): ShotAnswer => {
+      this.setDof(0);
       const actor = ctx.actor;
       if (!actor) return false;
       const actorPos = this.cfg.where(actor.id);
@@ -505,6 +644,10 @@ export class SpiraCameraDirector {
         }
       }
 
+      if (!ctx.skipping && isSummon) {
+        audio.pulseHeroicSting?.('summon');
+      }
+
       if (actorPos) {
         this.cfg.vfx?.setActiveAnchor(actorPos);
 
@@ -513,8 +656,10 @@ export class SpiraCameraDirector {
           if (isSummon) {
             this.cfg.glyphs.spawnSummonPillar(actorPos, 0.92);
             this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffe296, 4.4, 0.72);
+            this.cfg.vfx?.spawnBattleScar(actorPos, 'fayth', 2.0);
             this.cfg.onWorldReaction?.({ color: 0xffe296, pos: [actorPos[0], actorPos[1] + 2.6, actorPos[2]], intensity: 7.5, eclipse: 0.38 });
             this.cfg.onImpact?.(0.55);
+            if (ctx.reducedMotion !== true) this.setDof(0.46);
           } else if (isCast) {
             const school = classifyFaythSchool(ctx.action.abilityId, ctx.action.kind, this.cfg.game ?? 'ffx');
             this.cfg.glyphs.spawnCastGlyph(actorPos, school, 1.05, 1.15);
@@ -524,8 +669,32 @@ export class SpiraCameraDirector {
         }
       }
 
-      // World-space 3D projectile travel (Fire, Ice, Water, Dark, Holy, Wakka Blitzball) + impact burst
-      if (this.cfg.vfx && !ctx.skipping) {
+      // Signature 3D Aeon Overdrives & Boss Ultimates (Bahamut Mega Flare, Shiva Diamond Dust,
+      // Ifrit Hellfire, Seymour Total Annihilation, Yunalesca Mega-Death, BFA, Evrae Poison Breath...)
+      const sigUltimate = classifySignatureUltimate(
+        ctx.action.abilityId,
+        ctx.action.name,
+        ctx.actor.id,
+        ctx.action.kind,
+      );
+      let handledByUltimate = false;
+      if (sigUltimate && actorPos && !ctx.skipping) {
+        const allTargets: V3[] = [];
+        for (const t of ctx.targets) {
+          const tp = this.cfg.where(t.id);
+          if (tp) allTargets.push(tp);
+        }
+        handledByUltimate = this.triggerSignatureUltimate(
+          sigUltimate,
+          ctx.actor.id,
+          actorPos,
+          allTargets.length > 0 ? allTargets : [targetPos ?? actorPos],
+          ctx,
+        );
+      }
+
+      // World-space 3D projectile travel (Fire, Ice, Water, Dark, Holy, Wakka Blitzball) + impact burst + battle scars
+      if (this.cfg.vfx && !ctx.skipping && !handledByUltimate) {
         const at = targetPos ?? actorPos;
         const flies =
           actorPos &&
@@ -541,6 +710,7 @@ export class SpiraCameraDirector {
 
         if (at && vfxKind !== 'blitzball') {
           const isBig = vfxKind === 'overdrive' || ctx.targets.length > 1;
+          const scarKind = vfxKindToScar(vfxKind);
           const delayMs = flies ? Math.round(travelMs * 0.85) : ctx.action.kind === 'cast' ? 260 : 165;
           this.schedule(() => {
             if (ctx.targets.length > 1) {
@@ -549,11 +719,17 @@ export class SpiraCameraDirector {
                 if (tp) {
                   this.cfg.vfx?.spawn(vfxKind, tp, isBig ? 1.25 : 1.0);
                   this.cfg.vfx?.spawnGroundShockwave(tp, VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff, isBig ? 4.4 : 3.2, 0.64);
+                  if (scarKind) {
+                    this.cfg.vfx?.spawnBattleScar(tp, scarKind, isBig ? 2.25 : 1.75);
+                  }
                 }
               }
             } else {
               this.cfg.vfx?.spawn(vfxKind, at, isBig ? 1.35 : 1.05);
               this.cfg.vfx?.spawnGroundShockwave(at, VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff, isBig ? 4.8 : 3.4, 0.66);
+              if (scarKind) {
+                this.cfg.vfx?.spawnBattleScar(at, scarKind, isBig ? 2.4 : 1.85);
+              }
             }
             this.cfg.onWorldReaction?.({
               color: VFX_ELEMENT_LIGHT[vfxKind] ?? 0x8beeff,
@@ -734,11 +910,18 @@ export class SpiraCameraDirector {
         if (tPos) {
           this.cfg.vfx?.spawn('overdrive', tPos, 1.65);
           this.cfg.vfx?.spawnGroundShockwave(tPos, 0xffe494, 7.2, 1.15);
+          this.cfg.vfx?.spawnBattleScar(tPos, 'fayth', 2.75);
           this.cfg.onWorldReaction?.({ color: 0xffe494, pos: [tPos[0], tPos[1] + 2.0, tPos[2]], intensity: 16.0, eclipse: 0.72 });
         }
       } else if (tPos && (ctx.heavy || ctx.lethal || ctx.hitIndex === 0)) {
         const col = ctx.heavy || ctx.lethal ? 0xffdc7a : 0x88ecff;
         this.cfg.vfx?.spawnGroundShockwave(tPos, col, ctx.heavy || ctx.lethal ? 4.2 : 2.8, 0.56);
+        if ((ctx.heavy || ctx.lethal) && ctx.hitIndex === 0) {
+          const elemScar = elementToScar(ctx.element);
+          if (elemScar) {
+            this.cfg.vfx?.spawnBattleScar(tPos, elemScar, 2.05);
+          }
+        }
         this.cfg.onWorldReaction?.({
           color: col,
           pos: [tPos[0], tPos[1] + 1.5, tPos[2]],
@@ -766,6 +949,8 @@ export class SpiraCameraDirector {
         }
         if (enemyPos && ctx.stage === 2) {
           this.cfg.onWorldReaction?.({ color: 0xff5a7a, pos: [enemyPos[0], enemyPos[1] + 2.2, enemyPos[2]], intensity: 11.0, eclipse: 0.36 });
+          this.playGuardedSfx('ultimate-charge', { volume: 0.72, pitch: 0.92 });
+          if (ctx.reducedMotion !== true) this.setDof(0.32);
         }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
@@ -811,6 +996,18 @@ export class SpiraCameraDirector {
         );
         if (enemyPos && this.cfg.glyphs) {
           this.cfg.glyphs.spawnSummonPillar(enemyPos, 1.55);
+        }
+        if (enemyPos) {
+          const phaseUlt = classifyFormChangeUltimate(ctx.enemy.id);
+          if (phaseUlt) {
+            this.triggerSignatureUltimate(phaseUlt, ctx.enemy.id, enemyPos, [enemyPos], ctx);
+          } else {
+            this.playGuardedSfx('ultimate-charge', { volume: 0.85 });
+            this.cfg.vfx?.spawnBattleScar(enemyPos, 'fayth', 2.45);
+            this.cfg.vfx?.spawnGroundShockwave(enemyPos, 0xffd266, 5.4, 0.9);
+            this.cfg.onWorldReaction?.({ color: 0xffc864, pos: [enemyPos[0], enemyPos[1] + 2.4, enemyPos[2]], intensity: 12.0, eclipse: 0.44 });
+            if (ctx.reducedMotion !== true) this.setDof(0.44);
+          }
         }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !enemyPos) return false;
@@ -860,7 +1057,14 @@ export class SpiraCameraDirector {
     overdriveStart: (ctx: ActionShot): ShotAnswer => {
       const actorPos = this.cfg.where(ctx.actor.id);
       const targetPos = ctx.targets[0] ? this.cfg.where(ctx.targets[0].id) : null;
+      const sigUltimate = classifySignatureUltimate(
+        ctx.action.abilityId,
+        ctx.action.name,
+        ctx.actor.id,
+        ctx.action.kind,
+      );
       if (!ctx.skipping) {
+        audio.pulseHeroicSting?.('overdrive');
         this.callouts?.trigger(
           {
             kind: 'overdrive',
@@ -873,10 +1077,32 @@ export class SpiraCameraDirector {
         );
         if (actorPos) {
           this.cfg.glyphs?.spawnCastGlyph(actorPos, 'overdrive', 1.35, 1.5);
-          this.cfg.vfx?.spawn('overdrive', actorPos, 0.95);
-          this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffdf78, 4.6, 0.85);
-          this.cfg.onWorldReaction?.({ color: 0xffdf78, pos: [actorPos[0], actorPos[1] + 2.2, actorPos[2]], intensity: 4.8, eclipse: 0.28 });
-          this.cfg.onImpact?.(0.62);
+          if (sigUltimate) {
+            const allTargets: V3[] = [];
+            for (const t of ctx.targets) {
+              const tp = this.cfg.where(t.id);
+              if (tp) allTargets.push(tp);
+            }
+            this.triggerSignatureUltimate(
+              sigUltimate,
+              ctx.actor.id,
+              actorPos,
+              allTargets.length > 0 ? allTargets : [targetPos ?? actorPos],
+              ctx,
+            );
+          } else {
+            this.cfg.vfx?.spawn('overdrive', actorPos, 0.95);
+            this.cfg.vfx?.spawnGroundShockwave(actorPos, 0xffdf78, 4.6, 0.85);
+            this.cfg.onWorldReaction?.({ color: 0xffdf78, pos: [actorPos[0], actorPos[1] + 2.2, actorPos[2]], intensity: 4.8, eclipse: 0.28 });
+            this.cfg.onImpact?.(0.62);
+            this.playGuardedSfx('ultimate-charge', { volume: 0.85 });
+            if (ctx.reducedMotion !== true) this.setDof(0.48);
+            const scarAt = targetPos ?? actorPos;
+            this.schedule(() => {
+              this.cfg.vfx?.spawnBattleScar(scarAt, 'fayth', 2.45);
+              this.playGuardedSfx('ultimate-impact', { volume: 0.88 });
+            }, Math.max(80, ctx.ms(620)));
+          }
         }
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam || !actorPos) return false;
@@ -890,7 +1116,16 @@ export class SpiraCameraDirector {
       // Arena-Safe Front-3/4 Heroic Push-In & Clamped ±19° Front-Hemisphere Arc!
       // NEVER orbits blindly behind stage pillars or cliff faces; strictly enforces z >= a.z + 3.8!
       const pivot = new Vector3(a.x, a.y + (isTall ? 2.05 : 1.35), a.z);
-      const radius = isTall ? 6.6 : 5.65;
+      const spansArena =
+        sigUltimate === 'mega-flare' ||
+        sigUltimate === 'energy-ray' ||
+        sigUltimate === 'total-annihilation' ||
+        sigUltimate === 'bfa-ultimate';
+      const lookTarget =
+        spansArena && b !== null
+          ? pivot.clone().lerp(new Vector3(b.x, b.y + 1.55, b.z), 0.28)
+          : pivot.clone();
+      const radius = isTall ? (spansArena ? 7.2 : 6.6) : 5.65;
       const centerAng =
         ctx.actor.side === 'enemy'
           ? Math.PI / 2 - side * 0.36
@@ -915,20 +1150,20 @@ export class SpiraCameraDirector {
         new Vector3(pivot.x + Math.cos(arc.toAng) * arc.radius, arc.yEnd, pivot.z + Math.sin(arc.toAng) * arc.radius),
         arc.minZ,
       );
-      const targetFov = isTall ? 33 : 30;
+      const targetFov = isTall ? (spansArena ? 35 : 33) : 30;
 
       return this.launch({
         kind: 'overdrive',
-        duration: 1.7,
-        awaitAt: 0.78,
+        duration: sigUltimate ? 2.0 : 1.7,
+        awaitAt: sigUltimate ? 0.88 : 0.78,
         fromPos,
         fromLook,
         fromFov,
         midPos: fromPos.clone().lerp(endPos, 0.5),
-        midLook: pivot.clone(),
+        midLook: lookTarget.clone(),
         midFov: lerp(fromFov, targetFov, 0.6),
         toPos: endPos,
-        toLook: pivot.clone(),
+        toLook: lookTarget.clone(),
         toFov: targetFov,
         rollPeak: ctx.actor.side === 'enemy' ? 1.7 : -1.7,
         arc,
@@ -940,6 +1175,8 @@ export class SpiraCameraDirector {
 
     actionClose: (ctx: ActorShot): ShotAnswer => {
       this.holdingBreath = false;
+      this.lastUltimateSig = null;
+      this.setDof(0);
       this.cfg.vfx?.setTargetAnchor(null);
       if (!this.cam) return false;
       const idlePos = new Vector3(...this.cfg.idle.pos);
@@ -992,6 +1229,7 @@ export class SpiraCameraDirector {
         );
       }
       if (ctx.skipping || ctx.reducedMotion === true || !this.cam) return false;
+      this.setDof(0.42);
 
       // Graceful front-hemisphere celebration sweep across the celebrating party triad!
       const focus = new Vector3(center.x, 1.3, center.z);
@@ -1035,6 +1273,7 @@ export class SpiraCameraDirector {
   };
 
   dispose(): void {
+    this.lastUltimateSig = null;
     this.stop();
     for (const id of this.pendingTimers) clearTimeout(id);
     this.pendingTimers.clear();

@@ -6,7 +6,7 @@
  *  - Renders its own live 3D studio scene (`SpiraBestiaryBackdrop`) via `override render()`
  *  - Temporarily hides sibling `.screen` DOM layers underneath so the 3D turntable shines cleanly
  *  - Full 360° click-drag orbit + scroll-wheel zoom + animation cycling (`Idle / Attack / Cast / Victory`)
- *  - Authentic FFX/FFX-2 Sensor / Scan tactical dossier for all 6 Flagship Bosses & 7 Guardians
+ *  - Authentic FFX/FFX-2 Sensor / Scan tactical dossier for all 6 Flagship Bosses, 7 Guardians & 3 Gullwings
  */
 
 import '../../ui/spira/spira-bestiary.css';
@@ -402,9 +402,10 @@ export class SpiraBestiaryScreen extends Screen {
   private renderShell(): void {
     const bosses = BESTIARY_SPECIMENS.filter((s) => s.category === 'boss');
     const guardians = BESTIARY_SPECIMENS.filter((s) => s.category === 'guardian');
+    const gullwings = BESTIARY_SPECIMENS.filter((s) => s.category === 'gullwing');
 
-    const groupHtml = (title: string, items: readonly BestiarySpecimen[]): string => `
-      <div class="spira-bestiary__group">
+    const groupHtml = (title: string, items: readonly BestiarySpecimen[], mod = ''): string => `
+      <div class="spira-bestiary__group${mod ? ` spira-bestiary__group--${mod}` : ''}">
         <div class="spira-bestiary__group-hdr">
           <span>${escapeHtml(title)}</span>
           <span class="spira-bestiary__group-count">${items.length}</span>
@@ -455,6 +456,7 @@ export class SpiraBestiaryScreen extends Screen {
         <nav class="spira-bestiary__rail" aria-label="Spira 3D Specimens">
           ${groupHtml('Flagship Bosses', bosses)}
           ${groupHtml('Guardians of Spira', guardians)}
+          ${groupHtml('Gullwings · FFX-2', gullwings, 'gullwing')}
         </nav>
 
         <section class="spira-bestiary__stage" aria-label="3D Turntable Stage">
@@ -488,8 +490,18 @@ export class SpiraBestiaryScreen extends Screen {
 
     const dossier = this.root.querySelector<HTMLElement>('.spira-bestiary__dossier');
     if (dossier) {
-      const catLabel = spec.category === 'boss' ? 'Flagship Boss' : 'Guardian of Spira';
-      const catMod = spec.category === 'guardian' ? ' spira-bestiary__cat-tag--guardian' : '';
+      const catLabel =
+        spec.category === 'boss'
+          ? 'Flagship Boss'
+          : spec.category === 'gullwing'
+            ? 'Gullwings · FFX-2'
+            : 'Guardian of Spira';
+      const catMod =
+        spec.category === 'guardian'
+          ? ' spira-bestiary__cat-tag--guardian'
+          : spec.category === 'gullwing'
+            ? ' spira-bestiary__cat-tag--gullwing'
+            : '';
       const statsHtml = spec.stats
         .map(
           (st) => `

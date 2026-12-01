@@ -36,6 +36,14 @@ export const SPIRA_BIOMES: readonly SpiraBiome[] = [
 export const DEFAULT_AMBIENCE_VOLUME = 0.17;
 /** Default equal-power crossfade time in seconds. */
 export const AMBIENCE_CROSSFADE_SEC = 1.4;
+/** Smooth ramp duration for adaptive boss-crisis battle intensity (seconds). */
+export const BATTLE_INTENSITY_RAMP_SEC = 1.5;
+/** Threshold above which the Boss Crisis Tension Layer smoothly enters. */
+export const CRISIS_INTENSITY_THRESHOLD = 0.15;
+/** Duration of the lush crystalline heroic shimmer sting swell (seconds). */
+export const HEROIC_STING_DURATION_SEC = 1.4;
+
+export type HeroicStingKind = 'overdrive' | 'summon' | 'victory';
 
 const CURVE_STEPS = 32;
 const NOISE_DURATION_SEC = 4;
@@ -44,6 +52,84 @@ const MAX_RETIRING_VOICES = 2;
 const FILTER_OPEN_HZ = 18000;
 const FILTER_SLOWMO_HZ = 420;
 const FILTER_BASE_Q = 0.7;
+const MAX_CRISIS_BUS_GAIN = 0.62;
+
+interface BiomeHarmony {
+  /** Low-end crisis pulse fundamental (Hz). */
+  readonly rootHz: number;
+  /** High harmonic string/choir shimmer chord (Hz) tuned to the biome key. */
+  readonly shimmerHz: readonly [number, number, number];
+  /** Heroic sting shimmer chord notes (Hz) per kind. */
+  readonly overdriveHz: readonly [number, number, number, number];
+  readonly summonHz: readonly [number, number, number, number];
+  readonly victoryHz: readonly [number, number, number, number];
+}
+
+const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
+  // B minor (Zanarkand / Farewell key)
+  zanarkand: {
+    rootHz: 61.74,
+    shimmerHz: [493.88, 587.33, 739.99],
+    overdriveHz: [493.88, 739.99, 987.77, 1479.98],
+    summonHz: [246.94, 369.99, 739.99, 1108.73],
+    victoryHz: [493.88, 622.25, 739.99, 987.77],
+  },
+  // F# minor (Frozen Lake Macalania aurora key)
+  macalania: {
+    rootHz: 46.25,
+    shimmerHz: [369.99, 440.0, 554.37],
+    overdriveHz: [369.99, 554.37, 739.99, 1108.73],
+    summonHz: [185.0, 277.18, 554.37, 830.61],
+    victoryHz: [369.99, 466.16, 554.37, 739.99],
+  },
+  // A minor (The Fahrenheit airship turbine key)
+  fahrenheit: {
+    rootHz: 55.0,
+    shimmerHz: [440.0, 523.25, 659.25],
+    overdriveHz: [440.0, 659.25, 880.0, 1318.51],
+    summonHz: [220.0, 329.63, 659.25, 987.77],
+    victoryHz: [440.0, 554.37, 659.25, 880.0],
+  },
+  // D minor (Mt. Gagazet / heroic alpine key)
+  gagazet: {
+    rootHz: 73.42,
+    shimmerHz: [587.33, 698.46, 880.0],
+    overdriveHz: [587.33, 880.0, 1174.66, 1760.0],
+    summonHz: [293.66, 440.0, 880.0, 1318.51],
+    victoryHz: [587.33, 739.99, 880.0, 1174.66],
+  },
+  // E minor (Dream's End / Inside Sin gravity key)
+  'dreams-end': {
+    rootHz: 41.2,
+    shimmerHz: [659.25, 783.99, 987.77],
+    overdriveHz: [659.25, 987.77, 1318.51, 1975.53],
+    summonHz: [329.63, 493.88, 987.77, 1479.98],
+    victoryHz: [659.25, 830.61, 987.77, 1318.51],
+  },
+  // D major / B minor luminous prism (Bevelle Underground / FFX-2)
+  bevelle: {
+    rootHz: 73.42,
+    shimmerHz: [587.33, 739.99, 880.0],
+    overdriveHz: [587.33, 880.0, 1174.66, 1479.98],
+    summonHz: [293.66, 440.0, 739.99, 1174.66],
+    victoryHz: [587.33, 739.99, 880.0, 1174.66],
+  },
+  // Fallbacks when called on campfire or silent (B minor)
+  campfire: {
+    rootHz: 61.74,
+    shimmerHz: [493.88, 587.33, 739.99],
+    overdriveHz: [493.88, 739.99, 987.77, 1479.98],
+    summonHz: [246.94, 369.99, 739.99, 1108.73],
+    victoryHz: [493.88, 622.25, 739.99, 987.77],
+  },
+  silent: {
+    rootHz: 61.74,
+    shimmerHz: [493.88, 587.33, 739.99],
+    overdriveHz: [493.88, 739.99, 987.77, 1479.98],
+    summonHz: [246.94, 369.99, 739.99, 1108.73],
+    victoryHz: [493.88, 622.25, 739.99, 987.77],
+  },
+};
 
 export interface SpiraAmbienceOptions {
   /** Base ambience volume in [0, 1] (default 0.17). */
@@ -287,6 +373,20 @@ interface BiomeVoice {
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
 
+interface CrisisVoice {
+  biome: SpiraBiome;
+  readonly gain: GainNode;
+  readonly lowFilter: BiquadFilterNode;
+  readonly pulseLfo: OscillatorNode;
+  readonly rootOsc: OscillatorNode;
+  readonly fifthOsc: OscillatorNode;
+  readonly shimmerOscs: readonly OscillatorNode[];
+  readonly nodes: AudioNode[];
+  readonly sources: AudioScheduledSourceNode[];
+  cleanupTimer: ReturnType<typeof setTimeout> | null;
+  disposed: boolean;
+}
+
 function estimateVoiceLevel(voice: BiomeVoice, now: number): number {
   if (voice.fadeDur <= 0) return voice.fadeTo;
   const t = Math.max(0, Math.min(1, (now - voice.fadeStart) / voice.fadeDur));
@@ -399,6 +499,8 @@ export class SpiraAmbience {
   private currentBiome: SpiraBiome = 'silent';
   private activeVoice: BiomeVoice | null = null;
   private retiringVoices = new Set<BiomeVoice>();
+  private intensity = 0;
+  private crisisVoice: CrisisVoice | null = null;
 
   private baseVolume: number;
   private masterVolume = 1;
@@ -419,6 +521,14 @@ export class SpiraAmbience {
 
   get biome(): SpiraBiome {
     return this.currentBiome;
+  }
+
+  get battleIntensity(): number {
+    return this.intensity;
+  }
+
+  get isCrisisActive(): boolean {
+    return this.crisisVoice !== null && !this.crisisVoice.disposed && this.intensity > CRISIS_INTENSITY_THRESHOLD;
   }
 
   get volume(): number {
@@ -489,7 +599,8 @@ export class SpiraAmbience {
   }
 
   /**
-   * Start any queued biome once the browser `AudioContext` transitions to `'running'`.
+   * Start any queued biome (and active Boss Crisis Tension Layer) once the
+   * browser `AudioContext` transitions to `'running'`.
    * Safe to call repeatedly after user gestures.
    */
   syncContextState(): void {
@@ -497,6 +608,9 @@ export class SpiraAmbience {
     if (this.ctx.state !== 'running') return;
     if (this.currentBiome !== 'silent' && (!this.activeVoice || this.activeVoice.biome !== this.currentBiome)) {
       this.crossfadeToActive(this.currentBiome, this.defaultCrossfadeSec);
+    }
+    if (this.intensity > CRISIS_INTENSITY_THRESHOLD) {
+      this.applyBattleIntensity(BATTLE_INTENSITY_RAMP_SEC);
     }
   }
 
@@ -520,6 +634,9 @@ export class SpiraAmbience {
       return;
     }
     this.crossfadeToActive(next, dur);
+    if (this.crisisVoice && !this.crisisVoice.disposed) {
+      this.retuneCrisisVoice(this.crisisVoice, next, this.ctx.currentTime, dur);
+    }
   }
 
   /** Convenience helper matching `AudioManager.playMusic(trackKey)` mapping. */
@@ -551,6 +668,41 @@ export class SpiraAmbience {
   }
 
   /**
+   * Adaptive Multi-Layer Boss Crisis Battle Tension (`0..1`).
+   *
+   * Smoothly ramps over ~1.5s. Above `0.15`, brings in a warm filtered low-end
+   * rhythmic pulse and dramatic high harmonic string/choir shimmer tuned to the
+   * active biome key, capped cleanly so it enriches the score without clipping
+   * or drowning melody. Completely safe no-op in headless/Node environments.
+   */
+  setBattleIntensity(level: number, rampSec = BATTLE_INTENSITY_RAMP_SEC): void {
+    const clamped = clamp01(level, this.intensity);
+    this.intensity = clamped;
+    const dur = clampFade(rampSec, BATTLE_INTENSITY_RAMP_SEC);
+    if (this.disposed || !this.ctx || !this.ambienceBus) return;
+    if (this.ctx.state !== 'running') {
+      if (clamped <= CRISIS_INTENSITY_THRESHOLD) this.disposeCrisisVoiceImmediate();
+      return;
+    }
+    this.applyBattleIntensity(dur);
+  }
+
+  /**
+   * Trigger a lush, musical 1.4s crystalline harmonic shimmer swell tuned to
+   * the active biome key during Overdrives, Aeon Summons, or Victory moments.
+   * Completely safe no-op when headless, muted, or locked.
+   */
+  pulseHeroicSting(kind: HeroicStingKind = 'overdrive'): void {
+    if (this.disposed || this.muted) return;
+    const ctx = this.ctx;
+    const dest = this.destination;
+    if (!ctx || !dest || ctx.state !== 'running') return;
+    const safeKind: HeroicStingKind =
+      kind === 'summon' || kind === 'victory' || kind === 'overdrive' ? kind : 'overdrive';
+    this.triggerHeroicSting(ctx, dest, ctx.currentTime, safeKind);
+  }
+
+  /**
    * Cinematic Bullet-Time Audio Pulse:
    * triggers a deep sub-bass impact thump + smooth low-pass swoop down to ~420 Hz
    * and resonant sweep back open as slow-motion recovers.
@@ -574,6 +726,8 @@ export class SpiraAmbience {
   dispose(): void {
     this.disposed = true;
     this.currentBiome = 'silent';
+    this.intensity = 0;
+    this.disposeCrisisVoiceImmediate();
     this.stopAllVoicesImmediate();
     this.detachContext();
   }
@@ -602,6 +756,7 @@ export class SpiraAmbience {
   }
 
   private detachContext(): void {
+    this.disposeCrisisVoiceImmediate();
     this.stopAllVoicesImmediate();
     if (this.ctx && this.stateListenerAttached && typeof this.ctx.removeEventListener === 'function') {
       try {
@@ -821,6 +976,372 @@ export class SpiraAmbience {
         warpOsc.start(now);
         warpOsc.stop(now + warpDur + 0.02);
       }
+    } catch {
+      /* never throw on partial mocks */
+    }
+  }
+
+  // ----------------------------------------- adaptive crisis & heroic stings ---
+
+  private applyBattleIntensity(rampSec: number): void {
+    const ctx = this.ctx;
+    const targetBus = this.slowMoFilter ?? this.ambienceBus;
+    if (!ctx || !targetBus) return;
+
+    const now = ctx.currentTime;
+    if (this.intensity <= CRISIS_INTENSITY_THRESHOLD) {
+      const voice = this.crisisVoice;
+      if (!voice || voice.disposed) return;
+      if (voice.cleanupTimer) {
+        clearTimeout(voice.cleanupTimer);
+        voice.cleanupTimer = null;
+      }
+      try {
+        const cur = Math.max(0, Math.min(MAX_CRISIS_BUS_GAIN, voice.gain.gain.value || 0));
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(cur, now);
+        voice.gain.gain.linearRampToValueAtTime(0, now + rampSec);
+      } catch {
+        voice.gain.gain.value = 0;
+      }
+      voice.cleanupTimer = setTimeout(() => {
+        if (this.crisisVoice === voice && this.intensity <= CRISIS_INTENSITY_THRESHOLD) {
+          this.disposeCrisisVoiceImmediate();
+        }
+      }, Math.ceil((rampSec + 0.14) * 1000));
+      return;
+    }
+
+    let voice = this.crisisVoice;
+    if (!voice || voice.disposed) {
+      try {
+        voice = this.buildCrisisVoice(ctx, targetBus, this.currentBiome, now);
+        this.crisisVoice = voice;
+      } catch {
+        this.crisisVoice = null;
+        return;
+      }
+    } else if (voice.cleanupTimer) {
+      clearTimeout(voice.cleanupTimer);
+      voice.cleanupTimer = null;
+    }
+
+    if (voice.biome !== this.currentBiome) {
+      this.retuneCrisisVoice(voice, this.currentBiome, now, Math.min(rampSec, 1.2));
+    }
+
+    const norm = Math.max(
+      0,
+      Math.min(1, (this.intensity - CRISIS_INTENSITY_THRESHOLD) / (1 - CRISIS_INTENSITY_THRESHOLD)),
+    );
+    const targetGain = Math.min(MAX_CRISIS_BUS_GAIN, 0.08 + Math.pow(norm, 1.15) * (MAX_CRISIS_BUS_GAIN - 0.08));
+    const targetPulseHz = 1.8 + norm * 1.05;
+    const targetCutoffHz = 165 + norm * 80;
+
+    try {
+      const curGain = Math.max(0, Math.min(MAX_CRISIS_BUS_GAIN, voice.gain.gain.value || 0));
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setValueAtTime(curGain, now);
+      voice.gain.gain.linearRampToValueAtTime(targetGain, now + rampSec);
+    } catch {
+      voice.gain.gain.value = targetGain;
+    }
+
+    try {
+      const curRate = Math.max(0.2, Math.min(10, voice.pulseLfo.frequency.value || 1.8));
+      voice.pulseLfo.frequency.cancelScheduledValues(now);
+      voice.pulseLfo.frequency.setValueAtTime(curRate, now);
+      voice.pulseLfo.frequency.linearRampToValueAtTime(targetPulseHz, now + rampSec);
+    } catch {
+      voice.pulseLfo.frequency.value = targetPulseHz;
+    }
+
+    try {
+      const curCut = Math.max(80, Math.min(1000, voice.lowFilter.frequency.value || 165));
+      voice.lowFilter.frequency.cancelScheduledValues(now);
+      voice.lowFilter.frequency.setValueAtTime(curCut, now);
+      voice.lowFilter.frequency.linearRampToValueAtTime(targetCutoffHz, now + rampSec);
+    } catch {
+      voice.lowFilter.frequency.value = targetCutoffHz;
+    }
+  }
+
+  private buildCrisisVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    biome: SpiraBiome,
+    now: number,
+  ): CrisisVoice {
+    const harmony = BIOME_HARMONY[biome] ?? BIOME_HARMONY.zanarkand;
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+
+    const busGain = ctx.createGain();
+    busGain.gain.value = 0;
+    busGain.connect(dest);
+    nodes.push(busGain);
+
+    // Sub-layer A: Warm filtered low-end rhythmic pulse (root sine + soft fifth triangle)
+    const lowFilter = ctx.createBiquadFilter();
+    lowFilter.type = 'lowpass';
+    lowFilter.frequency.value = 165;
+    lowFilter.Q.value = 1.15;
+
+    const pulseGain = ctx.createGain();
+    pulseGain.gain.value = 0.24;
+
+    lowFilter.connect(pulseGain);
+    pulseGain.connect(busGain);
+    nodes.push(lowFilter, pulseGain);
+
+    const rootOsc = ctx.createOscillator();
+    rootOsc.type = 'sine';
+    rootOsc.frequency.value = harmony.rootHz;
+    const rootGain = ctx.createGain();
+    rootGain.gain.value = 0.62;
+    rootOsc.connect(rootGain);
+    rootGain.connect(lowFilter);
+    sources.push(rootOsc);
+    nodes.push(rootGain);
+
+    const fifthOsc = ctx.createOscillator();
+    fifthOsc.type = 'triangle';
+    fifthOsc.frequency.value = harmony.rootHz * 1.5;
+    const fifthGain = ctx.createGain();
+    fifthGain.gain.value = 0.26;
+    fifthOsc.connect(fifthGain);
+    fifthGain.connect(lowFilter);
+    sources.push(fifthOsc);
+    nodes.push(fifthGain);
+
+    // Smooth orchestral pulse LFO keeping pulseGain strictly positive [0.10 .. 0.38]
+    const pulseLfo = ctx.createOscillator();
+    pulseLfo.type = 'sine';
+    pulseLfo.frequency.value = 1.8;
+    const pulseDepth = ctx.createGain();
+    pulseDepth.gain.value = 0.13;
+    pulseLfo.connect(pulseDepth);
+    pulseDepth.connect(pulseGain.gain);
+    sources.push(pulseLfo);
+    nodes.push(pulseDepth);
+
+    // Sub-layer B: Dramatic high harmonic string/choir shimmer tuned to active biome key
+    const shimmerBus = ctx.createGain();
+    shimmerBus.gain.value = 0.22;
+
+    const formantBp = ctx.createBiquadFilter();
+    formantBp.type = 'bandpass';
+    formantBp.frequency.value = 980;
+    formantBp.Q.value = 1.35;
+
+    const shimmerLp = ctx.createBiquadFilter();
+    shimmerLp.type = 'lowpass';
+    shimmerLp.frequency.value = 2800;
+    shimmerLp.Q.value = 0.8;
+
+    shimmerBus.connect(formantBp);
+    shimmerBus.connect(shimmerLp);
+    formantBp.connect(busGain);
+    shimmerLp.connect(busGain);
+    nodes.push(shimmerBus, formantBp, shimmerLp);
+
+    const chorusLfo = ctx.createOscillator();
+    chorusLfo.type = 'sine';
+    chorusLfo.frequency.value = 0.19;
+    sources.push(chorusLfo);
+
+    const shimmerOscs: OscillatorNode[] = [];
+    const shimmerPans = [-0.36, 0.0, 0.36] as const;
+    const shimmerLevels = [0.24, 0.2, 0.16] as const;
+    harmony.shimmerHz.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.value = hz;
+
+      const oscGain = ctx.createGain();
+      oscGain.gain.value = shimmerLevels[idx]!;
+      osc.connect(oscGain);
+      const panner = safeConnectStereoPan(ctx, oscGain, shimmerPans[idx]!, shimmerBus);
+      if (panner) nodes.push(panner);
+      nodes.push(oscGain);
+
+      if (osc.detune) {
+        const detuneDepth = ctx.createGain();
+        detuneDepth.gain.value = idx % 2 === 0 ? 5.5 : -4.8;
+        chorusLfo.connect(detuneDepth);
+        detuneDepth.connect(osc.detune);
+        nodes.push(detuneDepth);
+      }
+
+      shimmerOscs.push(osc);
+      sources.push(osc);
+    });
+
+    for (const src of sources) src.start(now);
+
+    return {
+      biome,
+      gain: busGain,
+      lowFilter,
+      pulseLfo,
+      rootOsc,
+      fifthOsc,
+      shimmerOscs,
+      nodes,
+      sources,
+      cleanupTimer: null,
+      disposed: false,
+    };
+  }
+
+  private retuneCrisisVoice(voice: CrisisVoice, biome: SpiraBiome, now: number, glideSec: number): void {
+    const harmony = BIOME_HARMONY[biome] ?? BIOME_HARMONY.zanarkand;
+    voice.biome = biome;
+    const rampParam = (param: AudioParam, targetHz: number): void => {
+      try {
+        const cur = Math.max(20, Math.min(18000, param.value || targetHz));
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(cur, now);
+        param.exponentialRampToValueAtTime(Math.max(20, targetHz), now + glideSec);
+      } catch {
+        param.value = targetHz;
+      }
+    };
+    rampParam(voice.rootOsc.frequency, harmony.rootHz);
+    rampParam(voice.fifthOsc.frequency, harmony.rootHz * 1.5);
+    voice.shimmerOscs.forEach((osc, idx) => {
+      const hz = harmony.shimmerHz[idx];
+      if (hz) rampParam(osc.frequency, hz);
+    });
+  }
+
+  private disposeCrisisVoiceImmediate(): void {
+    const voice = this.crisisVoice;
+    if (!voice) return;
+    this.crisisVoice = null;
+    if (voice.disposed) return;
+    voice.disposed = true;
+    if (voice.cleanupTimer) {
+      clearTimeout(voice.cleanupTimer);
+      voice.cleanupTimer = null;
+    }
+    for (const src of voice.sources) {
+      try {
+        src.stop();
+      } catch {
+        /* already stopped */
+      }
+      try {
+        src.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const node of voice.nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private triggerHeroicSting(
+    ctx: AudioContext,
+    dest: AudioNode,
+    now: number,
+    kind: HeroicStingKind,
+  ): void {
+    const masterScale = this.ownsMasterGain ? this.masterVolume : 1;
+    const stingLevel = Math.max(0.05, Math.min(0.24, 0.18 * Math.max(0.45, this.balance) * masterScale));
+    if (stingLevel <= 0.001) return;
+
+    const harmony = BIOME_HARMONY[this.currentBiome] ?? BIOME_HARMONY.zanarkand;
+    const notes =
+      kind === 'summon'
+        ? harmony.summonHz
+        : kind === 'victory'
+          ? harmony.victoryHz
+          : harmony.overdriveHz;
+    const staggerSec = kind === 'summon' ? 0.085 : kind === 'victory' ? 0.065 : 0.055;
+    const attackSec = kind === 'summon' ? 0.11 : 0.065;
+    const totalDur = HEROIC_STING_DURATION_SEC;
+    const pans = [-0.46, -0.14, 0.2, 0.48] as const;
+
+    try {
+      const stingLp = ctx.createBiquadFilter();
+      stingLp.type = 'lowpass';
+      stingLp.frequency.setValueAtTime(kind === 'summon' ? 4800 : 6200, now);
+      stingLp.Q.value = 0.7;
+
+      const stingBus = ctx.createGain();
+      stingBus.gain.setValueAtTime(0.0001, now);
+      stingBus.gain.linearRampToValueAtTime(stingLevel, now + attackSec);
+      stingBus.gain.exponentialRampToValueAtTime(0.0001, now + totalDur);
+
+      stingLp.connect(stingBus);
+      stingBus.connect(dest);
+
+      let remainingVoices = notes.length;
+      const cleanupBus = (): void => {
+        remainingVoices--;
+        if (remainingVoices <= 0) {
+          try {
+            stingLp.disconnect();
+            stingBus.disconnect();
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+
+      notes.forEach((hz, idx) => {
+        const startAt = now + idx * staggerSec;
+        const voiceDur = Math.max(0.45, totalDur - idx * staggerSec);
+
+        const osc = ctx.createOscillator();
+        osc.type = idx === 0 && kind === 'summon' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(hz, startAt);
+
+        // Subtle crystalline octave sparkle harmonic
+        const sparkle = ctx.createOscillator();
+        sparkle.type = 'sine';
+        sparkle.frequency.setValueAtTime(hz * 2.002, startAt);
+
+        const sparkleGain = ctx.createGain();
+        sparkleGain.gain.value = kind === 'summon' ? 0.22 : 0.3;
+
+        const env = ctx.createGain();
+        const peak = 0.42 - idx * 0.05;
+        env.gain.setValueAtTime(0.0001, startAt);
+        env.gain.linearRampToValueAtTime(peak, startAt + attackSec);
+        env.gain.exponentialRampToValueAtTime(0.0001, startAt + voiceDur);
+
+        osc.connect(env);
+        sparkle.connect(sparkleGain);
+        sparkleGain.connect(env);
+
+        const panner = safeConnectStereoPan(ctx, env, pans[idx]!, stingLp);
+        const stopAt = startAt + voiceDur + 0.03;
+
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            sparkle.disconnect();
+            sparkleGain.disconnect();
+            env.disconnect();
+            panner?.disconnect();
+          } catch {
+            /* ignore */
+          }
+          cleanupBus();
+        };
+
+        osc.start(startAt);
+        sparkle.start(startAt);
+        osc.stop(stopAt);
+        sparkle.stop(stopAt);
+      });
     } catch {
       /* never throw on partial mocks */
     }

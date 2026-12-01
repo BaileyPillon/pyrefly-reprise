@@ -86,7 +86,9 @@ export class BattleScreen extends BattleScreenEncounter {
       }
       this.scene.scene.userData['spiraStatuses'] = statusMap;
       const enemyRatio = enemyMaxHp > 0 ? enemyHp / enemyMaxHp : 1;
-      this.scene.scene.userData['spiraBossCrisis'] = Math.max(0, Math.min(1, (0.65 - enemyRatio) / 0.5));
+      const crisis = Math.max(0, Math.min(1, (0.65 - enemyRatio) / 0.5));
+      this.scene.scene.userData['spiraBossCrisis'] = crisis;
+      audio.setBattleIntensity(crisis);
     }
     if (this.scene?.scene?.userData) {
       const slowRem = Number(this.scene.scene.userData['spiraSlowMoMs'] ?? 0);
@@ -239,6 +241,7 @@ export class BattleScreen extends BattleScreenEncounter {
     releaseLead(this); // MF-08: the lead goes back
     this.finish({ kind: 'aborted' });
     this.releaseParts();
+    audio.setBattleIntensity(0);
     audio.stopMusic(0.6);
   }
 

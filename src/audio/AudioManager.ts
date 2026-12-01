@@ -16,7 +16,7 @@
 
 import { MusicLoader } from './MusicLoader.ts';
 import { TRACK_BLURBS, hasTrack, trackNames } from './tracks/index.ts';
-import { SFX, SFX_GROUPS, renderSfx, resolveSfx, sfxNames } from './sfx/index.ts';
+import { SFX, SFX_GROUPS, SPIRA_CINEMA_SFX, renderSfx, resolveSfx, sfxNames, spiraCinemaSfxNames } from './sfx/index.ts';
 import { orderSfxForWarmup, warmSfxViaWorker } from './SfxWarmer.ts';
 import { renderHallImpulse } from './dsp/hall.ts';
 import { SFX_DEFAULT_VOLUME, sfxBusGain, sfxMixFromUrl, type SfxMix } from './sfxMix.ts';
@@ -39,7 +39,22 @@ import { noteBlowAt } from './pass/passMask.ts';
 import { baseSkipFor, playLayers, scheduleDip, sliceOnsetMs } from './pass/passMixer.ts';
 import { landingDelayMs } from './pass/passPlanner.ts';
 import type { DipPlan, PassPlan } from './pass/passTypes.ts';
-import { SpiraAmbience, biomeForTrack, type SpiraBiome } from './SpiraAmbience.ts';
+import { SpiraAmbience, biomeForTrack, type HeroicStingKind, type SpiraBiome } from './SpiraAmbience.ts';
+
+function shouldResetBattleIntensityForTrack(trackKey: string): boolean {
+  const key = trackKey.trim().toLowerCase();
+  if (!key) return true;
+  return (
+    key === 'title' ||
+    key === 'pause' ||
+    key.startsWith('chapter-select') ||
+    key.startsWith('victory') ||
+    key.startsWith('defeat') ||
+    key.startsWith('ending') ||
+    key.startsWith('scene-') ||
+    key.includes('results')
+  );
+}
 
 export interface AudioManagerOptions {
   masterVolume?: number;
@@ -395,6 +410,9 @@ export class AudioManager {
 
   async playMusic(name: string, options: PlayMusicOptions = {}): Promise<void> {
     if (!hasTrack(name)) throw new Error(`Unknown track "${name}"`);
+    if (shouldResetBattleIntensityForTrack(name)) {
+      this.ambience.setBattleIntensity(0, 0.45);
+    }
     if (!this.ctx) {
       // Remember the request; it starts as soon as the player touches something.
       this.queuedMusic = { name, options };
@@ -484,6 +502,7 @@ export class AudioManager {
     if (this.current) this.fadeOutSlot(this.current, fade);
     this.current = null;
     this.queuedMusic = null;
+    this.ambience.setBattleIntensity(0, Math.max(0.05, Math.min(0.6, fade)));
     this.ambience.setBiome('silent', Math.max(0.05, fade));
   }
 
@@ -495,6 +514,27 @@ export class AudioManager {
   /** Current Spira biome ambience key (`'silent'` when none is active). */
   get spiraAmbience(): SpiraBiome {
     return this.ambience.biome;
+  }
+
+  /**
+   * Set adaptive Boss Crisis battle tension in `[0, 1]` (smoothly ramped over ~1.5s).
+   * Safe no-op in headless/Node environments without an `AudioContext`.
+   */
+  setBattleIntensity(level: number, rampSec?: number): void {
+    this.ambience.setBattleIntensity(level, rampSec);
+  }
+
+  /** Current clamped adaptive Boss Crisis intensity in `[0, 1]`. */
+  get battleIntensity(): number {
+    return this.ambience.battleIntensity;
+  }
+
+  /**
+   * Trigger a lush, musical 1.4s crystalline harmonic shimmer swell during
+   * Overdrives, Aeon Summons, or Victory moments. Safe no-op headlessly.
+   */
+  pulseHeroicSting(kind?: HeroicStingKind): void {
+    this.ambience.pulseHeroicSting(kind);
   }
 
   /** Trigger a cinematic bullet-time sub-bass thump and resonant low-pass sweep. */
@@ -576,7 +616,7 @@ export class AudioManager {
    * as an immediate fallback, and let the sprite cover everything else.
    */
   private warmupList(): string[] {
-    const ordered = orderSfxForWarmup(SFX_GROUPS);
+    const ordered = [...orderSfxForWarmup(SFX_GROUPS), ...spiraCinemaSfxNames()];
     const sprite = this.manifest?.sfx;
     if (!sprite) return ordered;
     const head = ordered.slice(0, 24);
@@ -988,9 +1028,9 @@ export class AudioManager {
         // wrong in the browser but right in the offline audition.
         source: this.loader.sourceOf(name),
       })),
-      sfx: sfxNames().map((name) => ({
+      sfx: [...sfxNames(), ...spiraCinemaSfxNames()].map((name) => ({
         name,
-        about: SFX[name]?.about ?? '',
+        about: SFX[name]?.about ?? SPIRA_CINEMA_SFX[name]?.about ?? '',
         cached: this.sfxCache.has(name),
         prerendered: hasPrerenderedSfx(this.manifest, name),
       })),

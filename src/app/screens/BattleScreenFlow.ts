@@ -32,6 +32,9 @@ import { entryCardWait } from './entryCard.ts';
 import { entrySituationFor } from './entrySituation.ts';
 import { playBattleEntry } from '../../ui/common/transitions/entry.ts';
 import { playResultsWipe } from '../../ui/common/transitions/index.ts';
+import { playSpiraGlassShatter } from '../../ui/spira/SpiraGlassShatter.ts';
+import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { stagingPieceOnFor } from '../../engine/pro/staging/StagingSwitch.ts';
 import { ProDefeatScreen } from './ProDefeatScreen.ts'; // lane "pro-staging": the defeat card that keeps the scene
 import { carryAfterDefeat } from './BattleChainCheckpoint.ts';
@@ -210,21 +213,61 @@ export class GameFlow extends GameFlowBase {
         ...(demoQuickRetry(id, attempt) && !retryThemeSwitchedOff() ? { retryTheme: true } : {}), // r64-fixes: the retried fight's theme is asked for as its screen opens (after the lost screen's exit, which stops the music), not 2 to 4 s later when the chain starts
       };
       const battle = factories.battle?.(battleOpts) ?? new BattleScreen(battleOpts);
-      // A-2: the entry by situation (FFX blur or shatter, FFX-2 shatter; the
-      // Vegnagun implosion stays OFF). It holds the outgoing frame while
-      // `replace` loads the diorama, so the reveal is a finished first frame.
       let swapped: Promise<boolean> = Promise.resolve(true);
-      await playBattleEntry(this.app.uiRoot, {
-        game: chapter.game,
-        situation: entrySituationFor(attempt, opts, chapter),
-        instant: opts.speed === 'skip',
-        whileCovered: entryCardWait(this.app.uiRoot, chapter), // A-3: the card over the ink on a slow load
-        onCover: () => {
-          swapped = this.show(battle);
-          return swapped.then(() => undefined);
-        },
-      });
-      if (!(await swapped)) return null;
+      const search = typeof location !== 'undefined' ? location.search : '';
+      const params = search ? new URLSearchParams(search) : null;
+      const reduceMotion =
+        this.app.save?.settings?.reduceMotion === true ||
+        (typeof document !== 'undefined' && document.documentElement.classList.contains('reduce-motion'));
+      const skipForPreviewOrAttract =
+        battleOpts.attract === true ||
+        params?.get('card') === 'attract' ||
+        params?.get('attract') === '1' ||
+        params?.get('preview') === '1';
+      const useSpira3dShatter =
+        FLAGSHIP_3D_SET.has(chapter.id) &&
+        !classic2dForced() &&
+        opts.speed !== 'skip' &&
+        !reduceMotion &&
+        !skipForPreviewOrAttract &&
+        !factories.battle &&
+        typeof document !== 'undefined' &&
+        typeof window !== 'undefined';
+
+      if (useSpira3dShatter) {
+        // Release 90 Pillar 3: iconic FFX/FFX-2 3D crystalline glass-shatter battle entry.
+        // Captures the live outgoing canvas synchronously before `show(battle)` swaps screens,
+        // spider-webs cracks during mount, then bursts 3D tumbling shards over the live 3D arena.
+        const sourceCanvas =
+          (this.app as { renderer?: { domElement?: HTMLCanvasElement } }).renderer?.domElement ?? null;
+        let resolveReady: () => void = () => undefined;
+        const ready = new Promise<void>((resolve) => {
+          resolveReady = resolve;
+        });
+        void playSpiraGlassShatter({
+          sourceCanvas,
+          tint: chapter.game === 'ffx2' ? 'ffx2' : 'ffx',
+          durationMs: 820,
+          ready,
+        });
+        swapped = this.show(battle).finally(() => resolveReady());
+        if (!(await swapped)) return null;
+      } else {
+        // A-2: the entry by situation (FFX blur or shatter, FFX-2 shatter; the
+        // Vegnagun implosion stays OFF). It holds the outgoing frame while
+        // `replace` loads the diorama, so the reveal is a finished first frame.
+        await playBattleEntry(this.app.uiRoot, {
+          game: chapter.game,
+          situation: entrySituationFor(attempt, opts, chapter),
+          instant: opts.speed === 'skip',
+          whileCovered: entryCardWait(this.app.uiRoot, chapter), // A-3: the card over the ink on a slow load
+          onCover: () => {
+            swapped = this.show(battle);
+            return swapped.then(() => undefined);
+          },
+        });
+        if (!(await swapped)) return null;
+      }
       // The real screen resolves `finished`; a test stand-in resolves `done`. Same value.
       const fought = await ('finished' in battle ? battle.finished : battle.done);
       attempt++;

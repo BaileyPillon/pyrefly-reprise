@@ -96,6 +96,8 @@ export const GradeShader = {
     uSunShafts: { value: 0 },
     uBossCrisis: { value: 0 },
     uSlowMo: { value: 0 },
+    // --- Release 90 Cinema Shallow Depth-of-Field Bokeh (strictly inside `uFilmic > 0.5`; 0 = razor-sharp tactical default).
+    uCinemaDof: { value: 0 },
   },
 
   vertexShader: /* glsl */ `
@@ -145,6 +147,7 @@ export const GradeShader = {
     uniform float uSunShafts;
     uniform float uBossCrisis;
     uniform float uSlowMo;
+    uniform float uCinemaDof;
 
     varying vec2 vUv;
 
@@ -215,6 +218,36 @@ export const GradeShader = {
           float rCh = max(texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r, 0.0);
           float bCh = max(texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b, 0.0);
           c = vec3(rCh, c.g, bCh);
+        }
+
+        // 1b. Release 90 Subtle Cinema Shallow Depth-of-Field Bokeh (50mm f/1.8 prime: razor-sharp hero center, soft optical bokeh periphery)
+        if (uCinemaDof > 0.002) {
+          vec2 dofOff = (vUv - 0.5) * vec2(1.06, 1.0);
+          float dofDist = length(dofOff);
+          float coc = smoothstep(0.24, 0.68, dofDist) * clamp(uCinemaDof, 0.0, 1.0);
+          if (coc > 0.004) {
+            vec2 rad = vec2(0.0068, 0.0120) * min(coc, 0.65);
+            vec3 bAccum = c * 1.15;
+            float wAccum = 1.15;
+
+            vec3 s0 = max(texture2D(tDiffuse, clamp(vUv + vec2( 1.0000,  0.0000) * rad, 0.001, 0.999)).rgb, 0.0);
+            vec3 s1 = max(texture2D(tDiffuse, clamp(vUv + vec2( 0.5000,  0.8660) * rad, 0.001, 0.999)).rgb, 0.0);
+            vec3 s2 = max(texture2D(tDiffuse, clamp(vUv + vec2(-0.5000,  0.8660) * rad, 0.001, 0.999)).rgb, 0.0);
+            vec3 s3 = max(texture2D(tDiffuse, clamp(vUv + vec2(-1.0000,  0.0000) * rad, 0.001, 0.999)).rgb, 0.0);
+            vec3 s4 = max(texture2D(tDiffuse, clamp(vUv + vec2(-0.5000, -0.8660) * rad, 0.001, 0.999)).rgb, 0.0);
+            vec3 s5 = max(texture2D(tDiffuse, clamp(vUv + vec2( 0.5000, -0.8660) * rad, 0.001, 0.999)).rgb, 0.0);
+
+            float w0 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s0, vec3(0.2126, 0.7152, 0.0722)));
+            float w1 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s1, vec3(0.2126, 0.7152, 0.0722)));
+            float w2 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s2, vec3(0.2126, 0.7152, 0.0722)));
+            float w3 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s3, vec3(0.2126, 0.7152, 0.0722)));
+            float w4 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s4, vec3(0.2126, 0.7152, 0.0722)));
+            float w5 = 1.0 + 0.45 * smoothstep(0.65, 2.2, dot(s5, vec3(0.2126, 0.7152, 0.0722)));
+
+            bAccum += s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3 + s4 * w4 + s5 * w5;
+            wAccum += w0 + w1 + w2 + w3 + w4 + w5;
+            c = mix(c, bAccum / wAccum, clamp(coc * 0.92, 0.0, 0.88));
+          }
         }
 
         // 2. Silky continuous horizontal anamorphic cinema lens sheen strictly on HDR specular / pyrefly / spell peaks

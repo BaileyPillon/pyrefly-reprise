@@ -7,8 +7,8 @@
  *    with crisp PCFSoftShadowMap directional shadows & soft foot contact grounding
  *  - Stepped obsidian-and-gold Fayth Astrolabe turntable pedestal with counter-rotating GLSL runic
  *    circles, orbiting holographic rings, Fayth magic cast flares, and rising Farplane spirit motes
- *  - Complete 13-specimen verified production GLB catalog (6 Flagship 3D Bosses + 7 Guardians of
- *    Spira with hand-attached FFX HD weapons and Tidus's animated flowing-water Brotherhood blade)
+ *  - Complete 16-specimen verified production GLB catalog (6 Flagship 3D Bosses + 7 Guardians of
+ *    Spira with hand-attached FFX HD weapons + 3 FFX-2 Gullwings with armed Dressphere weapons)
  *  - Smooth damped 360° click-drag orbit + scroll-wheel zoom + live animation clip cycling
  *    (`idle`, `attack`, `cast`, `victory`) + cancellation-safe async streaming & full GPU disposal.
  */
@@ -57,7 +57,7 @@ import { SPIRA_HD_WEAPONS, type SpiraHdHeroId } from './SpiraHdPartySkin.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, SPIRA_SKY_THEMES, type SpiraSkyDomeHandle, type SpiraSkyPreset } from './SpiraSkyDomes.ts';
 
-export type BestiaryCategory = 'boss' | 'guardian';
+export type BestiaryCategory = 'boss' | 'guardian' | 'gullwing';
 export type BestiaryAnimKind = 'idle' | 'attack' | 'cast' | 'victory';
 export type BestiaryBadgeTone = 'weak' | 'resist' | 'immune' | 'status' | 'role';
 
@@ -92,6 +92,8 @@ export interface BestiarySpecimen {
   readonly fallbackGlbPath?: string;
   /** Guardian id for authentic hand-bone weapon attachment (`SPIRA_HD_WEAPONS`). */
   readonly heroWeaponId?: SpiraHdHeroId;
+  /** True when the GLB already carries hand-bone weapons embedded under skeleton locators (FFX-2 armed dresspheres). */
+  readonly embeddedWeapons?: boolean;
   readonly displayHeight: number;
   readonly initialYaw: number;
   readonly liftY?: number;
@@ -130,8 +132,8 @@ const MAGE_GUARDIAN_CLIPS: BestiaryClipMap = {
 };
 
 /**
- * Complete 13-specimen production catalog (6 Flagship Bosses + 7 Guardians of Spira).
- * Every `glbPath`, `fallbackGlbPath`, and `SPIRA_HD_WEAPONS` file is verified on disk
+ * Complete 16-specimen production catalog (6 Flagship Bosses + 7 Guardians of Spira + 3 FFX-2 Gullwings).
+ * Every `glbPath`, `fallbackGlbPath`, and `SPIRA_HD_WEAPONS` file is verified on disk (< 25 MiB)
  * and allow-listed in `tools/dist-filter.mjs` so production serves zero 404s.
  */
 export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
@@ -632,6 +634,134 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
       { label: 'Strike: Lancet · Piercing', tone: 'weak' },
     ],
   },
+
+  // ------------------------------------------------------------------ GULLWINGS · FFX-2 (3)
+  {
+    id: 'yuna-gunner',
+    name: 'Yuna (Gunner)',
+    subtitle: 'Gullwings Marksman · Twin Pistols',
+    category: 'gullwing',
+    era: 'Final Fantasy X-2',
+    roleOrLocation: 'Sphere Hunter · Rapid-Fire Marksman',
+    glbPath: 'models-exp/yrp/dress/yuna-gunner/anims.glb',
+    fallbackGlbPath: 'models-exp/yrp/yuna-anims.glb',
+    embeddedWeapons: true,
+    displayHeight: 2.28,
+    initialYaw: 0.24,
+    defaultZoom: 4.45,
+    shadowRadius: 0.88,
+    skyPreset: 'bevelle-vault',
+    lookBiome: 'bevelle',
+    glyphSchool: 'gullwings',
+    accentHex: 0x7ce6ff,
+    secondaryHex: 0xffa8e2,
+    clips: {
+      idle: ['APPEAR_00', 'IDLE2'],
+      attack: ['ATTACK1_02', 'ATTACK1_00', 'ATTACK1_01'],
+      cast: ['MAGIC2_02', 'MAGIC2_00', 'MAGIC2_01'],
+      victory: ['WIN_00', 'WIN_01'],
+      victoryLoop: ['WIN_01'],
+    },
+    sensorLine: 'Unleashes disciplined twin-pistol volleys that chain swiftly and pierce guarded stances.',
+    scanLore:
+      'Two years after the Eternal Calm, Yuna trades summoner vestments for twin pistols aboard the Celsius. Quick Trigger chains rapid rounds while Tableturner bypasses heavy armor.',
+    tacticalNote:
+      'Chain Trigger Happy with Rikku and Paine to multiply damage, or shift along the Protection Halo grid into White Mage when the party needs healing.',
+    stats: [
+      { key: 'DRESSPHERE', value: 'Gunner' },
+      { key: 'WEAPON', value: 'Tiny Bee Pistols' },
+      { key: 'SPECIALTY', value: 'Trigger Happy · Chains' },
+    ],
+    badges: [
+      { label: 'Role: Ranged Chain Striker', tone: 'role' },
+      { label: 'Skills: Trigger Happy · Tableturner', tone: 'weak' },
+      { label: 'Grid: Protection Halo', tone: 'status' },
+    ],
+  },
+  {
+    id: 'rikku-thief',
+    name: 'Rikku (Thief)',
+    subtitle: 'Gullwings Vanguard · Twin Daggers',
+    category: 'gullwing',
+    era: 'Final Fantasy X-2',
+    roleOrLocation: 'Sphere Hunter · Speed & Pilferer',
+    glbPath: 'models-exp/yrp/dress/rikku-thief/anims.glb',
+    fallbackGlbPath: 'models-exp/yrp/rikku-anims.glb',
+    embeddedWeapons: true,
+    displayHeight: 2.24,
+    initialYaw: 0.26,
+    defaultZoom: 4.4,
+    shadowRadius: 0.86,
+    skyPreset: 'fahrenheit-daylight',
+    lookBiome: 'fahrenheit',
+    glyphSchool: 'gullwings',
+    accentHex: 0xffe072,
+    secondaryHex: 0x7af5c4,
+    clips: {
+      idle: ['SEQ_001A10F8', 'IDLE2'],
+      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03'],
+      cast: ['MAGIC2_00', 'MAGIC2_02', 'MAGIC2_01'],
+      victory: ['WIN_00', 'WIN_01'],
+      victoryLoop: ['WIN_01'],
+    },
+    sensorLine: 'Strikes twice in a heartbeat, drains enemy vigor, and sets the tempo for every chain.',
+    scanLore:
+      'Restless Al Bhed scout and co-founder of the Gullwings. Her dual daggers land twin slashes per turn while Pilfer HP and Pilfer MP keep her moving without pause.',
+    tacticalNote:
+      'Use Rikku’s top Agility to open chains, strip buffs with Borrowed Time, and pivot across the Hour of Need grid into Dark Knight or Black Mage.',
+    stats: [
+      { key: 'DRESSPHERE', value: 'Thief' },
+      { key: 'WEAPON', value: 'Twin Daggers' },
+      { key: 'SPECIALTY', value: 'Double Strike · Pilfer' },
+    ],
+    badges: [
+      { label: 'Role: High-Speed Duelist', tone: 'role' },
+      { label: 'Skills: Pilfer HP · Pilfer MP', tone: 'status' },
+      { label: 'Grid: Hour of Need', tone: 'weak' },
+    ],
+  },
+  {
+    id: 'paine-warrior',
+    name: 'Paine (Warrior)',
+    subtitle: 'Gullwings Blade · Heavy Vanguard',
+    category: 'gullwing',
+    era: 'Final Fantasy X-2',
+    roleOrLocation: 'Sphere Hunter · Swordplay & Breaks',
+    glbPath: 'models-exp/yrp/dress/paine-warrior/anims.glb',
+    fallbackGlbPath: 'models-exp/yrp/paine-anims.glb',
+    embeddedWeapons: true,
+    displayHeight: 2.34,
+    initialYaw: 0.24,
+    defaultZoom: 4.55,
+    shadowRadius: 0.92,
+    skyPreset: 'bevelle-vault',
+    lookBiome: 'bevelle',
+    glyphSchool: 'overdrive',
+    accentHex: 0xd89eff,
+    secondaryHex: 0xff8ea6,
+    clips: {
+      idle: ['APPEAR_00', 'IDLE2'],
+      attack: ['ATTACK1_01', 'ATTACK1_02', 'ATTACK1_03'],
+      cast: ['MAGIC2_00', 'MAGIC2_02', 'MAGIC2_01'],
+      victory: ['WIN_00', 'WIN_01'],
+      victoryLoop: ['WIN_01'],
+    },
+    sensorLine: 'Carves through dragon hide with disciplined Breaks and anchors the front line under fire.',
+    scanLore:
+      'Guarded swordswoman who joined the Gullwings to uncover the buried truth of the Crimson Squad. Her broadsword delivers elemental Swordplay and crushing defensive Breaks.',
+    tacticalNote:
+      'Lead against Dark Bahamut with Armor Break and Power Break, brace behind Sentinel before Mega Flare, or shift across Stonehewn into Black Mage.',
+    stats: [
+      { key: 'DRESSPHERE', value: 'Warrior' },
+      { key: 'WEAPON', value: 'Warrior Broadsword' },
+      { key: 'SPECIALTY', value: 'Breaks · Swordplay' },
+    ],
+    badges: [
+      { label: 'Role: Frontline Breaker', tone: 'role' },
+      { label: 'Breaks: Armor · Power · Delay', tone: 'weak' },
+      { label: 'Grid: Stonehewn', tone: 'status' },
+    ],
+  },
 ];
 
 const SPECIMEN_BY_ID = new Map<string, BestiarySpecimen>(BESTIARY_SPECIMENS.map((s) => [s.id, s]));
@@ -747,6 +877,16 @@ interface LoadedSpecimenRig {
   victoryMode: boolean;
   appearAge: number;
   readonly baseLiftY: number;
+}
+
+function isEmbeddedWeaponMesh(mesh: Mesh): boolean {
+  if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) return false;
+  let cur: Object3D | null = mesh;
+  while (cur) {
+    if (/(?:^|_)w\d{3}(?:_|$)|weapon/i.test(cur.name || '')) return true;
+    cur = cur.parent;
+  }
+  return false;
 }
 
 function disposeObjectTree(root: Object3D, extraMaterials?: ReadonlyArray<{ dispose(): void }>): void {
@@ -1123,7 +1263,13 @@ export class SpiraBestiaryBackdrop {
     const materials: Array<{ dispose(): void }> = [];
     const role: 'hero' | 'boss' = spec.category === 'boss' ? 'boss' : 'hero';
 
-    const prepTree = (tree: Object3D, isWeapon: boolean, isBrotherhood: boolean, isPlushWeapon = false): void => {
+    const prepTree = (
+      tree: Object3D,
+      isWeapon: boolean,
+      isBrotherhood: boolean,
+      isPlushWeapon = false,
+      detectEmbeddedWeapons = false,
+    ): void => {
       tree.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
@@ -1133,6 +1279,7 @@ export class SpiraBestiaryBackdrop {
           mesh.visible = false;
           return;
         }
+        const meshIsWeapon = isWeapon || (detectEmbeddedWeapons && isEmbeddedWeaponMesh(mesh));
         mesh.frustumCulled = false;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -1147,25 +1294,26 @@ export class SpiraBestiaryBackdrop {
             if (hasAuthoredPbr) {
               if (std.emissiveMap) {
                 std.emissive.setRGB(1, 1, 1);
-                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, isWeapon && !isPlushWeapon ? 1.35 : 1.15);
+                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, meshIsWeapon && !isPlushWeapon ? 1.35 : 1.15);
               }
             } else {
-              std.roughness = isWeapon && !isPlushWeapon
-                ? Math.min(0.45, Math.max(0.18, std.roughness || 0.32))
-                : Math.max(0.86, std.roughness || 0.90);
-              std.metalness = isWeapon && !isPlushWeapon
-                ? Math.max(0.55, std.metalness || 0.72)
+              std.roughness = meshIsWeapon && !isPlushWeapon
+                ? Math.min(0.42, Math.max(0.22, std.roughness || 0.30))
+                : Math.max(0.88, std.roughness || 0.92);
+              std.metalness = meshIsWeapon && !isPlushWeapon
+                ? Math.max(0.62, std.metalness || 0.72)
                 : (std.metalness >= 0.45 ? std.metalness : 0.0);
               if (std.map) {
-                std.emissive.setRGB(0.14, 0.14, 0.14);
+                const lift = detectEmbeddedWeapons && !meshIsWeapon ? 0.08 : 0.14;
+                std.emissive.setRGB(lift, lift, lift);
                 std.emissiveMap = std.map;
                 std.emissiveIntensity = 1.0;
               }
             }
-            const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
-            const surface: SpiraMaterialSurface | undefined = isWeapon
+            const skinBoost = !meshIsWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+            const surface: SpiraMaterialSurface | undefined = meshIsWeapon
               ? (isPlushWeapon ? 'cloth' : 'weapon')
-              : undefined;
+              : (detectEmbeddedWeapons && /cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
             patchSpiraPbr(std, { biome: 'studio', role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr });
             if (isBrotherhood) patchBrotherhoodWater(std);
             materials.push(std);
@@ -1178,7 +1326,7 @@ export class SpiraBestiaryBackdrop {
       });
     };
 
-    prepTree(bodyScene, false, false);
+    prepTree(bodyScene, false, false, false, spec.embeddedWeapons === true);
 
     const clips = new Map<string, AnimationClip>();
     const actions = new Map<string, AnimationAction>();
@@ -1234,8 +1382,19 @@ export class SpiraBestiaryBackdrop {
       });
     }
 
-    // Exact posed-skin auto-centering & foot grounding on y = 0 BEFORE weapon attachment
+    // Exact posed-skin auto-centering & foot grounding on y = 0 BEFORE weapon attachment (exclude embedded weapons while measuring body height)
+    const hiddenWeapons: Mesh[] = [];
+    if (spec.embeddedWeapons) {
+      bodyScene.traverse((o) => {
+        const mesh = o as Mesh;
+        if (mesh.isMesh && mesh.visible && isEmbeddedWeaponMesh(mesh)) {
+          mesh.visible = false;
+          hiddenWeapons.push(mesh);
+        }
+      });
+    }
     const box = computePosedBox(bodyScene);
+    for (const wm of hiddenWeapons) wm.visible = true;
     if (!box.isEmpty()) {
       const size = box.getSize(new Vector3());
       const center = box.getCenter(new Vector3());

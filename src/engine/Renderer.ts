@@ -136,6 +136,7 @@ export class Renderer {
   private impactPulse = 0;
   private bossCrisisOptical = 0;
   private slowMoOptical = 0;
+  private cinemaDofOptical = 0;
   private lastRenderTime = 0;
 
   constructor(opts: RendererOptions = {}) {
@@ -346,10 +347,12 @@ export class Renderer {
     this.impactPulse = 0;
     this.bossCrisisOptical = 0;
     this.slowMoOptical = 0;
+    this.cinemaDofOptical = 0;
     num('uImpactPulse', 0);
     num('uSunShafts', isFilmic ? 1.0 : 0.0);
     num('uBossCrisis', 0);
     num('uSlowMo', 0);
+    num('uCinemaDof', 0);
     num('saturation', palette.saturation ?? (isFilmic ? 1.04 : undefined));
     num('vignette', palette.vignette);
     num('vignetteRadius', palette.vignetteRadius ?? (isFilmic ? 0.86 : undefined));
@@ -447,6 +450,38 @@ export class Renderer {
     if (crisisU) crisisU.value = isFilmic ? this.bossCrisisOptical * (calmMotion ? 0.35 : 1.0) : 0.0;
     const slowU = this.gradePass.uniforms['uSlowMo'];
     if (slowU) slowU.value = isFilmic ? this.slowMoOptical * (calmMotion ? 0.4 : 1.0) : 0.0;
+
+    // Release 90 Cinema Shallow Depth-of-Field Bokeh: 0 during normal tactical gameplay;
+    // smoothly engages tasteful 0.38 optical bokeh on hero close-ups (campfire focus, bestiary, bullet-time slow-mo) or explicit `spiraDofAmount`.
+    const rawDof = scene.userData['spiraDofAmount'];
+    const explicitDof =
+      typeof rawDof === 'number' && Number.isFinite(rawDof) ? Math.max(0, Math.min(1, rawDof)) : 0;
+    let campfireFocusBlend = scene.userData['campfireFocus'] ? 1 : 0;
+    if (campfireFocusBlend === 0 && isFilmic && !lowTier) {
+      const cfFx = scene.children.find((c) => c.name === 'campfire-director:fx');
+      const aura = cfFx?.visible ? cfFx.children[0] : undefined;
+      if (aura?.visible) {
+        const mat = (aura as { material?: { uniforms?: { uAlpha?: { value?: unknown } } } }).material;
+        const a = mat?.uniforms?.uAlpha?.value;
+        campfireFocusBlend = typeof a === 'number' && Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1;
+      }
+    }
+    const isBestiaryScene =
+      scene.name.includes('spira-bestiary') || (this.palette?.name?.includes('spira-bestiary') ?? false);
+    const autoHeroDof =
+      isFilmic && !lowTier
+        ? Math.max(
+            slowMs > 0 ? 0.38 : 0,
+            isBestiaryScene ? 0.38 : 0,
+            campfireFocusBlend > 0.02 ? 0.38 * campfireFocusBlend : 0,
+          )
+        : 0;
+    const targetDof = isFilmic ? Math.max(explicitDof, autoHeroDof) : 0;
+    const dofRate = targetDof > this.cinemaDofOptical ? 5.5 : 4.8;
+    this.cinemaDofOptical += (targetDof - this.cinemaDofOptical) * (1 - Math.exp(-dtFrame * dofRate));
+    if (this.cinemaDofOptical < 0.002) this.cinemaDofOptical = 0;
+    const dofU = this.gradePass.uniforms['uCinemaDof'];
+    if (dofU) dofU.value = isFilmic ? this.cinemaDofOptical : 0.0;
     if (this.fxA || eyeCandy.on.a) (this.fxA ??= new GoldenHour(this)).update(scene, camera);
     if (this.look || lookWanted()) (this.look ??= new LookRig(this)).update(scene, camera);
     this.composer.render();

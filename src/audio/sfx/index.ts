@@ -31,13 +31,14 @@ import { flowSfx } from './flow.ts';
 import { spellSfx } from './spells.ts';
 import { supportSfx } from './support.ts';
 import { storySfx } from './story.ts';
+import { SPIRA_CINEMA_SFX, spiraCinemaSfxNames } from './spiraCinema.ts';
 import { renderDesign, synthNoteRenderer, type NoteRenderer, type SfxDesign } from './design.ts';
 import type { SfxDef } from './kit.ts';
 import { SFX_ALIASES } from './aliases.ts';
 
 export type { SfxDef };
 export type { SfxDesign, NoteRenderer };
-export { SFX_ALIASES };
+export { SFX_ALIASES, SPIRA_CINEMA_SFX, spiraCinemaSfxNames };
 export { renderDesign, synthNoteRenderer };
 
 /** Every file's designs, in registration order. A name must appear in exactly one file. */
@@ -84,7 +85,10 @@ export function sfxNames(): string[] {
 }
 
 export function hasSfx(name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(SFX, name);
+  return (
+    Object.prototype.hasOwnProperty.call(SFX, name) ||
+    Object.prototype.hasOwnProperty.call(SPIRA_CINEMA_SFX, name)
+  );
 }
 
 /**
@@ -99,8 +103,12 @@ export function resolveSfx(name: string): string | undefined {
 }
 
 export function getSfx(name: string): SfxDef {
-  const def = SFX[name];
-  if (!def) throw new Error(`Unknown sfx "${name}". Known: ${sfxNames().join(', ')}`);
+  const def = Object.prototype.hasOwnProperty.call(SFX, name)
+    ? SFX[name]
+    : Object.prototype.hasOwnProperty.call(SPIRA_CINEMA_SFX, name)
+      ? SPIRA_CINEMA_SFX[name]
+      : undefined;
+  if (!def) throw new Error(`Unknown sfx "${name}". Known: ${[...sfxNames(), ...spiraCinemaSfxNames()].join(', ')}`);
   return def;
 }
 

@@ -28,10 +28,12 @@
  */
 
 import { Color, Group, type Object3D } from 'three';
+import { audio, hasSfx } from '../../audio/index.ts';
 import { ART_KEY } from '../BattlePresenterArt.ts';
 import { PaintedActor } from '../PaintedActor.ts';
 import { castGlow, yawFor, YRP_BOSS_ID, YRP_CAST, type YrpId } from './layout.ts';
 import { dressOfArt, isGirl } from './dress.ts';
+import { DressRibbonSystem } from './dressRibbon.ts';
 import { DressSwap, LIGHT, type DressPort } from './dressSwap.ts';
 import type { BeatListener } from './beats.ts';
 import type { YrpModels } from './load.ts';
@@ -138,6 +140,7 @@ export interface YrpSkinOptions {
 
 export class YrpSkin {
   private readonly bound = new Map<YrpId, Bound>();
+  private readonly ribbons = new DressRibbonSystem();
   private readonly colour = new Color();
   private readonly emissive = new Color();
   private clock = 0;
@@ -191,6 +194,7 @@ export class YrpSkin {
       const now = this.bound.get(id);
       if (now) this.follow(now, dt);
     }
+    this.ribbons.update(dt);
   }
 
   private attach(id: YrpId, actor: PaintedActor, model: YrpModel): void {
@@ -224,6 +228,13 @@ export class YrpSkin {
         b.to = want;
         b.incoming = null;
         b.swap.start();
+        const softRibbon = (b.actor as unknown as { softFlash?: () => boolean }).softFlash?.() === true;
+        this.ribbons.spawn(this.opts.host, b.actor, id, b.actor.height, softRibbon);
+        try {
+          if (hasSfx('dressphere-swap')) audio.playSfx('dressphere-swap');
+        } catch {
+          // Headless/audio-unavailable environments never break a dressphere swap
+        }
         port.model(id, want).then(
           (m) => {
             if (b.to !== want || this.bound.get(b.id) !== b) return void m?.dispose(); // she has moved on, or the skin is gone
@@ -330,6 +341,7 @@ export class YrpSkin {
   }
 
   dispose(): void {
+    this.ribbons.dispose();
     for (const b of this.bound.values()) {
       b.model.root.removeFromParent();
       b.incoming?.dispose(); // a model that came and was never put on

@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '90',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'Both', text: 'Iconic FFX 3D glass-shatter transition now fractures and tumbles the viewport into crystalline shards when launching Flagship 3D battles.' },
+      { tag: 'Both', text: 'Handcrafted 3D Aeon Overdrives and Boss Ultimates (Mega Flare, Diamond Dust, Hellfire, Energy Ray, Oblivion, Total Annihilation, Mega-Death) now leave lingering elemental floor battle scars.' },
+      { tag: 'FFX-2', text: 'The FFX-2 Gullwings (Yuna Gunner, Rikku Thief, and Paine Warrior) join the 3D Spira Bestiary with full weapons and Sensor dossiers, and celebrate live in 3D on the Bevelle Victory dais.' },
+      { tag: 'FFX-2', text: 'Changing Dresspheres mid-battle in Bevelle Underground now triggers a luminous 3D Garment Grid hex-ring and prismatic ribbon vortex around the hero.' },
+      { tag: 'Both', text: 'Added subtle cinema Depth-of-Field bokeh during hero close-ups, Bestiary, and Overdrives, plus adaptive Boss-Crisis score escalation and bespoke glass-shatter, ultimate, and dressphere SFX.' },
+    ],
+  },
+  {
     release: '89',
     date: '2026-11-30',
     lines: [

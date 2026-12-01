@@ -23,6 +23,7 @@ import {
   LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
+  NormalBlending,
   OctahedronGeometry,
   PlaneGeometry,
   PointLight,
@@ -32,6 +33,24 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import {
+  SpiraUltimateFx,
+  ULTIMATE_META,
+  classifyFormChangeUltimate,
+  classifySignatureUltimate,
+  type BattleScarKind,
+  type UltimateKind,
+  type UltimateMeta,
+} from './SpiraUltimateFx.ts';
+
+export {
+  ULTIMATE_META,
+  classifyFormChangeUltimate,
+  classifySignatureUltimate,
+  type BattleScarKind,
+  type UltimateKind,
+  type UltimateMeta,
+};
 
 const SLASH_RIBBON_VERT = /* glsl */ `
   varying vec2 vUv;
@@ -111,6 +130,93 @@ const OVERDRIVE_FRESNEL_FRAG = /* glsl */ `
   }
 `;
 
+const BATTLE_SCAR_FRAG = /* glsl */ `
+  uniform float uKind;     // 0 = scorch, 1 = frost, 2 = lightning, 3 = fayth
+  uniform float uTime;
+  uniform float uAgeFrac;  // 0..1 across ~22s lifetime
+  uniform float uOpacity;
+  uniform float uSeed;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float ang = atan(p.y, p.x) + uSeed;
+    float edgeNoise = 0.08 * sin(ang * 5.0 + uSeed * 3.0) + 0.05 * cos(ang * 9.0 - uSeed * 2.0);
+    float nr = r + edgeNoise;
+    float radialFade = smoothstep(1.0, 0.34, nr);
+    if (radialFade < 0.005) discard;
+
+    // Procedural branching fracture veins
+    float warpA = sin(r * 13.0 - ang * 2.0 + uSeed) * 0.14;
+    float warpB = cos(r * 19.0 + ang * 3.0 - uSeed) * 0.10;
+    float cracksA = pow(abs(sin((ang + warpA) * 4.5)), 18.0);
+    float cracksB = pow(abs(sin((ang - warpB + 0.52) * 7.5)), 22.0) * 0.8;
+    float crackMask = clamp((cracksA + cracksB) * smoothstep(0.06, 0.24, r) * smoothstep(0.96, 0.42, r), 0.0, 1.0);
+
+    vec3 col = vec3(0.0);
+    float alpha = 0.0;
+
+    if (uKind < 0.5) {
+      // SCORCH: charred dark-basalt crater + cooling molten ember veins
+      float soot = smoothstep(0.92, 0.12, nr) * 0.62;
+      float heatCool = 1.0 - smoothstep(0.0, 0.85, uAgeFrac) * 0.65;
+      float emberPulse = (0.72 + 0.28 * sin(uTime * 3.2 - r * 7.0 + uSeed)) * heatCool;
+      float emberCore = exp(-r * r * 7.5) * 0.42 * emberPulse;
+      float embers = clamp(crackMask * 1.15 * emberPulse + emberCore, 0.0, 1.0);
+      vec3 sootCol = vec3(0.06, 0.04, 0.035);
+      vec3 emberCol = mix(vec3(0.95, 0.24, 0.04), vec3(1.0, 0.72, 0.22), clamp(embers * 1.15, 0.0, 1.0));
+      col = mix(sootCol, emberCol * 1.35, clamp(embers * 1.35, 0.0, 1.0));
+      alpha = clamp((soot + embers * 0.78) * radialFade * uOpacity, 0.0, 0.88);
+    } else if (uKind < 1.5) {
+      // FROST: crystalline hexagonal fracture lines + glistening icy rime sheen
+      float hex = pow(abs(cos(ang * 3.0)), 14.0) * smoothstep(0.92, 0.2, r);
+      float ring = exp(-pow((r - 0.56) * 14.0, 2.0)) * 0.55;
+      float frostWeb = clamp(crackMask * 0.9 + hex * 0.85 + ring, 0.0, 1.0);
+      float rime = smoothstep(0.95, 0.22, nr) * 0.34;
+      float glint = 0.82 + 0.18 * sin(uTime * 2.4 + ang * 6.0 + r * 10.0);
+      vec3 baseIce = vec3(0.36, 0.78, 0.98);
+      vec3 brightIce = vec3(0.88, 0.98, 1.0);
+      col = mix(baseIce, brightIce * 1.2, clamp(frostWeb * glint, 0.0, 1.0));
+      alpha = clamp((rime + frostWeb * 0.68) * radialFade * uOpacity, 0.0, 0.82);
+    } else if (uKind < 2.5) {
+      // LIGHTNING: dark-charred fulgurite veins + intermittent crackling sapphire sparks
+      float charBase = smoothstep(0.88, 0.18, nr) * 0.44;
+      float sparkFlicker = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uTime * 15.0 + ang * 5.0 + r * 18.0), 4.0);
+      float boltVeins = clamp(crackMask * 1.25 * (1.0 - uAgeFrac * 0.45), 0.0, 1.0);
+      vec3 charCol = vec3(0.08, 0.10, 0.16);
+      vec3 arcCol = mix(vec3(0.38, 0.72, 1.0), vec3(0.94, 0.98, 1.0), sparkFlicker);
+      col = mix(charCol, arcCol * 1.4, clamp(boltVeins * (0.65 + 0.55 * sparkFlicker), 0.0, 1.0));
+      alpha = clamp((charBase + boltVeins * 0.82) * radialFade * uOpacity, 0.0, 0.86);
+    } else {
+      // FAYTH: golden-cyan etched floor fractures + delicate concentric Spiran sigil rings
+      float ringOuter = exp(-pow((r - 0.74) * 20.0, 2.0)) * (0.65 + 0.35 * sin(ang * 12.0));
+      float ringInner = exp(-pow((r - 0.40) * 20.0, 2.0)) * (0.65 + 0.35 * cos(ang * 8.0));
+      float runeGlow = clamp((crackMask * 0.85 + ringOuter + ringInner * 0.85), 0.0, 1.0);
+      float pulse = 0.76 + 0.24 * sin(uTime * 2.8 - r * 6.0 + uSeed);
+      float baseTint = smoothstep(0.92, 0.20, nr) * 0.24;
+      vec3 cyanCol = vec3(0.38, 0.88, 1.0);
+      vec3 goldCol = vec3(1.0, 0.86, 0.46);
+      col = mix(cyanCol, goldCol, clamp(ringOuter + crackMask * 0.65, 0.0, 1.0)) * (1.15 * pulse);
+      alpha = clamp((baseTint + runeGlow * 0.76) * radialFade * uOpacity, 0.0, 0.84);
+    }
+
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const MAX_BATTLE_SCARS = 10;
+const BATTLE_SCAR_LIFETIME = 22.0;
+const SCAR_KIND_INDEX: Readonly<Record<BattleScarKind, number>> = {
+  scorch: 0,
+  frost: 1,
+  lightning: 2,
+  fayth: 3,
+};
+
 export type VfxKind =
   | 'slash'
   | 'fire'
@@ -142,6 +248,13 @@ interface StatusAuraEntry {
   readonly dome: Mesh | null;
   readonly domeMat: MeshBasicMaterial | null;
   kind: SpiraStatusAuraKind;
+}
+
+interface ActiveBattleScar {
+  readonly mesh: Mesh;
+  readonly mat: ShaderMaterial;
+  age: number;
+  readonly lifetime: number;
 }
 
 /** Infer a 3D VFX kind from an ability id / action kind so every move gets authentic Spira flair. */
@@ -186,6 +299,8 @@ const STATUS_AURA_COLORS: Readonly<Record<SpiraStatusAuraKind, number>> = {
 export class Spira3dVfx {
   readonly group = new Group();
   private readonly bursts: ActiveBurst[] = [];
+  private readonly scars: ActiveBattleScar[] = [];
+  private readonly ultimates = new SpiraUltimateFx();
   private readonly statusAuras = new Map<string, StatusAuraEntry>();
   private readonly activeRing: Mesh;
   private readonly activeRingMat: MeshBasicMaterial;
@@ -328,15 +443,86 @@ export class Spira3dVfx {
     this.targetHalo.add(this.targetChevronsLower, this.targetChevronsUpper);
     this.targetHalo.visible = false;
 
-    this.group.add(this.activeRing, this.activeOuter, this.activeChevrons, this.targetHalo);
+    this.group.add(this.activeRing, this.activeOuter, this.activeChevrons, this.targetHalo, this.ultimates.group);
   }
 
   get activeBurstCount(): number {
     return this.bursts.length;
   }
 
+  get activeScarCount(): number {
+    return this.scars.length;
+  }
+
+  get activeUltimateCount(): number {
+    return this.ultimates.activeCount;
+  }
+
   get targetHaloActive(): boolean {
     return this.targetHalo.visible;
+  }
+
+  /**
+   * Launch a handcrafted signature 3D Aeon Overdrive, Boss Ultimate, or Boss Phase-Shift set-piece.
+   */
+  spawnUltimate(
+    kind: UltimateKind,
+    from: readonly [number, number, number],
+    to: readonly [number, number, number],
+    scale = 1.0,
+  ): UltimateMeta {
+    return this.ultimates.spawn(kind, from, to, scale);
+  }
+
+  /**
+   * Place a persistent grounded (`y = 0.018`) GLSL arena floor battle scar (scorch, frost,
+   * lightning, or Fayth cracks) that lingers for ~22 seconds before smoothly fading out.
+   * Capped at 10 active scars with clean FIFO disposal so GPU memory never grows unbounded.
+   */
+  spawnBattleScar(pos: readonly [number, number, number], kind: BattleScarKind, radius = 2.1): void {
+    while (this.scars.length >= MAX_BATTLE_SCARS) {
+      const oldest = this.scars.shift();
+      if (oldest) {
+        oldest.mesh.removeFromParent();
+        oldest.mat.dispose();
+      }
+    }
+
+    const clampedRadius = Math.max(0.85, Math.min(4.8, radius));
+    const mat = new ShaderMaterial({
+      vertexShader: SLASH_RIBBON_VERT,
+      fragmentShader: BATTLE_SCAR_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: NormalBlending,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      uniforms: {
+        uKind: { value: SCAR_KIND_INDEX[kind] },
+        uTime: { value: this.clock },
+        uAgeFrac: { value: 0 },
+        uOpacity: { value: 0 },
+        uSeed: { value: Math.random() * Math.PI * 2 },
+      },
+    });
+
+    const mesh = new Mesh(this.shockPlaneGeo, mat);
+    mesh.name = `spira3d-battle-scar-${kind}`;
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+    mesh.position.set(pos[0], pos[1] + 0.018, pos[2]);
+    mesh.scale.setScalar(clampedRadius * 2);
+    mesh.renderOrder = 2;
+    this.group.add(mesh);
+
+    this.scars.push({
+      mesh,
+      mat,
+      age: 0,
+      lifetime: BATTLE_SCAR_LIFETIME,
+    });
   }
 
   /** Place a gentle luminous ground glyph beneath the currently active fighter. */
@@ -1432,9 +1618,34 @@ export class Spira3dVfx {
         this.bursts.splice(i, 1);
       }
     }
+
+    const safeDt = Math.max(0, dt);
+    for (let i = this.scars.length - 1; i >= 0; i--) {
+      const scar = this.scars[i]!;
+      scar.age += safeDt;
+      const ageFrac = Math.min(1, scar.age / scar.lifetime);
+      const fadeIn = Math.min(1, scar.age / 0.28);
+      const fadeOut = scar.age > scar.lifetime - 4.0 ? Math.max(0, (scar.lifetime - scar.age) / 4.0) : 1.0;
+      scar.mat.uniforms['uTime']!.value = this.clock;
+      scar.mat.uniforms['uAgeFrac']!.value = ageFrac;
+      scar.mat.uniforms['uOpacity']!.value = fadeIn * fadeOut * 0.88;
+      if (scar.age >= scar.lifetime) {
+        scar.mesh.removeFromParent();
+        scar.mat.dispose();
+        this.scars.splice(i, 1);
+      }
+    }
+
+    this.ultimates.update(safeDt);
   }
 
   dispose(): void {
+    this.ultimates.dispose();
+    for (const scar of this.scars) {
+      scar.mesh.removeFromParent();
+      scar.mat.dispose();
+    }
+    this.scars.length = 0;
     for (const b of this.bursts) {
       b.group.removeFromParent();
       b.dispose();

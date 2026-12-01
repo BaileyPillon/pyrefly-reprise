@@ -2,18 +2,21 @@
  * Live 3D Victory Celebration Stage (`src/engine/spira3d/Victory3dBackdrop.ts`).
  *
  * Replaces the static Results background on Victory for all 6 Flagship 3D chapters:
- *  - Streams the chapter's victorious FFX HD party trio (`models-exp/spira-hd/*.glb` +
- *    hand-attached signature weapons) into authentic `victory` -> `victory_loop` poses
- *    standing on a luminous Spira Sanctuary Dais right behind the translucent crystal ledger.
- *  - For FFX-2 (`ffx2-bahamut`) or any unsupported/unavailable hero IDs, illuminates a
- *    glowing 3D Fayth Crystal Sphere Monument with counter-rotating astrolabe rings and
- *    rising golden Sending motes.
- *  - Bathed in golden-sapphire 3-point studio rim lighting, real PCFSoftShadowMap shadows,
- *    biome-matched SpiraStudioEnv IBL, animated GLSL sky dome, volumetric shafts & pyreflies.
+ *  - Streams the chapter's victorious FFX HD party trio (`models-exp/spira-hd/<hero>.glb` +
+ *    hand-attached signature weapons) OR the FFX-2 Gullwings trio (`Yuna` Gunner, `Rikku` Thief,
+ *    `Paine` Warrior from `models-exp/yrp/dress/<dress>/anims.glb`) into authentic `victory` -> hold
+ *    celebration poses standing on a luminous Spira Sanctuary Dais right beside the crystal ledger.
+ *  - Displays a glowing 3D Fayth Crystal Sphere Monument as an instant placeholder while GLBs
+ *    stream in (or permanently if a load fails or for unsupported rosters).
+ *  - Bathed in golden-sapphire / violet-gold 3-point studio rim lighting, real PCFSoftShadowMap
+ *    shadows, biome-matched SpiraStudioEnv IBL, animated GLSL sky dome, volumetric shafts & spirit motes.
  */
 
 import {
   AdditiveBlending,
+  AnimationAction,
+  AnimationClip,
+  AnimationMixer,
   BufferGeometry,
   Color,
   CylinderGeometry,
@@ -23,9 +26,12 @@ import {
   Group,
   HemisphereLight,
   IcosahedronGeometry,
+  LoopOnce,
+  LoopRepeat,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   OctahedronGeometry,
   PerspectiveCamera,
   PlaneGeometry,
@@ -34,6 +40,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { App } from '../../app/App.ts';
@@ -41,9 +48,18 @@ import { readSetting } from '../../app/SaveData.ts';
 import { FLAGSHIP_3D_SET } from '../../app/screens/frontend/chapterGrid.ts';
 import type { Chapter } from '../../data/encounters.ts';
 import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { fetchGlb } from '../lake3d/load.ts';
+import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { skyPresetForChapter } from './Atlas3dBackdrop.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
-import { SpiraStudioEnv, updateBrotherhoodWater, type SpiraLookBiome } from './SpiraCharacterLook.ts';
+import { computePosedBox } from './Spira3dStage.ts';
+import {
+  patchSpiraPbr,
+  SpiraStudioEnv,
+  updateBrotherhoodWater,
+  type SpiraLookBiome,
+  type SpiraMaterialSurface,
+} from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import {
   loadSpiraHdActor,
@@ -62,6 +78,103 @@ import {
 
 const HERO_ID_SET: ReadonlySet<string> = new Set(SPIRA_HD_HEROES);
 const DEFAULT_FFX_TRIO: readonly SpiraHdHeroId[] = ['tidus', 'yuna', 'auron'];
+
+export type VictoryGullwingId = 'yuna' | 'rikku' | 'paine';
+
+const GULLWING_IDS: readonly VictoryGullwingId[] = ['yuna', 'rikku', 'paine'];
+const GULLWING_ID_SET: ReadonlySet<string> = new Set(GULLWING_IDS);
+
+interface GullwingVictorySpec {
+  readonly glbPath: string;
+  readonly height: number;
+  readonly slot: { readonly x: number; readonly z: number; readonly yaw: number; readonly shadowRadius: number };
+  readonly victoryLoop: readonly string[];
+  readonly fallbackClip: readonly string[];
+}
+
+/**
+ * Verified shipped armed Dressphere GLBs (< 25 MiB, allow-listed in `tools/dist-filter.mjs`).
+ * Dedicated V-formation slots + yaw offsets compensate for each heroine's native FFX-2 `WIN_01`
+ * torso orientation (Yuna -7°, Rikku +86°, Paine +122°) so all three face the camera cleanly with
+ * zero overlap inside the open right Results window (`57%..96%`).
+ */
+const GULLWING_VICTORY_SPECS: Readonly<Record<VictoryGullwingId, GullwingVictorySpec>> = {
+  yuna: {
+    glbPath: 'models-exp/yrp/dress/yuna-gunner/anims.glb',
+    height: 1.64,
+    slot: { x: 0.56, z: 0.54, yaw: -0.18, shadowRadius: 0.62 },
+    victoryLoop: ['WIN_01', 'WIN_00'],
+    fallbackClip: ['APPEAR_00', 'IDLE2'],
+  },
+  rikku: {
+    glbPath: 'models-exp/yrp/dress/rikku-thief/anims.glb',
+    height: 1.58,
+    slot: { x: -0.32, z: -0.34, yaw: -1.62, shadowRadius: 0.58 },
+    victoryLoop: ['WIN_01', 'WIN_00'],
+    fallbackClip: ['SEQ_001A10F8', 'IDLE2'],
+  },
+  paine: {
+    glbPath: 'models-exp/yrp/dress/paine-warrior/anims.glb',
+    height: 1.72,
+    slot: { x: 1.62, z: -0.34, yaw: -2.62, shadowRadius: 0.60 },
+    victoryLoop: ['WIN_01', 'WIN_00'],
+    fallbackClip: ['APPEAR_00', 'IDLE2'],
+  },
+};
+
+function isEmbeddedWeaponMesh(mesh: Mesh): boolean {
+  if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) return false;
+  let cur: Object3D | null = mesh;
+  while (cur) {
+    if (/(?:^|_)w\d{3}(?:_|$)|weapon/i.test(cur.name || '')) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function disposeVictoryObjectTree(root: Object3D, extraMaterials?: ReadonlyArray<{ dispose(): void }>): void {
+  disposeSkeletonsUnder(root);
+  const geometries = new Set<{ dispose(): void }>();
+  const materials = new Set<{ dispose(): void }>();
+  const textures = new Set<{ dispose(): void }>();
+  const collectTex = (mat: unknown): void => {
+    const std = mat as Partial<MeshStandardMaterial> | null;
+    if (!std) return;
+    for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap, std.aoMap, std.alphaMap]) {
+      if (tex && typeof tex.dispose === 'function') textures.add(tex);
+    }
+  };
+  if (extraMaterials) {
+    for (const m of extraMaterials) {
+      materials.add(m);
+      collectTex(m);
+    }
+  }
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (m) {
+        materials.add(m);
+        collectTex(m);
+      }
+    }
+  });
+  for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  for (const t of textures) t.dispose();
+  root.removeFromParent();
+}
+
+interface VictoryActorRig {
+  readonly id: string;
+  readonly root: Group;
+  readonly slot: (typeof TRIO_SLOTS)[number];
+  update(dt: number, frozen: boolean): void;
+  dispose(): void;
+}
 
 const DAIS_X = 0.60;
 const DAIS_Z = -0.08;
@@ -143,6 +256,26 @@ export function resolveVictoryHeroIds(
   return picked.length > 0 ? picked : DEFAULT_FFX_TRIO;
 }
 
+/**
+ * Map a chapter's game and party roster onto authentic FFX-2 Gullwings IDs (`models-exp/yrp/dress/<dress>/anims.glb`).
+ * Returns an empty list for non-FFX-2 chapters.
+ */
+export function resolveVictoryGullwingIds(
+  game: string,
+  memberIds: readonly string[],
+): readonly VictoryGullwingId[] {
+  if (game !== 'ffx2') return [];
+  const picked: VictoryGullwingId[] = [];
+  for (const raw of memberIds) {
+    const id = raw.toLowerCase();
+    if (GULLWING_ID_SET.has(id) && !picked.includes(id as VictoryGullwingId)) {
+      picked.push(id as VictoryGullwingId);
+      if (picked.length >= 3) break;
+    }
+  }
+  return picked.length > 0 ? picked : GULLWING_IDS;
+}
+
 function biomeForChapter(chapterId: string, isFfx2: boolean): SpiraLookBiome {
   if (isFfx2 || chapterId === 'ffx2-bahamut') return 'bevelle';
   if (chapterId === 'evrae-airship') return 'fahrenheit';
@@ -156,6 +289,7 @@ export class Victory3dBackdrop {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(34, 16 / 9, 0.15, 360);
   readonly heroIds: readonly SpiraHdHeroId[];
+  readonly gullwingIds: readonly VictoryGullwingId[];
 
   private readonly sky: SpiraSkyDomeHandle;
   private readonly studioEnv: SpiraStudioEnv;
@@ -168,7 +302,7 @@ export class Victory3dBackdrop {
   private readonly crystalShards: Array<{ mesh: Mesh; angle: number; radius: number; height: number; speed: number }> = [];
   private readonly crystalCore: Mesh;
   private readonly crystalShell: Mesh;
-  private readonly heroModels: Array<{ id: SpiraHdHeroId; model: SpiraHdActorModel; slot: (typeof TRIO_SLOTS)[number] }> = [];
+  private readonly partyRigs: VictoryActorRig[] = [];
   private readonly geometries: BufferGeometry[] = [];
   private readonly materials: Array<{ dispose(): void }> = [];
   private readonly lights: Array<{ dispose(): void }> = [];
@@ -183,6 +317,7 @@ export class Victory3dBackdrop {
     this.silent = opts.silent === true;
     const lowEffects = opts.lowEffects === true;
     this.heroIds = resolveVictoryHeroIds(opts.game, opts.memberIds);
+    this.gullwingIds = resolveVictoryGullwingIds(opts.game, opts.memberIds);
 
     const preset = skyPresetForChapter(opts.chapterId);
     const skyTheme = SPIRA_SKY_THEMES[preset];
@@ -407,9 +542,13 @@ export class Victory3dBackdrop {
     this.camera.position.set(-1.54, 1.66, 7.45);
     this.camera.lookAt(-1.48, 1.06, -0.08);
 
-    // 6. Stream the victorious FFX HD party trio concurrently
-    if (this.heroIds.length > 0 && typeof fetch === 'function') {
-      void this.streamPartyTrio(biome).catch(() => undefined);
+    // 6. Stream the victorious FFX HD party trio OR FFX-2 Gullwings trio concurrently
+    if (typeof fetch === 'function') {
+      if (this.heroIds.length > 0) {
+        void this.streamPartyTrio(biome).catch(() => undefined);
+      } else if (this.gullwingIds.length > 0) {
+        void this.streamGullwingsTrio(biome).catch(() => undefined);
+      }
     }
   }
 
@@ -438,7 +577,14 @@ export class Victory3dBackdrop {
       item.model.notePose('victory', false, false, true, 1);
       item.model.update(item.idx * 0.14, false);
       this.scene.add(item.model.root);
-      this.heroModels.push({ id: item.id, model: item.model, slot });
+      const model: SpiraHdActorModel = item.model;
+      this.partyRigs.push({
+        id: item.id,
+        root: model.root,
+        slot,
+        update: (dt, frozen) => model.update(dt, frozen),
+        dispose: () => model.dispose(),
+      });
       placedCount++;
     }
 
@@ -446,6 +592,167 @@ export class Victory3dBackdrop {
     if (placedCount > 0) {
       this.crystalMonument.visible = false;
     }
+  }
+
+  private async streamGullwingsTrio(biome: SpiraLookBiome): Promise<void> {
+    const loader = new GLTFLoader();
+    const base = spiraBaseUrl();
+    const loaded = await Promise.all(
+      this.gullwingIds.map(async (id, idx) => {
+        const spec = GULLWING_VICTORY_SPECS[id];
+        const bytes = await fetchGlb(`${base}${spec.glbPath}`);
+        if (!bytes || this.disposed) return { id, idx, parsed: null };
+        try {
+          const gltf = await loader.parseAsync(bytes, '');
+          return { id, idx, parsed: { scene: gltf.scene, animations: gltf.animations } };
+        } catch (err) {
+          console.warn(`[victory-3d] failed to parse ${spec.glbPath}:`, err);
+          return { id, idx, parsed: null };
+        }
+      }),
+    );
+    if (this.disposed) {
+      for (const item of loaded) {
+        if (item.parsed) disposeVictoryObjectTree(item.parsed.scene);
+      }
+      return;
+    }
+
+    let placedCount = 0;
+    for (const item of loaded) {
+      if (!item.parsed) continue;
+      const spec = GULLWING_VICTORY_SPECS[item.id];
+      const rig = this.buildGullwingVictoryRig(item.id, spec, item.parsed.scene, item.parsed.animations, biome, spec.slot, item.idx);
+      this.scene.add(rig.root);
+      this.partyRigs.push(rig);
+      placedCount++;
+    }
+
+    if (placedCount > 0) {
+      this.crystalMonument.visible = false;
+    }
+  }
+
+  private buildGullwingVictoryRig(
+    id: VictoryGullwingId,
+    spec: GullwingVictorySpec,
+    bodyScene: Object3D,
+    animations: readonly AnimationClip[],
+    biome: SpiraLookBiome,
+    slot: (typeof TRIO_SLOTS)[number],
+    idx: number,
+  ): VictoryActorRig {
+    const clonedMaterials: Array<{ dispose(): void }> = [];
+    const weaponMeshes: Mesh[] = [];
+
+    bodyScene.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const isWeapon = isEmbeddedWeaponMesh(mesh);
+      if (isWeapon) weaponMeshes.push(mesh);
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const cloned = rawMats.map((m) => {
+        const cm = m.clone();
+        const std = cm as MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          std.side = DoubleSide;
+          if (std.map) std.map.anisotropy = 8;
+          std.roughness = isWeapon ? 0.30 : Math.max(0.88, std.roughness || 0.92);
+          std.metalness = isWeapon ? 0.72 : 0.0;
+          if (std.map && !isWeapon) {
+            std.emissive.setRGB(0.08, 0.08, 0.08);
+            std.emissiveMap = std.map;
+            std.emissiveIntensity = 1.0;
+          }
+          const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+          const surface: SpiraMaterialSurface | undefined = isWeapon
+            ? 'weapon'
+            : (/cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
+          patchSpiraPbr(std, { biome, role: 'hero', ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr: false });
+          clonedMaterials.push(std);
+        } else {
+          clonedMaterials.push(cm);
+        }
+        return cm;
+      });
+      mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
+    });
+
+    const clips = new Map<string, AnimationClip>();
+    for (const c of animations) clips.set(c.name, c);
+    const pickClip = (candidates: readonly string[]): AnimationClip | null => {
+      for (const name of candidates) {
+        const found = clips.get(name);
+        if (found) return found;
+      }
+      return animations[0] ?? null;
+    };
+
+    const mixer = animations.length > 0 ? new AnimationMixer(bodyScene) : null;
+    let activeAction: AnimationAction | null = null;
+    const playClip = (clip: AnimationClip | null, loop: boolean, fade = 0): void => {
+      if (!mixer || !clip) return;
+      const next = mixer.clipAction(clip);
+      next.reset();
+      next.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
+      next.clampWhenFinished = !loop;
+      next.setEffectiveWeight(1);
+      next.setEffectiveTimeScale(1);
+      if (activeAction && activeAction !== next && fade > 0) {
+        activeAction.fadeOut(fade);
+        next.fadeIn(fade);
+      } else if (activeAction && activeAction !== next) {
+        activeAction.stop();
+      }
+      next.play();
+      activeAction = next;
+    };
+
+    // Pose directly in the settled FFX-2 victory celebration hold (`WIN_01`) BEFORE measuring
+    // `computePosedBox` so root-bone XZ drift (e.g. Rikku's +14-unit WIN_00 leap) is cancelled
+    // cleanly, standing height is exact, and both boots ground squarely on y = 0!
+    const winClip = pickClip([...spec.victoryLoop, ...spec.fallbackClip]);
+    if (mixer && winClip) {
+      playClip(winClip, true, 0);
+      mixer.update(0.12 + idx * 0.14);
+    }
+
+    for (const wm of weaponMeshes) wm.visible = false;
+    const box = computePosedBox(bodyScene);
+    for (const wm of weaponMeshes) wm.visible = true;
+
+    const root = new Group();
+    root.name = `victory-gullwing:${id}`;
+    const yawGroup = new Group();
+    const fitGroup = new Group();
+    if (!box.isEmpty()) {
+      const size = box.getSize(new Vector3());
+      const center = box.getCenter(new Vector3());
+      const scale = spec.height / Math.max(size.y, 0.1);
+      bodyScene.position.set(-center.x, -box.min.y, -center.z);
+      fitGroup.scale.setScalar(scale);
+    }
+    fitGroup.add(bodyScene);
+    yawGroup.rotation.y = slot.yaw;
+    yawGroup.add(fitGroup);
+    root.position.set(slot.x, 0, slot.z);
+    root.add(yawGroup);
+
+    return {
+      id: `gullwing-${id}`,
+      root,
+      slot,
+      update: (dt, frozen) => {
+        if (mixer && !frozen) mixer.update(dt);
+      },
+      dispose: () => {
+        mixer?.stopAllAction();
+        disposeVictoryObjectTree(root, clonedMaterials);
+      },
+    };
   }
 
   resize(width: number, height: number): void {
@@ -501,8 +808,8 @@ export class Victory3dBackdrop {
       this.shadows.endFrame();
     } else {
       this.shadows.beginFrame();
-      for (const h of this.heroModels) {
-        h.model.update(reducedMotion ? 0 : step, reducedMotion);
+      for (const h of this.partyRigs) {
+        h.update(reducedMotion ? 0 : step, reducedMotion);
         this.shadows.sync(h.id, h.slot.x, 0, h.slot.z, h.slot.shadowRadius, 1.0);
       }
       this.shadows.endFrame();
@@ -525,8 +832,8 @@ export class Victory3dBackdrop {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const h of this.heroModels) h.model.dispose();
-    this.heroModels.length = 0;
+    for (const h of this.partyRigs) h.dispose();
+    this.partyRigs.length = 0;
     this.shadows.dispose();
     this.pyreflies.dispose();
     this.shafts.dispose();
@@ -555,7 +862,8 @@ export function mountVictory3dBackdrop(
   chapter: Chapter | undefined,
 ): Victory3dHandle | null {
   const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
-  if (!victory || !hasRenderer || typeof document === 'undefined' || !FLAGSHIP_3D_SET.has(chapterId) || classic2dForced()) {
+  const supportedChapter = FLAGSHIP_3D_SET.has(chapterId) || chapterId === 'exp-yrp-3d';
+  if (!victory || !hasRenderer || typeof document === 'undefined' || !supportedChapter || classic2dForced()) {
     return null;
   }
 

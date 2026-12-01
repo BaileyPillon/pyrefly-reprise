@@ -276,6 +276,7 @@ export class ResultsScreen extends Screen {
       choice: this.choice,
       actionIndex: this.actionIndex,
       members: this.rows.map((r) => r.id),
+      victory3d: Boolean(this.victory3d),
       paid: { ap: this.opts.result.ap, exp: this.opts.result.exp, gil: this.opts.result.gil, countProgress: this.countProgress() },
     };
   }
