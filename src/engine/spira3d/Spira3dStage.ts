@@ -346,7 +346,7 @@ class SpiraAnimatedModel {
   ) {
     this.root.name = `spira-model:${id}`;
 
-    // Prepare materials — clean Square Enix PBR + real shadow casting (zero double-rim or flat emissive washout!)
+    // Prepare matte-filmic boss/Aeon materials + real shadow casting (metallic artifacts stay crisp, organic hides stay matte!)
     scene.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
@@ -368,15 +368,15 @@ class SpiraAnimatedModel {
               std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, 1.2);
             }
           } else {
-            std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.62));
-            std.metalness = Math.min(0.24, std.metalness || 0.08);
+            std.roughness = Math.max(0.86, std.roughness || 0.90);
+            std.metalness = std.metalness >= 0.45 ? std.metalness : 0.0;
             if (std.map && emissiveLift > 0.04) {
               std.emissive.setRGB(emissiveLift * 0.4, emissiveLift * 0.4, emissiveLift * 0.4);
               std.emissiveMap = std.map;
               std.emissiveIntensity = 1.0;
             }
           }
-          const skinBoost = /sss|skin|face|flesh/i.test(std.name || '');
+          const skinBoost = /(?:^|[^a-z])(?:sss|skin|face|flesh)(?:[^a-z]|$)/i.test(std.name || '');
           patchSpiraPbr(std, { biome, role: 'boss', skinBoost, hasAuthoredPbr });
           this.materials.push({
             mat: std,

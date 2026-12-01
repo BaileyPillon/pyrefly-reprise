@@ -169,8 +169,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   stage.key.shadow.bias = -0.0005;
   stage.key.shadow.normalBias = 0.025;
   group.add(stage.group);
-  // Path A Spira 3D polish: luminous aurora pyreflies, world-space 3D battle VFX, and front hero fill so Wendigo & Guardians read crisply
-  const heroFill = new DirectionalLight(0xcbe8ff, 1.05);
+  // Path A Spira 3D polish: luminous aurora pyreflies, world-space 3D battle VFX, and gentle matte front hero fill
+  const heroFill = new DirectionalLight(0xcbe8ff, 0.55);
   heroFill.position.set(5, 9, 15);
   const pyreflies = new SpiraPyreflies({ theme: 'macalania', count: opts.quality === 'low' ? 90 : 190, radius: 15, height: 9, center: [0.5, 0, -2.5] });
   const vfx = new Spira3dVfx('ffx');
@@ -245,7 +245,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
         vfx.setActiveAnchor(pos);
         const vKind = classifyAbilityVfx(abilityId, kind, actorId);
         if (kind === 'summon') {
-          glyphs.spawnSummonPillar(pos, 1.35);
+          glyphs.spawnSummonPillar(pos, 0.92);
         } else if (kind === 'cast' || kind === 'overdrive' || vKind === 'fire' || vKind === 'ice' || vKind === 'thunder' || vKind === 'water' || vKind === 'heal' || vKind === 'buff') {
           glyphs.spawnCastGlyph(pos, classifyFaythSchool(abilityId, kind, 'ffx'), kind === 'overdrive' ? 1.4 : 1.05);
         }
@@ -305,7 +305,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
           filmic: true,
           exposure: 1.06,
           bloomThreshold: 1.08,
-          bloomStrength: 0.32,
+          bloomStrength: 0.22,
           anamorphic: 0.24,
           anamorphicTint: [0.68, 0.96, 1.0],
           sunGlow: [0.58, 0.80, 0.075],

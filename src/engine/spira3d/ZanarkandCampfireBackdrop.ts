@@ -340,7 +340,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   group.add(sky.mesh);
 
   // Calibrated twilight moonlight + sunset horizon rim + real 2048x2048 shadows
-  const moonKey = new DirectionalLight(0xb8d4ff, 1.9);
+  const moonKey = new DirectionalLight(0xb8d4ff, 1.55);
   moonKey.position.set(-14, 20, 14);
   moonKey.castShadow = true;
   moonKey.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
@@ -353,9 +353,9 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   moonKey.shadow.bias = -0.0005;
   moonKey.shadow.normalBias = 0.025;
 
-  const horizonRim = new DirectionalLight(0xffa458, 2.35);
+  const horizonRim = new DirectionalLight(0xffa458, 1.6);
   horizonRim.position.set(16, 11, -24);
-  const hemi = new HemisphereLight(0x7c8fd6, 0x38263b, 1.05);
+  const hemi = new HemisphereLight(0x7c8fd6, 0x38263b, 0.95);
   group.add(moonKey, horizonRim, hemi);
 
   // World anchor for the iconic cliffside campfire (aligned directly to real stage-zkrn00 FBXASC057_0Shape!)
@@ -437,7 +437,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     group.add(heat);
   }
 
-  const fireLight = new PointLight(0xff842e, 15.5, 24, 1.42);
+  const fireLight = new PointLight(0xff842e, 11.8, 24, 1.42);
   fireLight.position.set(FIRE_X, 1.12, FIRE_Z);
   fireLight.castShadow = !lowEffects;
   if (!lowEffects) {
@@ -447,7 +447,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     fireLight.shadow.bias = -0.0012;
     fireLight.shadow.normalBias = 0.025;
   }
-  const cliffWarmBounce = new PointLight(0xff9c4c, 5.2, 26, 1.4);
+  const cliffWarmBounce = new PointLight(0xff9c4c, 3.4, 26, 1.4);
   cliffWarmBounce.position.set(FIRE_X - 0.8, 2.3, FIRE_Z + 3.6);
   const brotherhoodGlint = new PointLight(0x6ae6ff, 3.4, 6.2, 1.5);
   brotherhoodGlint.position.set(FIRE_X + 1.15, 1.05, FIRE_Z + 0.65);
@@ -500,7 +500,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const yunaStaff = new Group();
   yunaStaff.name = 'spira:yuna-summoner-staff';
   const staffWoodMat = trackMat(
-    new MeshStandardMaterial({ color: 0x4b2a1c, roughness: 0.44, metalness: 0.12 }),
+    new MeshStandardMaterial({ color: 0x4b2a1c, roughness: 0.68, metalness: 0.02 }),
   );
   const staffGoldMat = trackMat(
     new MeshStandardMaterial({
@@ -512,7 +512,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     }),
   );
   const staffSilkMat = trackMat(
-    new MeshStandardMaterial({ color: 0xd94b6b, roughness: 0.56, metalness: 0.08, side: DoubleSide }),
+    new MeshStandardMaterial({ color: 0xd94b6b, roughness: 0.92, metalness: 0.0, side: DoubleSide }),
   );
   const staffOrbMat = trackMat(
     new MeshStandardMaterial({
@@ -523,9 +523,9 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       emissiveIntensity: 1.45,
     }),
   );
-  patchSpiraPbr(staffWoodMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
-  patchSpiraPbr(staffGoldMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
-  patchSpiraPbr(staffSilkMat, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+  patchSpiraPbr(staffWoodMat, { biome: 'campfire', role: 'hero', surface: 'leather', hasAuthoredPbr: true });
+  patchSpiraPbr(staffGoldMat, { biome: 'campfire', role: 'hero', surface: 'metal', hasAuthoredPbr: true });
+  patchSpiraPbr(staffSilkMat, { biome: 'campfire', role: 'hero', surface: 'cloth', hasAuthoredPbr: true });
 
   const addStaffPart = (geo: BufferGeometry, mat: MeshStandardMaterial, pos: [number, number, number], rot?: [number, number, number], scale?: [number, number, number]): Mesh => {
     const m = new Mesh(trackGeo(geo), mat);
@@ -670,11 +670,13 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
               std.side = DoubleSide;
+              if (std.map) std.map.anisotropy = 8;
+              if (std.normalMap) std.normalMap.anisotropy = 8;
               if (std.emissiveMap) {
                 std.emissive.setRGB(1, 1, 1);
                 std.emissiveIntensity = 1.45;
               }
-              patchSpiraPbr(std, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+              patchSpiraPbr(std, { biome: 'campfire', role: 'hero', surface: 'weapon', hasAuthoredPbr: true });
               if (rel.includes('tidus-weapon')) patchBrotherhoodWater(std);
             }
           }
@@ -742,7 +744,10 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
               std.side = DoubleSide;
-              patchSpiraPbr(std, { biome: 'campfire', role: 'hero', hasAuthoredPbr: true });
+              if (std.map) std.map.anisotropy = 8;
+              if (std.normalMap) std.normalMap.anisotropy = 8;
+              const skinBoost = /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+              patchSpiraPbr(std, { biome: 'campfire', role: 'hero', skinBoost, hasAuthoredPbr: true });
               heroMatSet.add(std);
             }
           }
@@ -932,15 +937,15 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         h.focusWeight += ((isFocused ? 1 : 0) - h.focusWeight) * focusFadeStep;
         if (h.focusWeight > 0.003 || prevWeight > 0.003) {
           const emberPulse = Math.max(0, Math.sin(clock * 5.2 + h.phase) * 0.5 + 0.5) * 0.35 + flicker * 0.65;
-          const highlight = h.focusWeight * (0.065 + 0.075 * emberPulse);
+          const highlight = h.focusWeight * (0.02 + 0.024 * emberPulse);
           for (const ms of h.materials) {
             if (h.focusWeight <= 0.003) {
               ms.mat.emissive.copy(ms.baseEmissive);
               ms.mat.emissiveIntensity = ms.baseIntensity;
             } else {
-              scratchEmissive.copy(ms.baseEmissive).lerp(focusWarmColor, Math.min(0.45, highlight * 2.2));
+              scratchEmissive.copy(ms.baseEmissive).lerp(focusWarmColor, Math.min(0.28, highlight * 2.0));
               ms.mat.emissive.copy(scratchEmissive);
-              ms.mat.emissiveIntensity = Math.max(ms.baseIntensity, ms.baseIntensity + highlight * 0.9);
+              ms.mat.emissiveIntensity = Math.max(ms.baseIntensity, ms.baseIntensity + highlight * 0.7);
             }
           }
         }
@@ -960,9 +965,9 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         const tz = focusedSlot.wrapper.position.z + (dz / len) * 0.82;
         focusFireHighlight.position.lerp(scratchVec.set(tx, ty, tz), focusFadeStep * 1.4);
       }
-      focusFireHighlight.intensity = focusLightStrength * (3.6 + 1.55 * flicker);
+      focusFireHighlight.intensity = focusLightStrength * (1.65 + 0.65 * flicker);
 
-      fireLight.intensity = 15.6 * flicker;
+      fireLight.intensity = 11.8 * flicker;
       // Subtle dancing flame centroid makes sword, staff & guardian shadows breathe organically across the ground!
       fireLight.position.set(
         FIRE_X + Math.sin(clock * 6.3) * 0.075,

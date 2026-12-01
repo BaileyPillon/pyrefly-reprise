@@ -32,10 +32,10 @@ export const BENCH_SLOTS: readonly V3[] = [
  */
 export const RIGS: Readonly<Record<string, RigData>> = {
   intro: { position: [-3.6, 2.2, 13.2], lookAt: [0.9, 2.0, -3.2], fov: 30, sway: 1.4 },
-  idle: { position: [0.0, 2.05, 10.6], lookAt: [0.75, 1.85, -1.8], fov: 32 },
-  action: { position: [0.3, 1.9, 9.7], lookAt: [1.25, 1.8, -1.9], fov: 32, sway: 0.7 },
-  party: { position: [0.6, 1.7, 7.7], lookAt: [-0.3, 1.3, 1.1], fov: 32, sway: 0.7 },
-  enemy: { position: [1.4, 1.9, 6.2], lookAt: [2.4, 1.9, -4.2], fov: 32, sway: 0.7 },
+  idle: { position: [9.0, 2.6, 8.9], lookAt: [-0.1, 1.55, -1.45], fov: 35 },
+  action: { position: [8.2, 2.3, 8.2], lookAt: [0.35, 1.55, -1.65], fov: 35, sway: 0.7 },
+  party: { position: [4.2, 1.85, 6.4], lookAt: [0.1, 1.25, 0.9], fov: 33, sway: 0.7 },
+  enemy: { position: [5.4, 2.1, 4.8], lookAt: [2.4, 1.9, -4.0], fov: 33, sway: 0.7 },
   victory: { position: [-1.6, 2.6, 12.0], lookAt: [0.4, 1.1, -1.6], fov: 32, sway: 1.2 },
   'ice-break': { position: [-0.6, 13.5, 14.5], lookAt: [0.6, 0.0, -2.0], fov: 38, sway: 0.4 },
   /** The opening flight's first key: the story's pre scene parks the camera here, fades in, and the flight starts from the same place (`OPENING`). */
@@ -73,8 +73,8 @@ export const OPENING: Flight = {
     { t: 0.0, pos: [-26, 19, 30], look: [3, 9, -30], fov: 46 },
     { t: 1.7, pos: [-17, 9.5, 22], look: [2, 4.5, -14], fov: 42 },
     { t: 3.3, pos: [-7.5, 0.85, 14.5], look: [0.5, 1.3, -3], fov: 36, roll: -3 },
-    { t: 4.9, pos: [-2.2, 0.95, 12.6], look: [1.6, 2.2, -4.5], fov: 33, roll: 1.5 },
-    { t: 6.6, pos: [0.0, 2.05, 10.6], look: [0.75, 1.85, -1.8], fov: 32, roll: 0 },
+    { t: 4.9, pos: [2.4, 1.05, 11.2], look: [0.55, 1.85, -2.2], fov: 35, roll: 1.5 },
+    { t: 6.6, pos: [9.0, 2.6, 8.9], look: [-0.1, 1.55, -1.45], fov: 35, roll: 0 },
   ],
 };
 

@@ -83,6 +83,34 @@ const SHOCKWAVE_FRAG = /* glsl */ `
   }
 `;
 
+const OVERDRIVE_FRESNEL_VERT = /* glsl */ `
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const OVERDRIVE_FRESNEL_FRAG = /* glsl */ `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uOpacity;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  void main() {
+    // Pure grazing-edge Fresnel halo: 0.0 across the interior so hero face & weapon stay 100% clear!
+    float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+    float rim = pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.6);
+    float alpha = rim * uOpacity;
+    if (alpha < 0.01) discard;
+    vec3 col = mix(uColorB, uColorA, smoothstep(0.18, 0.9, rim));
+    gl_FragColor = vec4(col * 1.12, alpha);
+  }
+`;
+
 export type VfxKind =
   | 'slash'
   | 'fire'
@@ -1068,24 +1096,60 @@ export class Spira3dVfx {
     const primary = this.game === 'ffx2' ? 0xf7a8e0 : 0xffdf78;
     const secondary = this.game === 'ffx2' ? 0x99f2ff : 0x70e4ff;
 
-    const orbMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false });
-    const orb = new Mesh(this.orbGeo, orbMat);
-    orb.position.copy(center);
-    g.add(orb);
+    // Edge-only Fresnel aura shell: transparent across the center so the hero's face & weapon stay crystal-clear
+    const auraMat = new ShaderMaterial({
+      vertexShader: OVERDRIVE_FRESNEL_VERT,
+      fragmentShader: OVERDRIVE_FRESNEL_FRAG,
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      uniforms: {
+        uColorA: { value: new Color(primary) },
+        uColorB: { value: new Color(secondary) },
+        uOpacity: { value: 0.58 },
+      },
+    });
+    const aura = new Mesh(this.orbGeo, auraMat);
+    aura.position.copy(center);
+    g.add(aura);
 
-    const domeMat = new MeshBasicMaterial({ color: secondary, transparent: true, opacity: 0.7, wireframe: true, blending: AdditiveBlending, depthWrite: false });
-    const dome = new Mesh(this.domeGeo, domeMat);
-    dome.position.copy(center);
-    g.add(dome);
+    // Twin sleek counter-spinning tilted orbital energy rings framing the hero cleanly
+    const haloAMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
+    const haloA = new Mesh(this.auraRingGeo, haloAMat);
+    haloA.position.copy(center);
+    haloA.rotation.set(0.55, 0, 0.34);
+    g.add(haloA);
 
-    const ringMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const haloBMat = new MeshBasicMaterial({ color: secondary, transparent: true, opacity: 0.62, blending: AdditiveBlending, depthWrite: false });
+    const haloB = new Mesh(this.auraRingGeo, haloBMat);
+    haloB.position.copy(center);
+    haloB.rotation.set(-0.58, 0.4, -0.38);
+    g.add(haloB);
+
+    // Crisp rising golden & azure Limit Break sparks spiraling outside the hero silhouette
+    const sparkGoldMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false });
+    const sparkCyanMat = new MeshBasicMaterial({ color: secondary, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false });
+    const sparks: Array<{ mesh: Mesh; ang: number; phase: number; speed: number; radius: number }> = [];
+    for (let i = 0; i < 20; i++) {
+      const m = new Mesh(this.shardGeo, i % 3 === 0 ? sparkCyanMat : sparkGoldMat);
+      sparks.push({
+        mesh: m,
+        ang: (i / 20) * Math.PI * 2 + (i % 2) * 0.16,
+        phase: (i * 0.17) % 1,
+        speed: 0.85 + (i % 4) * 0.16,
+        radius: 0.76 + (i % 3) * 0.24,
+      });
+      g.add(m);
+    }
+
+    const ringMat = new MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.78, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
     const ring = new Mesh(this.shockRingGeo, ringMat);
     ring.position.copy(floor);
     ring.rotation.x = -Math.PI / 2;
     g.add(ring);
 
-    const light = new PointLight(new Color(primary).getHex(), 12.0, 22 * scale);
-    light.position.copy(center);
+    const light = new PointLight(new Color(primary).getHex(), 4.0, 14 * scale);
+    light.position.set(center.x, center.y + 0.35, center.z);
     g.add(light);
 
     this.addBurst({
@@ -1095,19 +1159,42 @@ export class Spira3dVfx {
       duration: 1.25,
       update: (p) => {
         const pulse = Math.sin(p * Math.PI);
-        orb.scale.setScalar((0.6 + p * 2.6) * scale);
-        orbMat.opacity = pulse * 0.75;
-        dome.scale.setScalar((0.8 + p * 3.1) * scale);
-        dome.rotation.y = p * 4.5;
-        dome.rotation.x = p * 2.2;
-        domeMat.opacity = pulse * 0.65;
-        ring.scale.setScalar((0.8 + p * 5.2) * scale);
-        ringMat.opacity = Math.max(0, 0.92 * (1 - p));
-        light.intensity = 12.0 * pulse;
+        aura.scale.setScalar((1.15 + p * 2.15) * scale);
+        auraMat.uniforms['uOpacity']!.value = pulse * 0.56;
+
+        haloA.scale.setScalar((1.25 + p * 1.65) * scale);
+        haloA.rotation.y = p * 5.2;
+        haloA.rotation.z = 0.34 + p * 1.4;
+        haloAMat.opacity = pulse * 0.72;
+
+        haloB.scale.setScalar((1.05 + p * 1.95) * scale);
+        haloB.rotation.y = -p * 4.6;
+        haloB.rotation.x = -0.58 - p * 1.2;
+        haloBMat.opacity = pulse * 0.62;
+
+        sparkGoldMat.opacity = Math.max(0, pulse * 0.95);
+        sparkCyanMat.opacity = Math.max(0, pulse * 0.85);
+        for (let i = 0; i < sparks.length; i++) {
+          const sp = sparks[i]!;
+          const t = (p * sp.speed + sp.phase) % 1;
+          const a = sp.ang + p * 3.8;
+          const r = (sp.radius + t * 0.55) * scale;
+          const s = (1 - t * 0.55) * scale;
+          sp.mesh.position.set(floor.x + Math.cos(a) * r, floor.y + (0.12 + t * 2.55) * scale, floor.z + Math.sin(a) * r);
+          sp.mesh.scale.set(0.15 * s, 0.5 * s, 0.15 * s);
+          sp.mesh.rotation.y = -a;
+        }
+
+        ring.scale.setScalar((0.85 + p * 4.6) * scale);
+        ringMat.opacity = Math.max(0, 0.78 * (1 - p));
+        light.intensity = 4.0 * pulse;
       },
       dispose: () => {
-        orbMat.dispose();
-        domeMat.dispose();
+        auraMat.dispose();
+        haloAMat.dispose();
+        haloBMat.dispose();
+        sparkGoldMat.dispose();
+        sparkCyanMat.dispose();
         ringMat.dispose();
       },
     });

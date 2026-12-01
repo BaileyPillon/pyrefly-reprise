@@ -201,8 +201,8 @@ export class Victory3dBackdrop {
     };
     this.scene.add(this.sky.mesh);
 
-    // 2. Dramatic Golden-Sapphire 3-Point Studio Rim Lighting + Real Shadows
-    const keyLight = new DirectionalLight(isFfx2 ? 0xf4e8ff : 0xfff1d6, this.silent ? 2.15 : 2.65);
+    // 2. Calibrated Golden-Sapphire 3-Point Filmic Studio Lighting + Real Shadows
+    const keyLight = new DirectionalLight(isFfx2 ? 0xf4e8ff : 0xfff1d6, this.silent ? 1.85 : 2.15);
     keyLight.position.set(-4.2, 8.4, 6.4);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
@@ -216,20 +216,20 @@ export class Victory3dBackdrop {
     keyLight.shadow.normalBias = 0.025;
     keyLight.target.position.set(DAIS_X, 0.9, DAIS_Z);
 
-    const rimSapphire = new DirectionalLight(isFfx2 ? 0xdca8ff : 0x72dcff, this.silent ? 2.2 : 2.75);
+    const rimSapphire = new DirectionalLight(isFfx2 ? 0xdca8ff : 0x72dcff, this.silent ? 1.35 : 1.65);
     rimSapphire.position.set(6.2, 5.2, -5.8);
     rimSapphire.target.position.set(DAIS_X, 1.0, DAIS_Z);
 
-    const rimGold = new DirectionalLight(isFfx2 ? 0xffa6d8 : 0xffcf74, this.silent ? 1.35 : 2.05);
+    const rimGold = new DirectionalLight(isFfx2 ? 0xffa6d8 : 0xffcf74, this.silent ? 1.05 : 1.35);
     rimGold.position.set(-4.8, 4.4, -5.0);
     rimGold.target.position.set(DAIS_X, 1.0, DAIS_Z);
 
-    const portraitFill = new DirectionalLight(0xd2e8ff, 0.98);
+    const portraitFill = new DirectionalLight(0xd2e8ff, 0.9);
     portraitFill.position.set(1.8, 2.2, 6.2);
 
-    const hemi = new HemisphereLight(isFfx2 ? 0x9b8ce0 : 0x9ad4ff, isFfx2 ? 0x1b112c : 0x182542, 0.96);
+    const hemi = new HemisphereLight(isFfx2 ? 0x9b8ce0 : 0x9ad4ff, isFfx2 ? 0x1b112c : 0x182542, 0.92);
 
-    this.heroLight = new PointLight(isFfx2 ? 0xe0b4ff : 0xffe296, this.silent ? 2.4 : 3.6, 12, 1.35);
+    this.heroLight = new PointLight(isFfx2 ? 0xe0b4ff : 0xffe296, this.silent ? 1.5 : 2.1, 12, 1.35);
     this.heroLight.position.set(DAIS_X, 2.45, DAIS_Z + 1.15);
 
     this.scene.add(
@@ -469,7 +469,7 @@ export class Victory3dBackdrop {
 
     // Gentle celebratory studio light shimmer
     const shimmer = 1 + Math.sin(this.clock * 2.1) * 0.08;
-    this.heroLight.intensity = (this.silent ? 2.4 : 3.6) * shimmer;
+    this.heroLight.intensity = (this.silent ? 1.5 : 2.1) * shimmer;
 
     // Animate fallback Fayth Crystal Sphere Monument when visible
     if (this.crystalMonument.visible) {
@@ -582,10 +582,10 @@ export function mountVictory3dBackdrop(
     app!.renderer.applyPalette({
       name: 'spira-victory-3d',
       filmic: true,
-      exposure: silent ? 1.0 : 1.08,
+      exposure: silent ? 0.98 : 1.04,
       saturation: silent ? 0.96 : 1.06,
-      bloomThreshold: 1.05,
-      bloomStrength: silent ? 0.22 : 0.28,
+      bloomThreshold: 1.12,
+      bloomStrength: silent ? 0.18 : 0.22,
       bloomRadius: 0.58,
       vignette: 0.22,
       vignetteRadius: 0.86,

@@ -75,6 +75,16 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '89',
+    date: '2026-11-30',
+    lines: [
+      { tag: 'Both', text: 'Natural matte filmic skin, cloth, hair, and organic boss shading across every 3D hero, boss, campfire vigil, Bestiary, and Victory stage while keeping metallic armor and Brotherhood crisp.' },
+      { tag: 'Both', text: 'Widened battlefield staging across all Flagship 3D arenas so party heroes and bosses face off across an open battleground with clear sightlines and room for melee sprints.' },
+      { tag: 'FFX', text: 'Rebuilt 3D battle camera choreography for neutral framing, melee tracking, front-3/4 spell casts, heroic low-angle Aeon Summons, clamped front-arc Overdrives, telegraphs, and smooth returns to idle.' },
+      { tag: 'FFX', text: 'Upgraded Overdrive activation visuals to a clear Fresnel rim aura with twin orbital energy rings and rising sparks that keep heroes clearly visible throughout the strike.' },
+    ],
+  },
+  {
     release: '88',
     date: '2026-11-30',
     lines: [

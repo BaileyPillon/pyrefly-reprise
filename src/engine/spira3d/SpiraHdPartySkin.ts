@@ -29,7 +29,12 @@ import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { fetchGlb } from '../lake3d/load.ts';
 import { hidePaintedFigure, internalsOf, requestedPose, type PaintedInternals } from '../lake3d/skin.ts';
 import type { BeatListener } from '../lake3d/beats.ts';
-import { patchBrotherhoodWater, patchSpiraPbr, type SpiraLookBiome } from './SpiraCharacterLook.ts';
+import {
+  patchBrotherhoodWater,
+  patchSpiraPbr,
+  type SpiraLookBiome,
+  type SpiraMaterialSurface,
+} from './SpiraCharacterLook.ts';
 import { computePosedBox } from './Spira3dStage.ts';
 
 export type SpiraHdHeroId = 'tidus' | 'yuna' | 'auron' | 'kimahri' | 'wakka' | 'lulu' | 'rikku';
@@ -108,7 +113,7 @@ function isFoeId(id: string): id is SpiraHdFoeId {
   return (SPIRA_HD_FOES as readonly string[]).includes(id);
 }
 
-/** Prepare materials & dynamic shadow casting on a loaded FFX HD body or weapon root. */
+/** Prepare matte-filmic character/Aeon materials & metallic weapon materials with real shadow casting. */
 function prepareSpiraHdMaterials(
   root: Object3D,
   biome: SpiraLookBiome,
@@ -116,6 +121,7 @@ function prepareSpiraHdMaterials(
   isWeapon: boolean,
   records: MatRecord[],
   isBrotherhood = false,
+  isPlushWeapon = false,
 ): void {
   root.traverse((o) => {
     const mesh = o as Mesh;
@@ -140,10 +146,13 @@ function prepareSpiraHdMaterials(
         const hadEmissiveMap = Boolean(std.emissiveMap);
         if (hadEmissiveMap) {
           std.emissive.setRGB(1, 1, 1);
-          std.emissiveIntensity = isWeapon ? 1.35 : 1.05;
+          std.emissiveIntensity = isWeapon && !isPlushWeapon ? 1.35 : 1.05;
         }
-        const skinBoost = !isWeapon && /sss|skin|face|flesh|body/i.test(std.name || '');
-        patchSpiraPbr(std, { biome, role, skinBoost, hasAuthoredPbr: true });
+        const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+        const surface: SpiraMaterialSurface | undefined = isWeapon
+          ? (isPlushWeapon ? 'cloth' : 'weapon')
+          : undefined;
+        patchSpiraPbr(std, { biome, role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr: true });
         if (isBrotherhood) patchBrotherhoodWater(std);
         records.push({
           mat: std,
@@ -235,7 +244,7 @@ export class SpiraHdActorModel {
     // Mount authentic FFX HD weapon onto the exact skeleton hand bone
     if (weaponScene && isHeroId(id)) {
       const spec = SPIRA_HD_WEAPONS[id];
-      prepareSpiraHdMaterials(weaponScene, biome, 'hero', true, this.materials, id === 'tidus');
+      prepareSpiraHdMaterials(weaponScene, biome, 'hero', true, this.materials, id === 'tidus', id === 'lulu');
       const bone = bodyScene.getObjectByName(spec.attachNode);
       if (bone) {
         weaponScene.quaternion.set(spec.quat[0], spec.quat[1], spec.quat[2], spec.quat[3]);

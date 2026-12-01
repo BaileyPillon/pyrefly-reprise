@@ -49,6 +49,7 @@ import {
   SpiraStudioEnv,
   updateBrotherhoodWater,
   type SpiraLookBiome,
+  type SpiraMaterialSurface,
 } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { SpiraFaythGlyphs, type FaythGlyphSchool } from './SpiraFaythGlyphs.ts';
@@ -879,8 +880,8 @@ export class SpiraBestiaryBackdrop {
     };
     this.scene.add(this.sky.mesh);
 
-    // 2. Dramatic 3-Point Studio Key / Rim / Fill Lighting + Real Soft Shadows
-    this.keyLight = new DirectionalLight(0xfff5e8, 2.85);
+    // 2. Calibrated 3-Point Filmic Studio Key / Rim / Fill Lighting + Real Soft Shadows
+    this.keyLight = new DirectionalLight(0xfff5e8, 2.25);
     this.keyLight.position.set(3.8, 6.8, 5.2);
     this.keyLight.castShadow = true;
     const shadowSize = lowEffects ? 1024 : 2048;
@@ -894,15 +895,15 @@ export class SpiraBestiaryBackdrop {
     this.keyLight.shadow.bias = -0.0004;
     this.keyLight.shadow.normalBias = 0.02;
 
-    this.rimLight = new DirectionalLight(initial.accentHex, 2.45);
+    this.rimLight = new DirectionalLight(initial.accentHex, 1.5);
     this.rimLight.position.set(-4.6, 4.4, -4.8);
 
-    this.fillLight = new DirectionalLight(initial.secondaryHex, 1.15);
+    this.fillLight = new DirectionalLight(initial.secondaryHex, 0.95);
     this.fillLight.position.set(-4.2, 2.6, 4.0);
 
-    this.hemiLight = new HemisphereLight(0xb2dcff, 0x161d30, 0.98);
+    this.hemiLight = new HemisphereLight(0xb2dcff, 0x161d30, 0.94);
 
-    this.pedestalUpLight = new PointLight(initial.accentHex, 2.6, 7.5, 1.5);
+    this.pedestalUpLight = new PointLight(initial.accentHex, 1.75, 7.5, 1.5);
     this.pedestalUpLight.position.set(0, 0.42, 0.45);
 
     this.scene.add(this.keyLight, this.rimLight, this.fillLight, this.hemiLight, this.pedestalUpLight);
@@ -1122,7 +1123,7 @@ export class SpiraBestiaryBackdrop {
     const materials: Array<{ dispose(): void }> = [];
     const role: 'hero' | 'boss' = spec.category === 'boss' ? 'boss' : 'hero';
 
-    const prepTree = (tree: Object3D, isWeapon: boolean, isBrotherhood: boolean): void => {
+    const prepTree = (tree: Object3D, isWeapon: boolean, isBrotherhood: boolean, isPlushWeapon = false): void => {
       tree.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
@@ -1146,19 +1147,26 @@ export class SpiraBestiaryBackdrop {
             if (hasAuthoredPbr) {
               if (std.emissiveMap) {
                 std.emissive.setRGB(1, 1, 1);
-                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, isWeapon ? 1.35 : 1.15);
+                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, isWeapon && !isPlushWeapon ? 1.35 : 1.15);
               }
             } else {
-              std.roughness = Math.min(0.76, Math.max(0.32, std.roughness || 0.6));
-              std.metalness = Math.min(0.24, std.metalness || 0.08);
+              std.roughness = isWeapon && !isPlushWeapon
+                ? Math.min(0.45, Math.max(0.18, std.roughness || 0.32))
+                : Math.max(0.86, std.roughness || 0.90);
+              std.metalness = isWeapon && !isPlushWeapon
+                ? Math.max(0.55, std.metalness || 0.72)
+                : (std.metalness >= 0.45 ? std.metalness : 0.0);
               if (std.map) {
                 std.emissive.setRGB(0.14, 0.14, 0.14);
                 std.emissiveMap = std.map;
                 std.emissiveIntensity = 1.0;
               }
             }
-            const skinBoost = !isWeapon && /sss|skin|face|flesh|body/i.test(std.name || '');
-            patchSpiraPbr(std, { biome: 'studio', role, skinBoost, hasAuthoredPbr });
+            const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+            const surface: SpiraMaterialSurface | undefined = isWeapon
+              ? (isPlushWeapon ? 'cloth' : 'weapon')
+              : undefined;
+            patchSpiraPbr(std, { biome: 'studio', role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr });
             if (isBrotherhood) patchBrotherhoodWater(std);
             materials.push(std);
           } else {
@@ -1240,7 +1248,7 @@ export class SpiraBestiaryBackdrop {
     // Attach authentic FFX HD hand weapon onto Guardian skeleton hand bone
     if (weaponScene && spec.heroWeaponId) {
       const weaponSpec = SPIRA_HD_WEAPONS[spec.heroWeaponId];
-      prepTree(weaponScene, true, spec.heroWeaponId === 'tidus');
+      prepTree(weaponScene, true, spec.heroWeaponId === 'tidus', spec.heroWeaponId === 'lulu');
       const bone = bodyScene.getObjectByName(weaponSpec.attachNode);
       if (bone) {
         weaponScene.quaternion.set(weaponSpec.quat[0], weaponSpec.quat[1], weaponSpec.quat[2], weaponSpec.quat[3]);
@@ -1418,7 +1426,7 @@ export class SpiraBestiaryBackdrop {
     this.rimLight.color.copy(this.accentA);
     this.fillLight.color.copy(this.accentB);
     this.pedestalUpLight.color.copy(this.accentA);
-    this.pedestalUpLight.intensity = 2.4 + this.pulse * 2.1;
+    this.pedestalUpLight.intensity = 1.55 + this.pulse * 1.35;
 
     this.runeMat.uniforms['uTime']!.value = this.clock;
     (this.runeMat.uniforms['uColorA']!.value as Color).copy(this.accentA);

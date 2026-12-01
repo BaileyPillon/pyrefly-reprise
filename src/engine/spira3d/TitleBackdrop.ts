@@ -103,7 +103,10 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
               std.side = DoubleSide;
-              patchSpiraPbr(std, { biome: 'macalania', role: 'hero', hasAuthoredPbr: true });
+              if (std.map) std.map.anisotropy = 8;
+              if (std.normalMap) std.normalMap.anisotropy = 8;
+              const skinBoost = /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
+              patchSpiraPbr(std, { biome: 'macalania', role: 'hero', skinBoost, hasAuthoredPbr: true });
             }
           }
         });
@@ -224,11 +227,11 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     if (!env.ready) env.build(renderer, scene, camera);
   };
 
-  const key = new DirectionalLight(0xfff4df, 2.8);
+  const key = new DirectionalLight(0xfff4df, 2.45);
   key.position.set(-12, 24, 16);
-  const rim = new DirectionalLight(0x8be2ff, 1.6);
+  const rim = new DirectionalLight(0x8be2ff, 1.25);
   rim.position.set(14, 14, -14);
-  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.95);
+  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.92);
   const pyreflies = new SpiraPyreflies({
     theme: 'fahrenheit',
     count: lowEffects ? 75 : 160,
@@ -285,7 +288,10 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
               std.side = DoubleSide;
-              patchSpiraPbr(std, { biome: 'fahrenheit', role: 'boss', hasAuthoredPbr: true });
+              if (std.map) std.map.anisotropy = 8;
+              if (std.normalMap) std.normalMap.anisotropy = 8;
+              const skinBoost = /(?:^|[^a-z])(?:sss|skin|face|flesh)(?:[^a-z]|$)/i.test(std.name || '');
+              patchSpiraPbr(std, { biome: 'fahrenheit', role: 'boss', skinBoost, hasAuthoredPbr: true });
             }
           }
         });
