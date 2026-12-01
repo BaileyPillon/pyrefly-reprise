@@ -673,6 +673,91 @@ const SLIP_MIST_FRAG = /* glsl */ `
   }
 `;
 
+// ============================================================================
+// 14. Volumetric Ground-Level Drifting Mist / Alpine Spindrift / Ruin Fog Ribbons
+// ============================================================================
+const GROUND_MIST_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const GROUND_MIST_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec2 uDrift;
+  uniform vec2 uScale;
+  uniform vec3 uColorCore;
+  uniform vec3 uColorRim;
+  uniform float uOpacity;
+  uniform float uPhase;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  float gmHash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float gmNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = gmHash(i);
+    float b = gmHash(i + vec2(1.0, 0.0));
+    float c = gmHash(i + vec2(0.0, 1.0));
+    float d = gmHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float gmFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.54;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 3; i++) {
+      v += a * gmNoise(p);
+      p = rot * p * 2.05 + vec2(2.3, 5.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    // Soft radial elliptical falloff so planes NEVER expose hard quad corners
+    vec2 centered = (vUv - 0.5) * 2.0;
+    float r = length(centered);
+    float radialFade = 1.0 - smoothstep(0.24, 0.98, r);
+    if (radialFade < 0.004) discard;
+
+    // Gentle view-angle grazing softness to prevent flat-plane horizon lines
+    float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+    float angleFade = smoothstep(0.03, 0.28, ndv);
+
+    // Dual-layer domain-warped volumetric mist tendrils
+    vec2 uvFlow = vUv * uScale + uDrift * uTime + vec2(uPhase * 1.7, -uPhase * 0.9);
+    float warp = gmFbm(uvFlow * 0.85 - uDrift * uTime * 0.35);
+    float wispA = gmFbm(uvFlow + vec2(warp * 0.65, -warp * 0.42));
+    float wispB = gmFbm(uvFlow * 1.75 - uDrift * uTime * 0.55 + vec2(3.8, 1.6));
+    float density = smoothstep(0.28, 0.86, wispA * 0.64 + wispB * 0.36);
+
+    float breath = 0.86 + 0.14 * sin(uTime * 0.38 + uPhase * 3.14159 + centered.x * 1.8);
+    float alpha = clamp(density * radialFade * angleFade * breath * uOpacity, 0.0, 0.48);
+    if (alpha < 0.004) discard;
+
+    float rimMix = clamp(wispB * 0.65 + (1.0 - r) * 0.22, 0.0, 1.0);
+    vec3 col = mix(uColorCore, uColorRim, rimMix);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export class SpiraLivingWorld {
   readonly group = new Group();
   private readonly geometries: BufferGeometry[] = [];
@@ -1150,6 +1235,48 @@ export class SpiraLivingWorld {
     this.group.add(mesh);
   }
 
+  private addGroundMistLayer(cfg: {
+    pos: readonly [number, number, number];
+    w: number;
+    d: number;
+    rotX?: number;
+    rotY?: number;
+    drift: readonly [number, number];
+    scale?: readonly [number, number];
+    colorCore: number;
+    colorRim: number;
+    opacity: number;
+    phase: number;
+    renderOrder?: number;
+  }): void {
+    const geo = new PlaneGeometry(cfg.w, cfg.d, 1, 1);
+    const mat = new ShaderMaterial({
+      vertexShader: GROUND_MIST_VERT,
+      fragmentShader: GROUND_MIST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uDrift: { value: new Vector2(cfg.drift[0], cfg.drift[1]) },
+        uScale: { value: new Vector2(cfg.scale?.[0] ?? 3.2, cfg.scale?.[1] ?? 2.6) },
+        uColorCore: { value: new Color(cfg.colorCore) },
+        uColorRim: { value: new Color(cfg.colorRim) },
+        uOpacity: { value: cfg.opacity },
+        uPhase: { value: cfg.phase },
+      },
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    mesh.rotation.x = cfg.rotX ?? -Math.PI / 2;
+    if (cfg.rotY) mesh.rotation.y = cfg.rotY;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = cfg.renderOrder ?? 11;
+    this.geometries.push(geo);
+    this.materials.push(mat);
+    this.group.add(mesh);
+  }
+
   // --------------------------------------------------------------------------
   // 1. ZANARKAND RUINS CAMPFIRE (Title Vista)
   // --------------------------------------------------------------------------
@@ -1256,6 +1383,20 @@ export class SpiraLivingWorld {
       fogColor: 0x241c38,
       fogRange: [12, 34],
       seed: 1094,
+    });
+
+    // Soft twilight ruin ground-mist drifting far behind the campfire ridge (never obscuring the Guardians)
+    this.addGroundMistLayer({
+      pos: [6.0, 0.55, -20.0],
+      w: 38,
+      d: 18,
+      rotX: -Math.PI / 2 + 0.12,
+      drift: [0.06, -0.02],
+      scale: [3.2, 2.4],
+      colorCore: 0x30214a,
+      colorRim: 0xb87664,
+      opacity: 0.24,
+      phase: 0.7,
     });
   }
 
@@ -1545,6 +1686,49 @@ export class SpiraLivingWorld {
 
     // Pulsing spectral violet altar light painting rim highlights onto Yunalesca & ruins
     this.addPulsingLight(0xc28cff, [2.5, 3.6, -3.4], 4.5, 14, 1.7, 1.2, 0.0);
+
+    // Layered volumetric twilight ruin fog ribbons drifting across the far/mid Zanarkand Dome floor
+    this.addGroundMistLayer({
+      pos: [0.6, 0.14, -5.8],
+      w: 24,
+      d: 14,
+      drift: [0.085, 0.025],
+      scale: [3.4, 2.8],
+      colorCore: 0x322256,
+      colorRim: 0xb58ce6,
+      opacity: 0.22,
+      phase: 0.4,
+    });
+    if (!low) {
+      this.addGroundMistLayer({
+        pos: [2.4, 0.68, -9.8],
+        w: 30,
+        d: 9.5,
+        rotX: -Math.PI / 2 + 0.34,
+        rotY: -0.10,
+        drift: [-0.072, 0.018],
+        scale: [3.8, 2.2],
+        colorCore: 0x422d6c,
+        colorRim: 0xffce8a,
+        opacity: 0.21,
+        phase: 2.3,
+        renderOrder: 12,
+      });
+      this.addGroundMistLayer({
+        pos: [-1.0, 1.35, -15.4],
+        w: 38,
+        d: 10.0,
+        rotX: -Math.PI / 2 + 0.62,
+        rotY: 0.08,
+        drift: [0.055, -0.014],
+        scale: [3.0, 2.0],
+        colorCore: 0x2d1e4c,
+        colorRim: 0xa27be0,
+        opacity: 0.24,
+        phase: 4.1,
+        renderOrder: 12,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1735,6 +1919,49 @@ export class SpiraLivingWorld {
     // Fiery molten Sin-core PointLight + warm portrait sculpt light illuminating Braska's Final Aeon's chest & face!
     this.addPulsingLight(0xff8438, [2.05, 1.9, -2.1], 5.6, 13, 2.3, 1.4, 0.2);
     this.addPulsingLight(0xffddb0, [1.45, 3.6, -0.8], 4.4, 9.5, 1.4, 0.6, 1.0);
+
+    // Layered Farplane abyssal ground mist ribbons drifting behind BFA & the Yu Pagodas
+    this.addGroundMistLayer({
+      pos: [1.2, 0.16, -6.0],
+      w: 26,
+      d: 14,
+      drift: [-0.095, 0.03],
+      scale: [3.6, 2.6],
+      colorCore: 0x5c1f1a,
+      colorRim: 0xf08c4a,
+      opacity: 0.23,
+      phase: 1.1,
+    });
+    if (!low) {
+      this.addGroundMistLayer({
+        pos: [2.2, 0.74, -10.2],
+        w: 32,
+        d: 9.5,
+        rotX: -Math.PI / 2 + 0.36,
+        rotY: 0.12,
+        drift: [0.08, -0.022],
+        scale: [3.4, 2.2],
+        colorCore: 0x6e241b,
+        colorRim: 0x6edfff,
+        opacity: 0.20,
+        phase: 3.2,
+        renderOrder: 12,
+      });
+      this.addGroundMistLayer({
+        pos: [-0.8, 1.55, -15.8],
+        w: 40,
+        d: 11.0,
+        rotX: -Math.PI / 2 + 0.65,
+        rotY: -0.08,
+        drift: [-0.06, 0.015],
+        scale: [2.9, 2.0],
+        colorCore: 0x4c1714,
+        colorRim: 0xd96b34,
+        opacity: 0.24,
+        phase: 5.0,
+        renderOrder: 12,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1767,9 +1994,9 @@ export class SpiraLivingWorld {
       this.group.add(mesh);
     };
 
-    addMist([0.5, 1.15, -4.8], 18, 3.2, 0.18, 0.18, 0.0);
+    addMist([0.5, 1.15, -5.8], 18, 3.2, 0.18, 0.16, 0.0);
     if (!low) {
-      addMist([-1.2, 0.72, 2.2], 14, 2.0, -0.14, 0.13, 2.7);
+      addMist([-1.6, 0.85, -7.8], 16, 2.4, -0.14, 0.14, 2.7);
     }
 
     // Crisp glacial sunlight cutting down through alpine cloud break
@@ -1811,6 +2038,49 @@ export class SpiraLivingWorld {
 
     // Pulsing eerie violet-magenta Mortiorchis bio-luminescent glow!
     this.addPulsingLight(0xc26eff, [1.55, 2.4, -2.85], 4.8, 12, 2.6, 1.4, 1.1);
+
+    // Layered alpine spindrift & drifting mountain-pass ground mist behind the ridge fighters
+    this.addGroundMistLayer({
+      pos: [0.6, 0.15, -5.2],
+      w: 26,
+      d: 14,
+      drift: [-0.24, 0.045],
+      scale: [3.8, 2.4],
+      colorCore: 0x5c8ab8,
+      colorRim: 0xdaf0ff,
+      opacity: 0.24,
+      phase: 0.6,
+    });
+    if (!low) {
+      this.addGroundMistLayer({
+        pos: [2.0, 0.58, -9.2],
+        w: 32,
+        d: 9.0,
+        rotX: -Math.PI / 2 + 0.34,
+        rotY: 0.14,
+        drift: [-0.30, 0.032],
+        scale: [4.2, 2.2],
+        colorCore: 0x4c7ba8,
+        colorRim: 0xcbe9ff,
+        opacity: 0.22,
+        phase: 2.8,
+        renderOrder: 12,
+      });
+      this.addGroundMistLayer({
+        pos: [-1.4, 1.25, -14.8],
+        w: 40,
+        d: 10.5,
+        rotX: -Math.PI / 2 + 0.60,
+        rotY: -0.10,
+        drift: [-0.18, 0.02],
+        scale: [3.1, 2.0],
+        colorCore: 0x3b6796,
+        colorRim: 0xb6e2ff,
+        opacity: 0.25,
+        phase: 4.6,
+        renderOrder: 12,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1864,6 +2134,49 @@ export class SpiraLivingWorld {
       opacity: 0.48,
       seed: 5519,
     });
+
+    // Layered glacial frost-vapor ground mist drifting silently over frozen Lake Macalania
+    this.addGroundMistLayer({
+      pos: [0.8, 0.12, -7.2],
+      w: 30,
+      d: 16,
+      drift: [-0.075, 0.024],
+      scale: [3.4, 2.8],
+      colorCore: 0x2a6684,
+      colorRim: 0x8ef5e4,
+      opacity: 0.20,
+      phase: 1.2,
+    });
+    if (!low) {
+      this.addGroundMistLayer({
+        pos: [-1.8, 0.52, -13.2],
+        w: 38,
+        d: 11.5,
+        rotX: -Math.PI / 2 + 0.32,
+        rotY: -0.12,
+        drift: [0.062, -0.018],
+        scale: [3.6, 2.2],
+        colorCore: 0x225678,
+        colorRim: 0x92d6ff,
+        opacity: 0.21,
+        phase: 3.5,
+        renderOrder: 12,
+      });
+      this.addGroundMistLayer({
+        pos: [2.6, 1.18, -22.0],
+        w: 50,
+        d: 13.0,
+        rotX: -Math.PI / 2 + 0.58,
+        rotY: 0.10,
+        drift: [-0.048, 0.012],
+        scale: [3.0, 2.0],
+        colorCore: 0x1c4566,
+        colorRim: 0x7ef2dc,
+        opacity: 0.23,
+        phase: 5.4,
+        renderOrder: 12,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1975,6 +2288,19 @@ export class SpiraLivingWorld {
 
     // Pulsing Bahamut Mega-Flare energy core light!
     this.addPulsingLight(0xe09cff, [-2.4, 3.2, -2.5], 4.2, 14, 1.9, 1.3, 0.7);
+
+    // Subtle cathedral vault floor mist behind Bahamut & the colonnade
+    this.addGroundMistLayer({
+      pos: [0.0, 0.14, -7.8],
+      w: 24,
+      d: 13,
+      drift: [0.06, -0.02],
+      scale: [3.2, 2.4],
+      colorCore: 0x261e52,
+      colorRim: 0x8cc8ff,
+      opacity: 0.20,
+      phase: 1.8,
+    });
   }
 
   update(clock: number, dt = 0.016): void {

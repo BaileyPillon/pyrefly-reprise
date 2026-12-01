@@ -12,10 +12,12 @@
 
 import {
   AnimationMixer,
+  CircleGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
   Fog,
+  FrontSide,
   Group,
   HemisphereLight,
   LoopRepeat,
@@ -24,6 +26,7 @@ import {
   Object3D,
   PerspectiveCamera,
   Scene,
+  ShadowMaterial,
   Vector2,
   Vector3,
 } from 'three';
@@ -58,7 +61,45 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
 
   const stage: LakeStage = buildLakeStage({ quality: lowEffects ? 'low' : 'high' });
   stage.crystals.mesh.visible = false;
-  group.add(stage.group);
+
+  // Real-time 2048x2048 PCFSoftShadowMap cast shadows on Lake Macalania crystal mirror ice
+  stage.key.castShadow = true;
+  stage.key.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
+  stage.key.shadow.camera.near = 2;
+  stage.key.shadow.camera.far = 115;
+  stage.key.shadow.camera.left = -16;
+  stage.key.shadow.camera.right = 16;
+  stage.key.shadow.camera.top = 16;
+  stage.key.shadow.camera.bottom = -16;
+  stage.key.shadow.bias = -0.0005;
+  stage.key.shadow.normalBias = 0.03;
+  stage.key.target.position.set(2.0, 0, -4.5);
+
+  // Transparent real-time shadow receiver layered atop the crystal mirror ice (hidden during reflector pass)
+  const iceShadowGeo = new CircleGeometry(24, 48);
+  const iceShadowMat = new ShadowMaterial({
+    color: 0x05142c,
+    opacity: 0.34,
+    transparent: true,
+    depthWrite: false,
+    side: FrontSide,
+  });
+  const iceShadowCatcher = new Mesh(iceShadowGeo, iceShadowMat);
+  iceShadowCatcher.name = 'macalania:ice-shadow-catcher';
+  iceShadowCatcher.rotation.x = -Math.PI / 2;
+  iceShadowCatcher.position.set(2.0, 0.006, -4.5);
+  iceShadowCatcher.receiveShadow = true;
+  iceShadowCatcher.renderOrder = 2;
+
+  const origIceBefore = stage.ice.mesh.onBeforeRender;
+  stage.ice.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    const prevVis = iceShadowCatcher.visible;
+    iceShadowCatcher.visible = false;
+    origIceBefore.call(stage.ice.mesh, renderer, scene, camera, geometry, material, batch);
+    iceShadowCatcher.visible = prevVis;
+  };
+
+  group.add(stage.group, stage.key.target, iceShadowCatcher);
 
   const base = spiraBaseUrl();
   void loadProps({
@@ -80,6 +121,12 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
       p.dispose();
       return;
     }
+    p.group.traverse((o) => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+    });
     props = p;
     group.add(p.group);
   });
@@ -103,6 +150,8 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
             return;
           }
           m.frustumCulled = false;
+          m.castShadow = true;
+          m.receiveShadow = true;
           for (const mat of mats) {
             const std = mat as MeshStandardMaterial;
             if (std?.isMeshStandardMaterial) {
@@ -208,6 +257,8 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
       pyreflies.dispose();
       props?.dispose();
       props = null;
+      iceShadowGeo.dispose();
+      iceShadowMat.dispose();
       stage.dispose();
       group.removeFromParent();
     },
@@ -231,11 +282,24 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     if (!env.ready) env.build(renderer, scene, camera);
   };
 
-  const key = new DirectionalLight(0xfff4df, 2.45);
+  // Real-time 2048x2048 PCFSoftShadowMap sunlight casting Evrae & superstructure shadows onto the Fahrenheit deck
+  const key = new DirectionalLight(0xfff4df, 2.38);
   key.position.set(-12, 24, 16);
-  const rim = new DirectionalLight(0x8be2ff, 1.25);
+  key.target.position.set(3.2, 0.5, -6.5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
+  key.shadow.camera.near = 2;
+  key.shadow.camera.far = 75;
+  key.shadow.camera.left = -22;
+  key.shadow.camera.right = 22;
+  key.shadow.camera.top = 22;
+  key.shadow.camera.bottom = -22;
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.03;
+
+  const rim = new DirectionalLight(0x8be2ff, 1.22);
   rim.position.set(14, 14, -14);
-  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.92);
+  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.90);
   const pyreflies = new SpiraPyreflies({
     theme: 'fahrenheit',
     count: lowEffects ? 75 : 160,
@@ -246,7 +310,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     sizeScale: 1.05,
   });
   const livingWorld = new SpiraLivingWorld({ theme: 'fahrenheit', lowEffects });
-  group.add(sky.mesh, key, rim, hemi, pyreflies.points, livingWorld.group);
+  group.add(sky.mesh, key, key.target, rim, hemi, pyreflies.points, livingWorld.group);
 
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
@@ -269,6 +333,12 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
           emissiveLift: 0.04,
           biome: 'fahrenheit',
         });
+        stageRoot.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh || !m.visible) return;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        });
         group.add(stageRoot);
       } catch {
         // Optional airship deck load
@@ -287,6 +357,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
           const m = o as Mesh;
           if (!m.isMesh) return;
           m.frustumCulled = false;
+          m.castShadow = true;
+          m.receiveShadow = true;
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           for (const mat of mats) {
             const std = mat as MeshStandardMaterial;

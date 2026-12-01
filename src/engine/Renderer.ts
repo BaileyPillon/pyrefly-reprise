@@ -1,4 +1,21 @@
-import { NoToneMapping, PCFSoftShadowMap, PerspectiveCamera, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderer, type Camera } from 'three';
+import {
+  DepthFormat,
+  DepthTexture,
+  HalfFloatType,
+  LinearFilter,
+  NoToneMapping,
+  PCFShadowMap,
+  PerspectiveCamera,
+  RGBAFormat,
+  SRGBColorSpace,
+  Scene,
+  UnsignedIntType,
+  Vector2,
+  Vector3,
+  WebGLRenderTarget,
+  WebGLRenderer,
+  type Camera,
+} from 'three';
 import { setPaintedAnisotropy } from './PaintedArt.ts';
 import { artBudget, setBufferWidth, setGpuInfo, setMaxTextureSize } from './ArtDevice.ts';
 import { MsaaRenderPass, parseAaOverride, type AaMode } from './PostAa.ts';
@@ -10,6 +27,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { maskBloomHighPass, setFigureBloomMask } from './BloomMask.ts';
 import { TiltShiftShader } from './shaders/TiltShiftShader.ts';
 import { GradeShader } from './shaders/GradeShader.ts';
+import { SpiraDepthFxPass } from './spira3d/SpiraDepthFxPass.ts';
 import { eyeCandy } from './fx/EyeCandy.ts';
 import { GoldenHour } from './fx/a/GoldenHour.ts';
 import { CrispRig } from './crisp/CrispRig.ts';
@@ -116,6 +134,8 @@ export class Renderer {
   readonly tiltH: ShaderPass;
   readonly tiltV: ShaderPass;
   readonly gradePass: ShaderPass;
+  /** Release 92 Pillar 1: real-time screen-space GTAO + depth-aware atmospheric perspective (strictly active when `uFilmic > 0.5`). */
+  readonly depthFxPass: SpiraDepthFxPass;
 
   private readonly renderPass: RenderPass;
   /**
@@ -128,6 +148,10 @@ export class Renderer {
   /** The sharpness ladder's passes and switchboard (`crisp/CrispRig.ts`): the supersampled scene pass, the sharpening, the frame-time governor. */
   readonly crisp: CrispRig;
   private aa: AaMode = 'off';
+  private readonly hasAaOverride: boolean;
+  private filmicAutoSmaa = false;
+  private lastFilmicState = false;
+  private readonly hasDepthHdrTarget: boolean;
   private readonly maxPixelRatio: number;
   /** Drawn after the post chain, straight onto the finished frame (the spell effects, `SpellFxLayer`). */
   private readonly overlays = new Set<(renderer: WebGLRenderer) => void>();
@@ -165,7 +189,7 @@ export class Renderer {
     this.renderer.setClearColor(0x04060b, 1);
     // Painted 2.5D wants real ground shadows under the figures and the props.
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
     setPaintedAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     // Release 39: the art budget follows the device (`ArtDevice.ts`): tell it which GPU this is, and keep the buffer width current in `resize`.
     setMaxTextureSize(this.renderer.capabilities.maxTextureSize);
@@ -185,8 +209,31 @@ export class Renderer {
     this.camera.position.set(0, 3.4, 9);
     this.camera.lookAt(0, 1.4, 0);
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(this.pixelRatio());
+    const dpr = this.pixelRatio();
+    const isWebGL2 = Boolean(this.renderer.capabilities?.isWebGL2);
+    let composerTarget: WebGLRenderTarget | undefined;
+    if (isWebGL2) {
+      try {
+        const rtW = Math.max(1, Math.round(width * dpr));
+        const rtH = Math.max(1, Math.round(height * dpr));
+        const depthTex = new DepthTexture(rtW, rtH, UnsignedIntType);
+        depthTex.format = DepthFormat;
+        composerTarget = new WebGLRenderTarget(rtW, rtH, {
+          type: HalfFloatType,
+          format: RGBAFormat,
+          minFilter: LinearFilter,
+          magFilter: LinearFilter,
+          depthBuffer: true,
+          depthTexture: depthTex,
+        });
+        composerTarget.texture.name = 'Renderer.hdrTarget1';
+      } catch {
+        composerTarget = undefined;
+      }
+    }
+    this.hasDepthHdrTarget = Boolean(composerTarget?.depthTexture);
+    this.composer = new EffectComposer(this.renderer, composerTarget);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
 
     // RenderPass wants a scene up front; the real one is swapped in per frame.
@@ -194,6 +241,12 @@ export class Renderer {
     this.composer.addPass(this.renderPass);
     this.msaaPass = new MsaaRenderPass(new Scene(), this.camera, artBudget().msaaSamples);
     this.composer.addPass(this.msaaPass);
+
+    // Release 92 Pillar 1: inserted right after RenderPass/MsaaRenderPass (and CrispRig inserts
+    // SsaaRenderPass immediately after msaaPass, keeping SpiraDepthFxPass right before UnrealBloomPass).
+    this.depthFxPass = new SpiraDepthFxPass();
+    this.depthFxPass.enabled = false;
+    this.composer.addPass(this.depthFxPass);
 
     this.bloomPass = new UnrealBloomPass(
       new Vector2(width, height),
@@ -216,11 +269,13 @@ export class Renderer {
     this.gradePass.renderToScreen = true; // the composer re-decides it each frame: the last enabled pass draws to the screen
     this.composer.addPass(this.gradePass);
     applyFigureTrue(this, figureTrueFromAddress(window.location?.search ?? '')); // on (D-437) unless the address asks otherwise (`?figtrue=0`)
-    this.setAa(parseAaOverride(new URLSearchParams(window.location?.search ?? '').get('aa')) ?? artBudget().aa);
+    const aaOverride = parseAaOverride(new URLSearchParams(window.location?.search ?? '').get('aa'));
+    this.hasAaOverride = aaOverride !== null;
+    this.setAa(aaOverride ?? artBudget().aa);
     this.crisp = new CrispRig(
       this.renderer,
       this.composer,
-      { renderPass: this.renderPass, msaaPass: this.msaaPass, gradePass: this.gradePass, tiltH: this.tiltH, aaMode: () => this.aa, setAa: (m) => this.setAa(m), ownSmaa: () => this.smaaPass },
+      { renderPass: this.renderPass, msaaPass: this.msaaPass, gradePass: this.gradePass, tiltH: this.tiltH, aaMode: () => this.aa, setAa: (m) => this.setAaFromCrisp(m), ownSmaa: () => this.smaaPass },
       this.camera,
       window.location?.search ?? '',
     );
@@ -233,15 +288,30 @@ export class Renderer {
 
   /** Switch the anti-aliasing: `msaa` (a multisampled scene target), `smaa` (a pass after the grade, built the first time it is asked for) or `off`. Captures and the budget call it. */
   setAa(mode: AaMode): void {
+    this.filmicAutoSmaa = false;
+    this.applyAaMode(mode);
+  }
+
+  private setAaFromCrisp(mode: AaMode): void {
+    if (this.filmicAutoSmaa && mode === 'off' && !this.hasAaOverride) return;
+    this.applyAaMode(mode);
+  }
+
+  private applyAaMode(mode: AaMode): void {
     this.aa = mode;
-    this.renderPass.enabled = mode !== 'msaa';
-    this.msaaPass.enabled = mode === 'msaa';
+    const ssaaOn = this.crisp?.ssaa.enabled ?? false;
+    this.renderPass.enabled = !ssaaOn && mode !== 'msaa';
+    this.msaaPass.enabled = !ssaaOn && mode === 'msaa';
     if (mode === 'smaa') {
-      if (!this.smaaPass) {
-        this.smaaPass = new SMAAPass();
-        this.composer.addPass(this.smaaPass); // sized by the composer; last in the chain, after the grade
+      if (!this.smaaPass && typeof Image !== 'undefined') {
+        try {
+          this.smaaPass = new SMAAPass();
+          this.composer.addPass(this.smaaPass); // sized by the composer; last in the chain, after the grade
+        } catch {
+          this.smaaPass = null;
+        }
       }
-      this.smaaPass.enabled = true;
+      if (this.smaaPass) this.smaaPass.enabled = true;
     } else if (this.smaaPass) this.smaaPass.enabled = false;
   }
 
@@ -370,6 +440,18 @@ export class Renderer {
       ...(palette.tiltMaxBlur !== undefined ? { tiltMaxBlur: palette.tiltMaxBlur } : {}),
     });
     setFigureBloomMask(this.bloomPass, bloomMaskFor(palette.figureBloomMask ?? 0, figureTrueOf(this)));
+    if (this.depthFxPass) {
+      this.depthFxPass.enabled = isFilmic && this.hasDepthHdrTarget;
+    }
+    if (!this.hasAaOverride && typeof this.applyAaMode === 'function') {
+      if (isFilmic && this.aa === 'off') {
+        this.filmicAutoSmaa = true;
+        this.applyAaMode('smaa');
+      } else if (!isFilmic && this.filmicAutoSmaa) {
+        this.filmicAutoSmaa = false;
+        this.applyAaMode('off');
+      }
+    }
     this.palette = palette;
   }
 
@@ -396,6 +478,8 @@ export class Renderer {
     const invH = 1 / Math.max(1, height * dpr);
     (this.tiltH.uniforms['resolution']!.value as Vector2).set(invW, invH);
     (this.tiltV.uniforms['resolution']!.value as Vector2).set(invW, invH);
+    const gradeTexel = this.gradePass.uniforms['uTexel'];
+    if (gradeTexel) (gradeTexel.value as Vector2).set(invW, invH);
     this.crisp.noteResize(); // the frame's cost changed with its size: the governor starts a fresh window
   }
 
@@ -426,6 +510,24 @@ export class Renderer {
     if (impU) impU.value = this.impactPulse;
 
     const isFilmic = ((this.gradePass.uniforms['uFilmic']?.value as number | undefined) ?? 0) > 0.5;
+    if (!this.hasAaOverride) {
+      if (isFilmic && this.aa === 'off' && (this.filmicAutoSmaa || !this.lastFilmicState)) {
+        this.filmicAutoSmaa = true;
+        this.applyAaMode('smaa');
+      } else if (!isFilmic && this.filmicAutoSmaa) {
+        this.filmicAutoSmaa = false;
+        this.applyAaMode('off');
+      }
+    }
+    this.lastFilmicState = isFilmic;
+    const casU = this.gradePass.uniforms['uCasStrength'];
+    if (casU) casU.value = isFilmic ? (this.crisp.cas.enabled ? 0.14 : 0.26) : 0.0;
+    if (isFilmic && this.hasDepthHdrTarget) {
+      const usePrepass = !this.renderPass.enabled;
+      this.depthFxPass.enabled = this.depthFxPass.syncFrame(scene, camera, usePrepass, this.palette?.sunColor);
+    } else {
+      this.depthFxPass.enabled = false;
+    }
     const lowTier = eyeCandy.tier === 'low';
     const calmMotion = eyeCandy.reduceMotion || eyeCandy.reduceFlashes;
     const rawCrisis = scene.userData['spiraBossCrisis'];
@@ -504,8 +606,11 @@ export class Renderer {
     this.fxA?.dispose();
     this.look?.dispose();
     this.crisp.dispose();
+    this.depthFxPass.dispose();
     this.msaaPass.dispose();
     this.smaaPass?.dispose();
+    this.composer.renderTarget1.depthTexture?.dispose();
+    this.composer.renderTarget2.depthTexture?.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

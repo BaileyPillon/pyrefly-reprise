@@ -250,6 +250,41 @@ export interface FfxStagePrepOptions {
   readonly biome?: SpiraStageBiome;
 }
 
+/**
+ * Enable `receiveShadow = true` across opaque stage meshes and `castShadow = true` on
+ * localized vertical architectural features (pillars, arches, monoliths, rails) while
+ * keeping wide floors, skies, and overhead canopies from casting self-darkening shadows.
+ */
+export function enableStageShadowFlags(root: Object3D): void {
+  root.updateMatrixWorld(true);
+  const meshBox = new Box3();
+  const meshSize = new Vector3();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || !mesh.visible || !mesh.geometry) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const isAdditiveFx = mats.length > 0 && mats.every((m) => m && m.transparent && m.blending === AdditiveBlending);
+    if (isAdditiveFx) return;
+    mesh.receiveShadow = true;
+    if (/pillar|column|arch|statue|obelisk|pylon|post|rail|monolith|altar/i.test(mesh.name || '')) {
+      mesh.castShadow = true;
+      return;
+    }
+    meshBox.setFromObject(mesh);
+    if (meshBox.isEmpty()) return;
+    meshBox.getSize(meshSize);
+    const isLocalizedVerticalFeature =
+      meshBox.min.y < 3.2 &&
+      meshSize.y >= 1.5 &&
+      meshSize.y <= 15.0 &&
+      meshSize.x <= 9.5 &&
+      meshSize.z <= 9.5;
+    if (isLocalizedVerticalFeature) {
+      mesh.castShadow = true;
+    }
+  });
+}
+
 /** Configure an authentic Square Enix FFX HD 3D stage GLB with upright Y-up orientation, shadow reception, and clean PBR shading. */
 export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions): void {
   if (opts.isFahrenheitDeck) {
@@ -320,6 +355,7 @@ export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions
   if (opts.autoGroundFloor) {
     alignStageFloorToZero(stageRoot);
   }
+  enableStageShadowFlags(stageRoot);
 }
 
 /** Skeletal animated 3D boss / summon wrapper that binds to a `PaintedActor.inner`. */
@@ -642,25 +678,29 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   };
   group.add(skyDome.mesh);
 
-  // 2. Calibrated 3-Point Filmic Hero Lighting + Real 2048x2048 PCFSoftShadowMap Directional Shadows
-  const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity);
+  // 2. Calibrated 3-Point Filmic Hero Lighting (UE5/FFVII Rebirth directional contrast) + Real 2048x2048 PCF Soft Shadows
+  const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity * 1.12);
   key.position.set(...spec.keyLight.pos);
+  key.target.position.set(0.4, 0, -1.0);
   key.castShadow = true;
-  key.shadow.mapSize.set(opts.quality === 'low' ? 1024 : 2048, opts.quality === 'low' ? 1024 : 2048);
+  const shadowRes = opts.quality === 'low' ? 1024 : 2048;
+  key.shadow.mapSize.set(shadowRes, shadowRes);
   key.shadow.camera.near = 1;
-  key.shadow.camera.far = 55;
-  key.shadow.camera.left = -10.5;
-  key.shadow.camera.right = 10.5;
-  key.shadow.camera.top = 10.5;
-  key.shadow.camera.bottom = -10.5;
+  key.shadow.camera.far = 48;
+  key.shadow.camera.left = -13;
+  key.shadow.camera.right = 13;
+  key.shadow.camera.top = 13;
+  key.shadow.camera.bottom = -13;
+  key.shadow.camera.updateProjectionMatrix();
   key.shadow.bias = -0.0005;
-  key.shadow.normalBias = 0.025;
-  const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity);
+  key.shadow.normalBias = 0.032;
+  key.shadow.radius = 2.6;
+  const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity * 1.16);
   rim.position.set(...spec.rimLight.pos);
-  const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity);
+  const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity * 0.82);
   fill.position.set(...spec.fillLight.pos);
-  const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity);
-  group.add(key, rim, fill, hemi);
+  const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity * 0.80);
+  group.add(key, key.target, rim, fill, hemi);
 
   // Subtle short-range Boss Portrait Sculpt Fill so faces/crests read cleanly against twilight/ember skies
   const leadEnemySlot = spec.enemySlots[0];
@@ -693,8 +733,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const vfx = new Spira3dVfx('ffx');
   const ultimateFx = new SpiraUltimateFx();
   const glyphs = new SpiraFaythGlyphs();
-  // Subtle ambient-occlusion foot contact beneath real directional PCFSoftShadowMap shadows
-  const shadows = new SpiraContactShadows(0.014, 0.36);
+  // Subtle ambient-occlusion foot contact beneath real 2048x2048 directional PCFSoftShadowMap shadows
+  const shadows = new SpiraContactShadows(0.014, 0.30);
   const livingTheme: LivingWorldTheme =
     spec.theme === 'fahrenheit'
       ? 'fahrenheit'
@@ -711,6 +751,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   let modularArena: ModularArenaBuild | null = null;
   if (useModular && spec.modularArena) {
     modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
+    enableStageShadowFlags(modularArena.group);
     group.add(modularArena.group);
   }
 
@@ -778,6 +819,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     group.add(stageRoot);
   } else if (!modularArena && spec.modularArena) {
     modularArena = buildModularSpiraArena(spec.modularArena, { quality: opts.quality === 'low' ? 'low' : 'high' });
+    enableStageShadowFlags(modularArena.group);
     group.add(modularArena.group);
   }
 
@@ -840,6 +882,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   let crisisBlend = 0;
 
   const bossIdSet = new Set<string>(spec.bosses.map((b) => b.id));
+  const bossShownIds = new Set<string>();
   const sentBossIds = new Set<string>();
   const bossDissolveState = new Map<string, { age: number; preview: boolean }>();
   const SENDING_DISSOLVE_DURATION = 2.2;
@@ -997,7 +1040,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       if (!b) continue;
       const dissolve = Number.isFinite(child.dissolveLevel) ? Math.min(1, Math.max(0, child.dissolveLevel)) : 0;
       const down = child.lifeState === 'down';
-      if (bossIdSet.has(id) && (down || dissolve > 0.08) && !sentBossIds.has(id)) {
+      if (bossIdSet.has(id) && child.alpha > 0.5 && dissolve < 0.05) {
+        bossShownIds.add(id);
+      }
+      if (bossIdSet.has(id) && (down || (bossShownIds.has(id) && dissolve > 0.08)) && !sentBossIds.has(id)) {
         triggerSendingDissolve(id, false);
       }
 
@@ -1136,6 +1182,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         }
       }
       delete group.userData['triggerSendingDissolve'];
+      bossShownIds.clear();
       sentBossIds.clear();
       bossDissolveState.clear();
       camDirector.dispose();

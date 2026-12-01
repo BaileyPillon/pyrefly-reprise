@@ -1,20 +1,29 @@
 /**
- * 2026 Filmic Matte-PBR Character & Boss Material System (`src/engine/spira3d/SpiraCharacterLook.ts`).
+ * 2026 Next-Gen Filmic Matte-PBR Character & Boss Material System (`src/engine/spira3d/SpiraCharacterLook.ts`).
  *
- * Eliminates synthetic plastic/vinyl specular sheen across every Hero, Boss, and Aeon in WebGL2
- * while preserving crisp metallic reflections on armor, gold filigree, and signature weapons:
- *  1. Diffused Biome Sky + Bounce PMREM Environment (`SpiraStudioEnv`) with soft overcast bounce
- *     panels (zero harsh HDR white specular softboxes reflecting across faces or fabrics).
- *  2. Physically Grounded Surface Classification (`classifySpiraSurface` + `patchSpiraPbr`):
- *     - Matte `skin`, `cloth`, and `organic` surfaces enforce true matte roughness (`0.86..0.98`
- *       even through glossy baked GLB roughness maps), zero out spurious non-metal metalness,
- *       slash dielectric F0/F90 plastic glare and `envMapIntensity` (`0.14..0.22`), and replace
- *       glossy specular rim coats with soft albedo-masked painterly `indirectDiffuse` rim +
- *       warm subsurface shadow-terminator wrap.
- *     - `hair` surfaces add only a restrained, albedo-tinted Kajiya-Kay directional strand sheen.
- *     - `metal` and `weapon` surfaces preserve full authored metallic roughness, specular Fresnel,
- *       and studio reflections (`envMapIntensity: 0.66..0.76`), keeping Brotherhood's flowing
- *       water-crystal blade (`patchBrotherhoodWater`) gleaming crisply.
+ * Elevates every Hero, Dressphere, Boss, and Aeon in WebGL2 to FFVII Rebirth / Clair Obscur fidelity
+ * while keeping Bailey's matte-filmic rule 100% sacred (ZERO glossy plastic/vinyl skin or cloth!):
+ *  1. High-Contrast Biome Sky-to-Ground Gradient + HDR Metallic Strip PMREM (`SpiraStudioEnv`):
+ *     Smooth zenith-to-horizon-to-ground gradient dome, colored horizon bounce, diffused studio
+ *     fill cards, and focused HDR metallic reflection strips that ONLY ignite `metal`/`weapon`
+ *     because matte `skin`/`cloth`/`organic` enforce ultra-low `envMapIntensity` & restrained F0/F90.
+ *  2. Physically Grounded 2026 Surface Shader Suite (`classifySpiraSurface` + `patchSpiraPbr`):
+ *     - `skin`: Pre-Integrated Dual-Lobe Subsurface Scattering — warm hemoglobin crimson-peach
+ *       wrap-diffuse shadow terminator (`wrap = 0.34`) + subtle warm back-lit rim translucency,
+ *       with strictly matte roughness (`0.86..0.95`) and zero plastic glare.
+ *     - `cloth`: Charlie/velvet microfiber grazing loom sheen (`pow(1.0 - NoV, 3.2)` tinted by
+ *       desaturated cloth albedo) + anti-aliased procedural world-scale woven fabric micro-normal
+ *       perturbation (`dFdx`/`dFdy`) for tactile close-up detail, strictly matte (`0.90..0.96`).
+ *     - `hair`: Dual-Band Anisotropic Kajiya-Kay silk sheen (narrow cool sky-tinted primary band +
+ *       broader warm albedo-shifted secondary band with fine strand jitter along vertical tangent).
+ *     - `leather`: Procedural fine-grain pebble-leather micro-bump (`dFdx`/`dFdy`) + warm
+ *       low-contrast oiled saddle grazing sheen on belts, boots, and gauntlets.
+ *     - `metal` & `weapon`: High-contrast HDR-ready metallic studio reflections (`envMapIntensity:
+ *       0.98..1.12`), subtle brushed anisotropic micro-grain normal & roughness relief, and sharp
+ *       metallic bevel Fresnel highlights.
+ *  3. Enhanced Brotherhood Water-Crystal Shader (`patchBrotherhoodWater`):
+ *     Crisp flowing internal caustic light ribbons, rising crystalline bubbles, and sparkling aqua
+ *     edge refraction tuned for the 16-bit HDR pipeline (strictly masked to cerulean blade pixels).
  */
 
 import {
@@ -26,6 +35,7 @@ import {
   PMREMGenerator,
   PlaneGeometry,
   Scene,
+  ShaderMaterial,
   SphereGeometry,
   Vector2,
   type Camera,
@@ -70,116 +80,116 @@ export interface BiomeEnvSpec {
 
 export const BIOME_ENV_SPECS: Readonly<Record<SpiraLookBiome, BiomeEnvSpec>> = {
   gagazet: {
-    zenith: 0x0b1f44,
-    horizon: 0x5c96c8,
-    ground: 0x223850,
-    keyPanel: 0xdceafb,
-    keyBoost: 0.80,
-    rimPanel: 0xf4cf94,
-    rimBoost: 0.76,
-    fillPanel: 0x82b4de,
-    envIntensity: 0.24,
+    zenith: 0x091b3d,
+    horizon: 0x62a4dc,
+    ground: 0x1d3249,
+    keyPanel: 0xe2f0ff,
+    keyBoost: 0.92,
+    rimPanel: 0xf8d49a,
+    rimBoost: 0.88,
+    fillPanel: 0x80b6e4,
+    envIntensity: 0.36,
     rimTint: 0x9ee0ff,
-    rimStrength: 0.085,
-    sssTint: 0xdc9684,
+    rimStrength: 0.088,
+    sssTint: 0xdf927e,
   },
   fahrenheit: {
-    zenith: 0x11458e,
-    horizon: 0x8ec4eb,
-    ground: 0x455668,
-    keyPanel: 0xf6ebd8,
-    keyBoost: 0.88,
-    rimPanel: 0x94d8f5,
-    rimBoost: 0.74,
-    fillPanel: 0xb6d6f2,
-    envIntensity: 0.28,
+    zenith: 0x0d3d86,
+    horizon: 0x96cef2,
+    ground: 0x3f5062,
+    keyPanel: 0xfcf0dc,
+    keyBoost: 1.02,
+    rimPanel: 0x96dcfa,
+    rimBoost: 0.86,
+    fillPanel: 0xb6daf6,
+    envIntensity: 0.40,
     rimTint: 0xffe4b3,
-    rimStrength: 0.075,
-    sssTint: 0xe6987e,
+    rimStrength: 0.078,
+    sssTint: 0xe89478,
   },
   zanarkand: {
-    zenith: 0x160f34,
-    horizon: 0x644c98,
-    ground: 0x221a38,
-    keyPanel: 0xf2dcc4,
-    keyBoost: 0.82,
-    rimPanel: 0x90d6f5,
-    rimBoost: 0.82,
-    fillPanel: 0xc28ce6,
-    envIntensity: 0.26,
+    zenith: 0x130c2e,
+    horizon: 0x7252a8,
+    ground: 0x1e1533,
+    keyPanel: 0xf8e0c4,
+    keyBoost: 0.96,
+    rimPanel: 0x94dcfa,
+    rimBoost: 0.94,
+    fillPanel: 0xc890ec,
+    envIntensity: 0.38,
     rimTint: 0xb6dfff,
-    rimStrength: 0.095,
-    sssTint: 0xe696a6,
+    rimStrength: 0.096,
+    sssTint: 0xe8909e,
   },
   'dreams-end': {
-    zenith: 0x240b12,
-    horizon: 0xa44222,
-    ground: 0x321c26,
-    keyPanel: 0xf4d2aa,
-    keyBoost: 0.86,
-    rimPanel: 0x7ad6f0,
-    rimBoost: 0.86,
-    fillPanel: 0xe08456,
-    envIntensity: 0.26,
+    zenith: 0x200810,
+    horizon: 0xb84a24,
+    ground: 0x2c1620,
+    keyPanel: 0xfad6aa,
+    keyBoost: 1.0,
+    rimPanel: 0x7cdcf5,
+    rimBoost: 0.98,
+    fillPanel: 0xe68856,
+    envIntensity: 0.39,
     rimTint: 0x8be4ff,
-    rimStrength: 0.095,
-    sssTint: 0xee8a68,
+    rimStrength: 0.098,
+    sssTint: 0xf08662,
   },
   macalania: {
-    zenith: 0x091d3a,
-    horizon: 0x52accb,
-    ground: 0x1c3c54,
-    keyPanel: 0xd6eaf8,
-    keyBoost: 0.78,
-    rimPanel: 0x7ae8d0,
-    rimBoost: 0.76,
-    fillPanel: 0x7ab8e6,
-    envIntensity: 0.24,
+    zenith: 0x071834,
+    horizon: 0x56b6d8,
+    ground: 0x17364d,
+    keyPanel: 0xdcf0fc,
+    keyBoost: 0.90,
+    rimPanel: 0x7ef0d6,
+    rimBoost: 0.88,
+    fillPanel: 0x7abce8,
+    envIntensity: 0.36,
     rimTint: 0x8ceeff,
-    rimStrength: 0.085,
-    sssTint: 0xdc9484,
+    rimStrength: 0.088,
+    sssTint: 0xdf907e,
   },
   bevelle: {
-    zenith: 0x130c29,
-    horizon: 0x4d3b86,
-    ground: 0x201836,
-    keyPanel: 0xe4daf5,
-    keyBoost: 0.80,
-    rimPanel: 0xefa0d2,
-    rimBoost: 0.78,
-    fillPanel: 0x7cbde6,
-    envIntensity: 0.25,
-    rimTint: 0xd0b0ff,
-    rimStrength: 0.09,
-    sssTint: 0xe2929c,
+    zenith: 0x100926,
+    horizon: 0x564096,
+    ground: 0x1a1330,
+    keyPanel: 0xeae0fa,
+    keyBoost: 0.94,
+    rimPanel: 0xf5a6d8,
+    rimBoost: 0.92,
+    fillPanel: 0x7ec2ec,
+    envIntensity: 0.38,
+    rimTint: 0xd4b4ff,
+    rimStrength: 0.092,
+    sssTint: 0xe48e98,
   },
   campfire: {
-    zenith: 0x18132c,
-    horizon: 0xc46430,
-    ground: 0x2a1812,
-    keyPanel: 0xf0ab68,
-    keyBoost: 0.96,
-    rimPanel: 0x82c4ec,
-    rimBoost: 0.82,
-    fillPanel: 0xe6bc8e,
-    envIntensity: 0.28,
-    rimTint: 0xffb870,
-    rimStrength: 0.095,
-    sssTint: 0xf08c64,
+    zenith: 0x140e26,
+    horizon: 0xd46c32,
+    ground: 0x26140e,
+    keyPanel: 0xf6b268,
+    keyBoost: 1.08,
+    rimPanel: 0x84c8f2,
+    rimBoost: 0.94,
+    fillPanel: 0xecc08e,
+    envIntensity: 0.40,
+    rimTint: 0xffba72,
+    rimStrength: 0.098,
+    sssTint: 0xf2885e,
   },
   studio: {
-    zenith: 0x1a2846,
-    horizon: 0x55739b,
-    ground: 0x202a38,
-    keyPanel: 0xf2e9dc,
-    keyBoost: 0.84,
-    rimPanel: 0x86d2f0,
-    rimBoost: 0.78,
-    fillPanel: 0xaac2e4,
-    envIntensity: 0.26,
-    rimTint: 0x9ee2ff,
-    rimStrength: 0.08,
-    sssTint: 0xe49884,
+    zenith: 0x142240,
+    horizon: 0x5c80ae,
+    ground: 0x1b2534,
+    keyPanel: 0xf8efe2,
+    keyBoost: 0.98,
+    rimPanel: 0x8ad8f8,
+    rimBoost: 0.92,
+    fillPanel: 0xb0c8ea,
+    envIntensity: 0.40,
+    rimTint: 0xa2e6ff,
+    rimStrength: 0.084,
+    sssTint: 0xe6927c,
   },
 };
 
@@ -193,90 +203,126 @@ export interface SpiraSurfaceProfile {
   readonly specF90: number;
   /** Multiplier applied to biome `rimStrength` for subtle albedo-masked painterly `indirectDiffuse` rim. */
   readonly diffuseRimScale: number;
-  /** Warm shadow-terminator subsurface wrap added strictly to `indirectDiffuse`. */
+  /** Pre-integrated dual-lobe subsurface scattering strength (crimson-peach terminator wrap + back translucency). */
   readonly sssStrength: number;
-  /** Restrained directional Kajiya-Kay strand sheen (non-zero ONLY on `hair`). */
+  /** Charlie/velvet grazing-angle microfiber sheen (`pow(1 - NoV, 3.2)` tinted by desaturated albedo, strictly diffuse). */
+  readonly velvetSheen: number;
+  /** Dual-band directional Kajiya-Kay silky strand sheen (non-zero ONLY on `hair`). */
   readonly hairSheen: number;
+  /** Warm low-contrast oiled saddle leather grazing highlight (non-zero ONLY on `leather`). */
+  readonly leatherSheen: number;
+  /** World-scale procedural micro-detail normal relief in meters (`cloth` weave, `leather` pebble, `metal` brush). */
+  readonly microNormalMeters: number;
+  /** Crisp HDR-ready metallic bevel Fresnel & brushed anisotropic glint (`metal` & `weapon`). */
+  readonly metalFresnel: number;
   /** True for metallic armor, gold trim, and blades that should retain crisp specular & authored roughness. */
   readonly isMetallic: boolean;
 }
 
 export const SPIRA_SURFACE_PROFILES: Readonly<Record<SpiraMaterialSurface, SpiraSurfaceProfile>> = {
   skin: {
-    minRoughness: 0.88,
-    maxRoughness: 0.96,
-    envMapIntensity: 0.16,
-    specF0Scale: 0.22,
-    specF90: 0.16,
-    diffuseRimScale: 0.95,
-    sssStrength: 0.14,
+    minRoughness: 0.86,
+    maxRoughness: 0.95,
+    envMapIntensity: 0.13,
+    specF0Scale: 0.20,
+    specF90: 0.14,
+    diffuseRimScale: 0.92,
+    sssStrength: 0.24,
+    velvetSheen: 0.0,
     hairSheen: 0.0,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.0,
+    metalFresnel: 0.0,
     isMetallic: false,
   },
   cloth: {
-    minRoughness: 0.92,
-    maxRoughness: 0.98,
-    envMapIntensity: 0.14,
-    specF0Scale: 0.14,
-    specF90: 0.10,
-    diffuseRimScale: 0.90,
-    sssStrength: 0.05,
+    minRoughness: 0.90,
+    maxRoughness: 0.96,
+    envMapIntensity: 0.11,
+    specF0Scale: 0.13,
+    specF90: 0.09,
+    diffuseRimScale: 0.86,
+    sssStrength: 0.0,
+    velvetSheen: 0.22,
     hairSheen: 0.0,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.00034,
+    metalFresnel: 0.0,
     isMetallic: false,
   },
   hair: {
     minRoughness: 0.82,
     maxRoughness: 0.92,
-    envMapIntensity: 0.18,
-    specF0Scale: 0.28,
-    specF90: 0.22,
-    diffuseRimScale: 0.85,
-    sssStrength: 0.06,
-    hairSheen: 0.042,
+    envMapIntensity: 0.16,
+    specF0Scale: 0.26,
+    specF90: 0.20,
+    diffuseRimScale: 0.84,
+    sssStrength: 0.0,
+    velvetSheen: 0.0,
+    hairSheen: 0.075,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.0,
+    metalFresnel: 0.0,
     isMetallic: false,
   },
   leather: {
     minRoughness: 0.78,
     maxRoughness: 0.88,
-    envMapIntensity: 0.22,
-    specF0Scale: 0.42,
-    specF90: 0.30,
-    diffuseRimScale: 0.75,
-    sssStrength: 0.03,
+    envMapIntensity: 0.21,
+    specF0Scale: 0.40,
+    specF90: 0.28,
+    diffuseRimScale: 0.74,
+    sssStrength: 0.0,
+    velvetSheen: 0.0,
     hairSheen: 0.0,
+    leatherSheen: 0.12,
+    microNormalMeters: 0.00044,
+    metalFresnel: 0.0,
     isMetallic: false,
   },
   organic: {
-    minRoughness: 0.86,
+    minRoughness: 0.85,
     maxRoughness: 0.95,
-    envMapIntensity: 0.18,
-    specF0Scale: 0.26,
-    specF90: 0.20,
-    diffuseRimScale: 1.05,
-    sssStrength: 0.085,
+    envMapIntensity: 0.15,
+    specF0Scale: 0.24,
+    specF90: 0.18,
+    diffuseRimScale: 1.02,
+    sssStrength: 0.12,
+    velvetSheen: 0.04,
     hairSheen: 0.0,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.0,
+    metalFresnel: 0.0,
     isMetallic: false,
   },
   metal: {
-    minRoughness: 0.16,
-    maxRoughness: 0.72,
-    envMapIntensity: 0.66,
+    minRoughness: 0.14,
+    maxRoughness: 0.68,
+    envMapIntensity: 0.98,
     specF0Scale: 1.0,
     specF90: 1.0,
     diffuseRimScale: 0.45,
     sssStrength: 0.0,
+    velvetSheen: 0.0,
     hairSheen: 0.0,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.00018,
+    metalFresnel: 0.26,
     isMetallic: true,
   },
   weapon: {
-    minRoughness: 0.12,
-    maxRoughness: 0.65,
-    envMapIntensity: 0.76,
+    minRoughness: 0.11,
+    maxRoughness: 0.62,
+    envMapIntensity: 1.12,
     specF0Scale: 1.0,
     specF90: 1.0,
     diffuseRimScale: 0.50,
     sssStrength: 0.0,
+    velvetSheen: 0.0,
     hairSheen: 0.0,
+    leatherSheen: 0.0,
+    microNormalMeters: 0.00020,
+    metalFresnel: 0.32,
     isMetallic: true,
   },
 };
@@ -312,11 +358,45 @@ export function classifySpiraSurface(
   return opts?.role === 'boss' ? 'organic' : 'skin';
 }
 
+const STUDIO_ENV_DOME_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize( position );
+    gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+  }
+`;
+
+const STUDIO_ENV_DOME_FRAG = /* glsl */ `
+  uniform vec3 uZenith;
+  uniform vec3 uHorizon;
+  uniform vec3 uGround;
+  uniform vec3 uRimTint;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize( vDir );
+    float y = d.y;
+    // Smooth directional sky-to-ground gradient contrast (zero hard seam bands!)
+    vec3 sky = mix( uHorizon, uZenith, pow( clamp( y, 0.0, 1.0 ), 0.62 ) );
+    vec3 earth = mix( uHorizon * 0.72, uGround, pow( clamp( -y, 0.0, 1.0 ), 0.52 ) );
+    vec3 col = y >= 0.0 ? sky : earth;
+    // Luminous colored horizon bounce band (warm/cool directional split across azimuth)
+    float horBand = exp( -pow( y * 5.2, 2.0 ) );
+    float azSplit = smoothstep( -0.65, 0.65, d.x * 0.75 - d.z * 0.65 );
+    vec3 horAccent = mix( uHorizon * 1.25, uRimTint * 1.15, azSplit );
+    col += horAccent * horBand * 0.34;
+    // Subtle dark nadir cavity so metallic underside reflections have rich contrast
+    col *= mix( 1.0, 0.58, smoothstep( -0.15, -0.85, y ) );
+    gl_FragColor = vec4( col, 1.0 );
+  }
+`;
+
 /**
- * Generates a soft, biome-matched diffused sky + bounce PMREM cubemap once on first render
- * and binds it to `scene.environment`. Uses wide diffused bounce cards and a silky PMREM
- * filter (`sigma = 0.068`) so metallic armor and blades catch handsome tonal gradients while
- * matte skin and woven fabric never pick up harsh white studio softbox rectangles.
+ * Generates a high-contrast biome-matched sky-to-ground gradient + HDR metallic accent PMREM cubemap
+ * once on first render and binds it to `scene.environment`.
+ *
+ * Focused HDR specular reflection strips give forged steel weapons, gold trim, and Bahamut's halo
+ * crisp 2026 photographic sheen while matte `skin`, `cloth`, and `organic` surfaces stay 100% plastic-free
+ * via ultra-low `envMapIntensity` (`0.11..0.15`) and suppressed dielectric F0/F90.
  */
 export class SpiraStudioEnv {
   private target: WebGLRenderTarget | null = null;
@@ -338,22 +418,23 @@ export class SpiraStudioEnv {
       const envScene = new Scene();
       const disposables: Array<{ dispose(): void }> = [];
 
-      // Soft biome overcast hemisphere dome (zenith / horizon / ground bounce)
-      const upperGeo = new SphereGeometry(24, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
-      const upperMat = new MeshBasicMaterial({ color: spec.zenith, side: BackSide });
-      envScene.add(new Mesh(upperGeo, upperMat));
+      // 1. Seamless high-contrast directional sky-to-ground gradient dome + colored horizon bounce
+      const domeGeo = new SphereGeometry(24, 32, 20);
+      const domeMat = new ShaderMaterial({
+        vertexShader: STUDIO_ENV_DOME_VERT,
+        fragmentShader: STUDIO_ENV_DOME_FRAG,
+        side: BackSide,
+        depthWrite: false,
+        uniforms: {
+          uZenith: { value: new Color(spec.zenith) },
+          uHorizon: { value: new Color(spec.horizon) },
+          uGround: { value: new Color(spec.ground) },
+          uRimTint: { value: new Color(spec.rimTint) },
+        },
+      });
+      envScene.add(new Mesh(domeGeo, domeMat));
+      disposables.push(domeGeo, domeMat);
 
-      const bandGeo = new SphereGeometry(23.5, 24, 8, 0, Math.PI * 2, Math.PI * 0.36, Math.PI * 0.28);
-      const bandMat = new MeshBasicMaterial({ color: spec.horizon, side: BackSide });
-      envScene.add(new Mesh(bandGeo, bandMat));
-
-      const lowerGeo = new SphereGeometry(23.8, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48);
-      const lowerMat = new MeshBasicMaterial({ color: spec.ground, side: BackSide });
-      envScene.add(new Mesh(lowerGeo, lowerMat));
-
-      disposables.push(upperGeo, upperMat, bandGeo, bandMat, lowerGeo, lowerMat);
-
-      // Gentle diffused sky-bounce cards (no overdriven HDR white rectangles!)
       const addPanel = (hex: number, boost: number, pos: [number, number, number], size: [number, number]) => {
         const g = new PlaneGeometry(size[0], size[1]);
         const c = new Color(hex).multiplyScalar(boost);
@@ -365,13 +446,21 @@ export class SpiraStudioEnv {
         disposables.push(g, m);
       };
 
-      addPanel(spec.keyPanel, spec.keyBoost, [-10, 13, 11], [16, 12]);
-      addPanel(spec.rimPanel, spec.rimBoost, [11, 9, -11], [14, 10]);
-      addPanel(spec.fillPanel, 0.50, [9, 6, 12], [14, 10]);
-      addPanel(spec.horizon, 0.44, [0, 17, 0], [20, 20]);
+      // 2. Soft diffused biome sky/rim/fill bounce panels
+      addPanel(spec.keyPanel, spec.keyBoost, [-10, 13, 11], [15, 11]);
+      addPanel(spec.rimPanel, spec.rimBoost, [11, 9, -11], [13, 9]);
+      addPanel(spec.fillPanel, 0.56, [10, 5.5, 11], [13, 9]);
+      addPanel(spec.horizon, 0.52, [0, 17, 0], [18, 18]);
+
+      // 3. Focused HDR metallic accent strips (crisp studio blades for forged steel, weapons & gold filigree;
+      //    completely negligible on matte skin/cloth due to low envMapIntensity + suppressed F0/F90!)
+      addPanel(spec.keyPanel, 2.85, [-8.5, 14.5, 7.5], [14.0, 1.85]);
+      addPanel(spec.rimPanel, 2.55, [12.5, 7.8, -9.5], [11.5, 1.55]);
+      addPanel(spec.rimTint, 1.95, [-13.0, 2.4, -4.5], [16.0, 1.15]);
+      addPanel(spec.horizon, 1.55, [0, 1.4, 15.5], [18.0, 1.05]);
 
       const pmrem = new PMREMGenerator(renderer);
-      this.target = pmrem.fromScene(envScene, 0.068, 0.1, 60);
+      this.target = pmrem.fromScene(envScene, 0.044, 0.1, 60);
       pmrem.dispose();
       for (const d of disposables) d.dispose();
 
@@ -418,11 +507,12 @@ export function updateBrotherhoodWater(clockSec: number): void {
 
 /**
  * Injects an authentic Final Fantasy X flowing translucent liquid-water & rising crystal-bubble
- * shader onto Tidus's Brotherhood blade (strictly masked to its cerulean/aqua blade pixels so
- * the orange cord grip and steel crossguard stay 100% crisp!).
+ * shader onto Tidus's Brotherhood blade with crisp HDR internal caustic light ribbons and
+ * sparkling aqua edge refraction (strictly masked to cerulean/aqua blade pixels so the orange
+ * cord grip and forged steel crossguard stay 100% crisp!).
  */
 export function patchBrotherhoodWater(mat: MeshStandardMaterial): void {
-  const tag = 'spira-brotherhood-water-v1';
+  const tag = 'spira-brotherhood-water-v2';
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
 
@@ -448,19 +538,36 @@ export function patchBrotherhoodWater(mat: MeshStandardMaterial): void {
         [
           '#include <lights_fragment_end>',
           '{',
-          '  // Mask strictly to Brotherhood cerulean/aqua translucent water blade (leaves orange handle untouched!)',
-          '  float bhWaterMask = smoothstep( 0.06, 0.24, diffuseColor.b - diffuseColor.r * 0.85 ) * smoothstep( 0.14, 0.42, diffuseColor.b );',
+          '  // Mask strictly to Brotherhood cerulean/aqua translucent water blade (leaves orange handle & steel guard untouched!)',
+          '  float bhWaterMask = smoothstep( 0.05, 0.22, diffuseColor.b - diffuseColor.r * 0.85 ) * smoothstep( 0.13, 0.40, diffuseColor.b );',
           '  if ( bhWaterMask > 0.01 ) {',
           '    float bt = uBrotherhoodTime;',
-          '    vec2 bp = vec2( vBhLocalPos.x * 0.42 + vBhLocalPos.z * 0.25, vBhLocalPos.y * 0.55 );',
-          '    float w1 = sin( bp.x * 5.2 - bt * 3.4 + sin( bp.y * 4.5 + bt * 1.9 ) );',
-          '    float w2 = cos( bp.x * 8.6 - bt * 4.8 - bp.y * 6.0 );',
-          '    float caustic = pow( clamp( 0.5 + 0.5 * ( w1 * 0.6 + w2 * 0.4 ), 0.0, 1.0 ), 3.2 );',
-          '    float bubble = pow( max( 0.0, sin( bp.x * 16.0 - bt * 5.6 ) * cos( bp.y * 14.0 + bt * 2.4 ) ), 6.0 );',
+          '    vec2 bp = vec2( vBhLocalPos.x * 0.44 + vBhLocalPos.z * 0.26, vBhLocalPos.y * 0.58 );',
+          '    // Domain-warped flowing internal caustic light ribbons drifting hilt -> tip',
+          '    vec2 warp = vec2( sin( bp.y * 4.8 + bt * 2.1 ) * 0.34, cos( bp.x * 4.2 - bt * 2.6 ) * 0.28 );',
+          '    vec2 wp = bp + warp;',
+          '    float r1 = sin( wp.x * 6.8 - bt * 3.8 + sin( wp.y * 5.6 + bt * 2.2 ) );',
+          '    float r2 = cos( wp.x * 11.4 - bt * 5.2 - wp.y * 7.4 );',
+          '    float ribbonA = pow( clamp( 1.0 - abs( r1 ), 0.0, 1.0 ), 4.4 );',
+          '    float ribbonB = pow( clamp( 1.0 - abs( r2 ), 0.0, 1.0 ), 5.2 );',
+          '    float causticWeb = clamp( ribbonA * 0.72 + ribbonB * 0.58 + ribbonA * ribbonB * 0.90, 0.0, 1.35 );',
+          '    // Effervescent rising crystal micro-bubbles catching HDR highlights',
+          '    float bubbleA = pow( max( 0.0, sin( bp.x * 18.0 - bt * 6.2 + warp.y * 3.0 ) * cos( bp.y * 15.0 + bt * 2.8 ) ), 7.0 );',
+          '    float bubbleB = pow( max( 0.0, sin( bp.x * 27.0 - bt * 8.4 - 1.3 ) * cos( bp.y * 23.0 + bt * 3.6 + 0.7 ) ), 9.0 );',
+          '    float bubbles = bubbleA * 0.75 + bubbleB * 1.05;',
+          '    // Sparkling view-dependent aqua edge refraction + subtle prismatic cyan-ice dispersion',
           '    vec3 bhV = normalize( vViewPosition );',
-          '    float bhFres = pow( 1.0 - clamp( dot( normal, bhV ), 0.0, 1.0 ), 2.2 );',
-          '    vec3 aquaGlow = mix( vec3( 0.18, 0.78, 1.0 ), vec3( 0.82, 0.98, 1.0 ), caustic * 0.65 + bubble * 0.5 );',
-          '    reflectedLight.directSpecular += aquaGlow * ( caustic * 0.48 + bubble * 0.65 + bhFres * 0.55 ) * bhWaterMask;',
+          '    float bhNoV = clamp( dot( normal, bhV ), 0.0, 1.0 );',
+          '    float bhFres = pow( 1.0 - bhNoV, 2.35 );',
+          '    float bhEdgeSpark = pow( 1.0 - bhNoV, 4.6 ) * ( 0.65 + 0.35 * sin( bp.x * 22.0 - bt * 7.5 + bp.y * 14.0 ) );',
+          '    vec3 deepAqua = vec3( 0.10, 0.72, 1.0 );',
+          '    vec3 ribbonCyan = vec3( 0.52, 0.95, 1.0 );',
+          '    vec3 crystalSpark = vec3( 0.92, 0.99, 1.0 );',
+          '    vec3 refractTint = mix( deepAqua, vec3( 0.36, 0.98, 0.94 ), bhFres );',
+          '    vec3 causticCol = mix( ribbonCyan, crystalSpark, clamp( causticWeb * 0.58 + bubbles * 0.65, 0.0, 1.0 ) );',
+          '    // Subtle internal translucent aqua depth glow + HDR specular caustic crests',
+          '    reflectedLight.indirectDiffuse += deepAqua * ( 0.14 + causticWeb * 0.22 ) * bhWaterMask;',
+          '    reflectedLight.directSpecular += ( causticCol * ( causticWeb * 0.68 + bubbles * 0.92 ) + refractTint * bhFres * 0.66 + crystalSpark * bhEdgeSpark * 0.85 ) * bhWaterMask;',
           '  }',
           '}',
         ].join('\n'),
@@ -471,14 +578,17 @@ export function patchBrotherhoodWater(mat: MeshStandardMaterial): void {
 }
 
 /**
- * Calibrates a `MeshStandardMaterial` for 2026 Filmic Matte-PBR character & boss rendering:
+ * Calibrates a `MeshStandardMaterial` for 2026 Next-Gen Filmic Matte-PBR character & boss rendering:
  *  - Auto-classifies surface (`skin`, `cloth`, `hair`, `leather`, `organic`, `metal`, `weapon`)
- *  - Enforces genuinely matte roughness and low `envMapIntensity` (`0.14..0.22`) on skin, cloth,
- *    and organic boss surfaces while preserving crisp specular reflections on metals & weapons
- *  - Physically attenuates Three.js's dielectric F0/F90 plastic sheen on matte non-metals
- *  - Replaces glossy specular rim coats with soft, albedo-masked painterly `indirectDiffuse` rim,
- *    arena hemisphere bounce, and warm subsurface shadow-terminator wrap
- *  - Applies a restrained directional Kajiya-Kay strand highlight strictly to `hair` materials
+ *  - Enforces Bailey's matte-filmic discipline on `skin`/`cloth`/`organic` (`roughness 0.85..0.96`,
+ *    restrained dielectric F0/F90, low `envMapIntensity: 0.11..0.15`, ZERO plastic sheen)
+ *  - Injects Pre-Integrated Dual-Lobe Subsurface Scattering (`wrap = 0.34` crimson-peach terminator +
+ *    warm back-lit translucency) on `skin`/`organic`
+ *  - Injects Charlie/velvet microfiber grazing loom sheen + world-scale woven fabric micro-normals
+ *    (`dFdx`/`dFdy`) on `cloth`
+ *  - Injects Dual-Band Anisotropic Kajiya-Kay silk sheen on `hair`
+ *  - Injects fine-grain pebble micro-bump + warm saddle sheen on `leather`
+ *  - Injects high-contrast brushed anisotropic micro-grain & sharp HDR Fresnel highlights on `metal`/`weapon`
  *
  * Chains safely with `patchBrotherhoodWater` and `patchRim` via distinct shader chunks & cache keys.
  */
@@ -492,12 +602,14 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
   const groundCol = new Color(spec.ground);
   const skyCol = new Color(spec.horizon);
 
-  const sssStrength = opts.skinBoost ? Math.max(profile.sssStrength, 0.14) : profile.sssStrength;
+  const sssStrength = opts.skinBoost ? Math.max(profile.sssStrength, 0.24) : profile.sssStrength;
   const diffuseRimStrength =
     spec.rimStrength * profile.diffuseRimScale * (opts.role === 'boss' ? 1.08 : 0.92);
   const rimPower = opts.role === 'boss' ? 2.85 : 3.05;
+  const needsSurfacePos =
+    profile.microNormalMeters > 0 || profile.hairSheen > 0.001 || profile.isMetallic;
 
-  // Enforce matte discipline on non-metallic character & boss surfaces; keep metals/weapons crisp
+  // Enforce matte discipline on non-metallic character & boss surfaces; keep metals/weapons crisp & HDR-ready
   mat.envMapIntensity = profile.envMapIntensity;
   if (!profile.isMetallic) {
     if (mat.metalness < 0.35) {
@@ -508,19 +620,41 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
     }
   }
   if (mat.normalMap && !mat.normalScale) {
-    mat.normalScale = new Vector2(0.50, 0.50);
+    mat.normalScale = new Vector2(0.55, 0.55);
   }
 
-  const tag = `spira-matte5:${opts.biome}:${opts.role}:${surface}:${opts.skinBoost ? 'sss' : 'std'}`;
+  const tag = `spira-nextgen92:${opts.biome}:${opts.role}:${surface}:${opts.skinBoost ? 'sss' : 'std'}`;
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
 
   mat.onBeforeCompile = (shader, renderer) => {
     prevCompile.call(mat, shader, renderer);
 
+    // 0. Bind-pose real-world-meter surface coordinate (bone-locked so animated cloth/leather/metal NEVER swims!)
+    if (needsSurfacePos) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSpiraSurfacePos;')
+        .replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            '{',
+            '  vec3 spiraModelScale = vec3( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ), length( modelMatrix[ 2 ].xyz ) );',
+            '  vSpiraSurfacePos = position * max( spiraModelScale, vec3( 1e-4 ) );',
+            '}',
+          ].join('\n'),
+        );
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vSpiraSurfacePos;',
+      );
+    }
+
+    // 1. Surface-class roughness calibration & brushed metal grain
     if (!profile.isMetallic) {
-      // 1. Remap baked glossy roughnessMap values (0.18..0.75) into a true matte range while preserving
-      //    micro-texture variation and sparing any genuinely metallic pixels (`metalnessFactor > 0.35`).
+      // Remap baked glossy roughnessMap values (0.18..0.75) into a true matte range while preserving
+      // micro-texture variation and sparing any genuinely metallic pixels (`metalnessFactor > 0.35`).
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <metalnessmap_fragment>',
@@ -533,8 +667,8 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
             '}',
           ].join('\n'),
         )
-        // 2. Physically attenuate default plastic dielectric F0 (0.04) and grazing F90 (1.0) on
-        //    non-metal skin, woven cloth, hair, leather, and organic hides.
+        // Physically attenuate default plastic dielectric F0 (0.04) and grazing F90 (1.0) on
+        // non-metal skin, woven cloth, hair, leather, and organic hides.
         .replace(
           '#include <lights_physical_fragment>',
           [
@@ -547,19 +681,107 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
             '}',
           ].join('\n'),
         );
+    } else {
+      // Subtle brushed anisotropic roughness variation on forged metal & weapon surfaces
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <metalnessmap_fragment>',
+        [
+          '#include <metalnessmap_fragment>',
+          '{',
+          '  float spiraFootM = max( length( dFdx( vSpiraSurfacePos ) ), length( dFdy( vSpiraSurfacePos ) ) );',
+          '  float spiraFadeM = 1.0 - smoothstep( 0.0025, 0.012, spiraFootM );',
+          '  float spiraGrainR = sin( vSpiraSurfacePos.x * 420.0 + vSpiraSurfacePos.z * 380.0 + sin( vSpiraSurfacePos.y * 52.0 ) * 1.3 );',
+          `  roughnessFactor = clamp( roughnessFactor + spiraGrainR * 0.028 * spiraFadeM * ( 0.30 + 0.70 * metalnessFactor ), ${f32(profile.minRoughness)}, ${f32(profile.maxRoughness)} );`,
+          '}',
+        ].join('\n'),
+      );
     }
 
-    // 3. Soft painterly filmic diffuse rim, arena hemisphere bounce & warm SSS terminator wrap
-    //    (strictly `indirectDiffuse`, albedo-masked — ZERO plastic specular rim coat!)
+    // 2. Anti-aliased procedural close-up micro-detail normals (`dFdx`/`dFdy` screen-space surface gradient)
+    if (profile.microNormalMeters > 0) {
+      let heightExpr = '0.0';
+      let maskExpr = '1.0 - clamp( metalnessFactor, 0.0, 1.0 )';
+      if (surface === 'cloth') {
+        // Fine ~3mm woven warp/weft/twill fabric loom relief for robes, obi sashes, coats & dresspheres
+        heightExpr = [
+          '  vec3 spiraWp = vSpiraSurfacePos * 310.0;',
+          '  float spiraWarp = sin( spiraWp.x + spiraWp.z * 0.85 );',
+          '  float spiraWeft = sin( spiraWp.y * 1.15 - spiraWp.z * 0.45 );',
+          '  float spiraTwill = sin( ( spiraWp.x + spiraWp.y + spiraWp.z ) * 0.72 );',
+          '  float spiraMicroH = ( spiraWarp * spiraWeft ) * 0.65 + spiraTwill * 0.35;',
+        ].join('\n');
+      } else if (surface === 'leather') {
+        // Fine ~4mm pebbled saddle leather grain relief for belts, boots & gauntlets
+        heightExpr = [
+          '  vec3 spiraLp = vSpiraSurfacePos * 235.0;',
+          '  float spiraPebA = sin( spiraLp.x * 1.13 + sin( spiraLp.y * 1.41 + spiraLp.z * 0.87 ) );',
+          '  float spiraPebB = cos( spiraLp.y * 1.27 - cos( spiraLp.z * 1.19 + spiraLp.x * 0.93 ) );',
+          '  float spiraPebC = sin( ( spiraLp.x - spiraLp.y + spiraLp.z ) * 1.63 );',
+          '  float spiraMicroH = clamp( spiraPebA * spiraPebB * 0.65 + spiraPebC * 0.35, -1.0, 1.0 );',
+        ].join('\n');
+      } else {
+        // Directional brushed forged-steel micro-grain for armor, blades & gold filigree
+        heightExpr = [
+          '  vec3 spiraMp = vSpiraSurfacePos;',
+          '  float spiraMicroH = sin( spiraMp.x * 420.0 + spiraMp.z * 380.0 + sin( spiraMp.y * 55.0 ) * 1.4 ) * 0.60',
+          '                    + cos( ( spiraMp.x - spiraMp.z ) * 680.0 + spiraMp.y * 38.0 ) * 0.40;',
+        ].join('\n');
+        maskExpr = '0.35 + 0.65 * clamp( metalnessFactor, 0.0, 1.0 )';
+      }
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        [
+          '#include <normal_fragment_maps>',
+          '{',
+          '  float spiraFoot = max( length( dFdx( vSpiraSurfacePos ) ), length( dFdy( vSpiraSurfacePos ) ) );',
+          '  float spiraDetailFade = ( 1.0 - smoothstep( 0.0024, 0.0115, spiraFoot ) ) * ( ' + maskExpr + ' );',
+          '  if ( spiraDetailFade > 0.01 ) {',
+          heightExpr,
+          '    vec3 spiraPosV = -vViewPosition;',
+          '    vec3 spiraSigmaS = dFdx( spiraPosV );',
+          '    vec3 spiraSigmaT = dFdy( spiraPosV );',
+          '    vec3 spiraR1 = cross( spiraSigmaT, normal );',
+          '    vec3 spiraR2 = cross( normal, spiraSigmaS );',
+          '    float spiraDet = dot( spiraSigmaS, spiraR1 );',
+          '    float spiraAbsDet = abs( spiraDet );',
+          '    if ( spiraAbsDet > 1e-9 ) {',
+          '      vec3 spiraGrad = ( sign( spiraDet ) / spiraAbsDet ) * ( dFdx( spiraMicroH ) * spiraR1 + dFdy( spiraMicroH ) * spiraR2 );',
+          '      float spiraGradLen = length( spiraGrad );',
+          `      vec3 spiraClampedGrad = spiraGradLen > 1e-5 ? spiraGrad * ( min( spiraGradLen * ${f32(profile.microNormalMeters)}, 0.34 ) / spiraGradLen ) : vec3( 0.0 );`,
+          '      normal = normalize( normal - spiraClampedGrad * spiraDetailFade );',
+          '    }',
+          '  }',
+          '}',
+        ].join('\n'),
+      );
+    }
+
+    // 3. Surface-specific 2026 lighting responses in `#include <lights_fragment_end>`:
+    //    - Painterly albedo-masked diffuse rim + dual-hemisphere sky/ground bounce
+    //    - `skin`/`organic`: Pre-Integrated Dual-Lobe SSS (wrap=0.34 crimson-peach terminator + back translucency)
+    //    - `cloth`: Charlie/velvet microfiber grazing sheen (strictly matte diffuse!)
+    //    - `hair`: Dual-Band Anisotropic Kajiya-Kay silk sheen
+    //    - `leather`: Warm low-contrast saddle grazing sheen
+    //    - `metal`/`weapon`: High-contrast brushed anisotropic glint + crisp HDR bevel Fresnel
     const lightEndLines: string[] = [
       '#include <lights_fragment_end>',
       '{',
       '  vec3 spiraV = normalize( vViewPosition );',
       '  float spiraNdotV = clamp( dot( normal, spiraV ), 0.0, 1.0 );',
       `  float spiraRim = pow( 1.0 - spiraNdotV, ${f32(rimPower)} );`,
-      '  float spiraHeadroom = clamp( 1.0 - max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) ) * 0.78, 0.14, 1.0 );',
+      '  float spiraHeadroom = clamp( 1.0 - max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) ) * 0.76, 0.16, 1.0 );',
       '  float spiraNonMetal = 1.0 - clamp( metalnessFactor, 0.0, 1.0 );',
       '  vec3 spiraViewUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
+      '#if NUM_DIR_LIGHTS > 0',
+      '  vec3 spiraKeyL = normalize( directionalLights[ 0 ].direction );',
+      '  vec3 spiraKeyRaw = directionalLights[ 0 ].color;',
+      '  vec3 spiraKeyTint = spiraKeyRaw / ( 1.0 + max( spiraKeyRaw.r, max( spiraKeyRaw.g, spiraKeyRaw.b ) ) * 0.42 );',
+      '#else',
+      '  vec3 spiraKeyL = normalize( vec3( -0.35, 0.76, 0.54 ) );',
+      '  vec3 spiraKeyTint = vec3( 0.95, 0.90, 0.84 );',
+      '#endif',
+      '  float spiraNoL = dot( normal, spiraKeyL );',
       // Albedo-masked painterly diffuse rim (never turns dark cloth or warm skin milky/plastic!)
       `  vec3 spiraRimCol = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ) * 1.45, 0.65 );`,
       `  reflectedLight.indirectDiffuse += spiraRimCol * spiraRim * ${f32(diffuseRimStrength)} * spiraNonMetal * spiraHeadroom;`,
@@ -572,23 +794,81 @@ export function patchSpiraPbr(mat: MeshStandardMaterial, opts: SpiraPbrPatchOpti
     ];
 
     if (sssStrength > 0.001) {
+      const isHumanSkin = surface === 'skin' || opts.skinBoost === true;
       lightEndLines.push(
-        // Warm subsurface-scattering shadow-terminator wrap (eliminates dead grey clay shadows)
-        '  float spiraWrap = clamp( 1.0 - max( dot( reflectedLight.directDiffuse, vec3( 0.333 ) ), 0.0 ) * 1.5, 0.0, 1.0 );',
-        '  float spiraSkinFactor = spiraNonMetal * spiraWrap * ( 0.40 + 0.60 * spiraNdotV ) * spiraHeadroom;',
-        `  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ) * spiraSkinFactor * ${f32(sssStrength)};`,
+        // Pre-Integrated Dual-Lobe Subsurface Scattering (wrap = 0.34 hemoglobin crimson-peach terminator on skin,
+        // or biome-tinted wrap translucency on organic boss hides + warm back-lit rim translucency)
+        '  float spiraWrapBroad = clamp( ( spiraNoL + 0.34 ) / 1.34, 0.0, 1.0 );',
+        '  float spiraTermBand = clamp( spiraWrapBroad - max( spiraNoL, 0.0 ), 0.0, 1.0 );',
+        '  float spiraTermPeak = exp( -pow( ( spiraNoL - 0.04 ) * 2.85, 2.0 ) );',
+        isHumanSkin
+          ? `  vec3 spiraSssCrimson = mix( vec3( 0.96, 0.30, 0.20 ), vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ), 0.38 );`
+          : `  vec3 spiraSssCrimson = vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ) * 0.95;`,
+        isHumanSkin
+          ? `  vec3 spiraSssPeach = mix( vec3( 1.00, 0.66, 0.50 ), vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ), 0.32 );`
+          : `  vec3 spiraSssPeach = mix( vec3( ${f32(sssCol.r)}, ${f32(sssCol.g)}, ${f32(sssCol.b)} ), vec3( 1.0, 0.88, 0.78 ), 0.28 );`,
+        '  vec3 spiraDualTerm = spiraSssCrimson * ( spiraTermPeak * 0.64 + spiraTermBand * 0.72 ) + spiraSssPeach * spiraTermBand * 0.56;',
+        // Subtle warm back-lit rim translucency across ears, cheeks, fingers & shoulders
+        '  vec3 spiraBackH = normalize( -spiraKeyL + normal * 0.45 );',
+        '  float spiraBackTrans = pow( clamp( dot( spiraV, spiraBackH ), 0.0, 1.0 ), 3.0 ) * pow( 1.0 - spiraNdotV, 1.8 );',
+        // Soft shadow-side ambient warmth so unlit skin never goes dead clay grey
+        '  float spiraShadowFill = clamp( 1.0 - max( dot( reflectedLight.directDiffuse, vec3( 0.333 ) ), 0.0 ) * 1.45, 0.0, 1.0 ) * ( 0.35 + 0.65 * spiraNdotV );',
+        `  vec3 spiraSssTotal = spiraDualTerm * spiraKeyTint + spiraSssCrimson * spiraBackTrans * 0.52 + spiraSssPeach * spiraShadowFill * 0.24;`,
+        `  reflectedLight.indirectDiffuse += diffuseColor.rgb * spiraSssTotal * spiraNonMetal * spiraHeadroom * ${f32(sssStrength)};`,
+      );
+    }
+
+    if (profile.velvetSheen > 0.001) {
+      lightEndLines.push(
+        // Charlie / Velvet microfiber grazing-angle fabric sheen (strictly matte diffuse — ZERO plastic glare!)
+        '  float spiraVelvet = pow( 1.0 - spiraNdotV, 3.2 );',
+        '  float spiraClothLit = clamp( 0.36 + dot( reflectedLight.directDiffuse, vec3( 0.44 ) ), 0.36, 1.12 );',
+        '  float spiraClothLuma = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );',
+        '  vec3 spiraSheenTint = mix( vec3( max( spiraClothLuma, 0.07 ) ), diffuseColor.rgb, 0.50 ) * 1.16 + vec3( 0.022 );',
+        `  reflectedLight.indirectDiffuse += spiraSheenTint * spiraVelvet * spiraClothLit * ${f32(profile.velvetSheen)} * spiraNonMetal * spiraHeadroom;`,
       );
     }
 
     if (profile.hairSheen > 0.001) {
       lightEndLines.push(
-        // Restrained albedo-tinted directional Kajiya-Kay strand sheen strictly on explicit hair materials
+        // Dual-Band Anisotropic Kajiya-Kay Silk Hair Sheen (primary cool sky-tinted band + broader warm albedo-shifted secondary band)
         '  vec3 spiraT = normalize( spiraViewUp - normal * dot( spiraViewUp, normal ) + vec3( 1e-4 ) );',
-        '  vec3 spiraH = normalize( spiraV + normalize( vec3( -0.35, 0.78, 0.52 ) ) );',
-        '  float spiraTdotH = dot( spiraT, spiraH );',
-        '  float spiraAniso = pow( sqrt( max( 0.0, 1.0 - spiraTdotH * spiraTdotH ) ), 34.0 );',
-        `  vec3 spiraHairCol = mix( diffuseColor.rgb * 1.12, diffuseColor.rgb * vec3( ${f32(rimCol.r)}, ${f32(rimCol.g)}, ${f32(rimCol.b)} ) * 1.35, 0.35 );`,
-        `  reflectedLight.indirectSpecular += spiraHairCol * spiraAniso * ${f32(profile.hairSheen)} * spiraNonMetal * spiraHeadroom;`,
+        '  float spiraStrandShift = sin( ( vSpiraSurfacePos.x * 165.0 + vSpiraSurfacePos.z * 165.0 ) + sin( vSpiraSurfacePos.y * 28.0 ) * 1.6 ) * 0.075;',
+        '  vec3 spiraHairH = normalize( spiraV + normalize( mix( spiraKeyL, vec3( -0.30, 0.80, 0.52 ), 0.32 ) ) );',
+        '  vec3 spiraT1 = normalize( spiraT + normal * ( -0.10 + spiraStrandShift ) );',
+        '  vec3 spiraT2 = normalize( spiraT + normal * ( 0.14 + spiraStrandShift * 1.25 ) );',
+        '  float spiraT1H = dot( spiraT1, spiraHairH );',
+        '  float spiraT2H = dot( spiraT2, spiraHairH );',
+        '  float spiraBandPrimary = pow( sqrt( max( 0.0, 1.0 - spiraT1H * spiraT1H ) ), 48.0 );',
+        '  float spiraBandSecondary = pow( sqrt( max( 0.0, 1.0 - spiraT2H * spiraT2H ) ), 18.0 );',
+        '  float spiraHairFacing = smoothstep( -0.18, 0.45, spiraNoL );',
+        `  vec3 spiraHairPrimaryCol = mix( diffuseColor.rgb * 0.92 + vec3( 0.10 ), vec3( ${f32(skyCol.r)}, ${f32(skyCol.g)}, ${f32(skyCol.b)} ) * 0.95 + vec3( 0.20 ), 0.44 );`,
+        '  vec3 spiraHairSecondaryCol = diffuseColor.rgb * vec3( 1.26, 1.08, 0.92 ) + vec3( 0.025 );',
+        `  reflectedLight.indirectSpecular += ( spiraHairPrimaryCol * spiraBandPrimary * 0.62 + spiraHairSecondaryCol * spiraBandSecondary * 0.52 ) * spiraHairFacing * ${f32(profile.hairSheen)} * spiraNonMetal * spiraHeadroom;`,
+      );
+    }
+
+    if (profile.leatherSheen > 0.001) {
+      lightEndLines.push(
+        // Warm low-contrast oiled saddle leather grazing highlight on belts, boots & gauntlets
+        '  float spiraSaddleGrazing = pow( 1.0 - spiraNdotV, 2.45 ) * ( 0.42 + 0.58 * max( spiraNoL, 0.0 ) );',
+        '  vec3 spiraSaddleCol = mix( diffuseColor.rgb * 1.20, vec3( 0.96, 0.80, 0.62 ), 0.28 );',
+        `  reflectedLight.indirectDiffuse += spiraSaddleCol * spiraSaddleGrazing * ${f32(profile.leatherSheen)} * spiraNonMetal * spiraHeadroom;`,
+        `  reflectedLight.indirectSpecular += spiraSaddleCol * pow( 1.0 - spiraNdotV, 3.6 ) * max( spiraNoL, 0.0 ) * 0.042 * spiraNonMetal * spiraHeadroom;`,
+      );
+    }
+
+    if (profile.metalFresnel > 0.001) {
+      lightEndLines.push(
+        // High-Contrast Brushed Metal & Filigree HDR Fresnel + Directional Anisotropic Glint
+        '  float spiraMetalWeight = 0.35 + 0.65 * clamp( metalnessFactor, 0.0, 1.0 );',
+        '  float spiraMetalEdge = pow( 1.0 - spiraNdotV, 3.6 );',
+        '  vec3 spiraMetalT = normalize( spiraViewUp - normal * dot( spiraViewUp, normal ) + vec3( 1e-4 ) );',
+        '  vec3 spiraMetalH = normalize( spiraV + spiraKeyL );',
+        '  float spiraMetalTH = dot( spiraMetalT, spiraMetalH );',
+        '  float spiraBrushedGlint = pow( sqrt( max( 0.0, 1.0 - spiraMetalTH * spiraMetalTH ) ), 26.0 ) * smoothstep( -0.05, 0.55, spiraNoL );',
+        '  vec3 spiraMetalTint = mix( vec3( 0.92, 0.96, 1.0 ), diffuseColor.rgb * 1.32 + vec3( 0.14 ), clamp( metalnessFactor, 0.0, 1.0 ) );',
+        `  reflectedLight.indirectSpecular += spiraMetalTint * ( spiraMetalEdge * 0.72 + spiraBrushedGlint * 0.55 ) * spiraKeyTint * ${f32(profile.metalFresnel)} * spiraMetalWeight;`,
       );
     }
 

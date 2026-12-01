@@ -44,7 +44,7 @@ import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
 import { updateSpiraStageTime, type SpiraStageBiome } from './SpiraStageLook.ts';
-import { computePosedBox, prepareFfxHdStage, type FfxStagePrepOptions } from './Spira3dStage.ts';
+import { computePosedBox, enableStageShadowFlags, prepareFfxHdStage, type FfxStagePrepOptions } from './Spira3dStage.ts';
 
 interface CutsceneStageGlbSpec extends FfxStagePrepOptions {
   readonly file: string;
@@ -210,10 +210,12 @@ export class Spira3dCutsceneStage {
     if (this.cfg.arena === 'lake-macalania') {
       this.lakeStage = buildLakeStage({ quality });
       this.lakeStage.crystals.mesh.visible = false;
+      enableStageShadowFlags(this.lakeStage.group);
       this.scene.add(this.lakeStage.group);
     } else if (this.cfg.arena === 'bevelle-3d') {
       this.sky = createSpiraSkyDome('bevelle-vault', 220);
       this.bevelleFloor = new SpiraReflectiveFloor({ preset: 'bevelle-tile', radius: 18, quality });
+      this.bevelleFloor.mesh.receiveShadow = true;
       this.bevelleShafts = createVolumetricShafts(0xd8a8ff, [
         { pos: [2.4, 0, -3.5], radius: 3.6, height: 18, tiltZ: -0.2, opacity: 0.14 },
         { pos: [-2.8, 0, -4.5], radius: 3.2, height: 17, tiltZ: 0.18, opacity: 0.11 },
@@ -235,9 +237,13 @@ export class Spira3dCutsceneStage {
         const cz = Math.sin(rad) * 14.2;
         const pillar = new Mesh(colGeo, colMat);
         pillar.position.set(cx, 6.2, cz);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
         const trim = new Mesh(ringGeo, goldMat);
         trim.rotation.x = Math.PI / 2;
         trim.position.set(cx, 2.2, cz);
+        trim.castShadow = true;
+        trim.receiveShadow = true;
         const lamp = new Mesh(ringGeo, glowMat);
         lamp.rotation.x = Math.PI / 2;
         lamp.position.set(cx, 4.8, cz);
@@ -248,6 +254,8 @@ export class Spira3dCutsceneStage {
         arch.position.set(0, 10.2, -2);
         arch.rotation.y = ry;
         arch.rotation.z = 0.22;
+        arch.castShadow = true;
+        arch.receiveShadow = true;
         vGroup.add(arch);
       }
       const vaultGlow = new PointLight(0xb88cff, 4.2, 16);
@@ -263,6 +271,7 @@ export class Spira3dCutsceneStage {
       this.scene.add(this.sky.mesh);
       if (!this.cfg.stageGlb || modularStageForced()) {
         this.modular = buildModularSpiraArena(this.cfg.arena, { quality });
+        enableStageShadowFlags(this.modular.group);
         this.scene.add(this.modular.group);
       }
     }
@@ -289,25 +298,29 @@ export class Spira3dCutsceneStage {
       };
     }
 
-    // Calibrated 3-point filmic cutscene lighting + real 2048x2048 PCFSoftShadowMap shadows
-    const key = new DirectionalLight(this.cfg.keyColor, 2.75);
-    key.position.set(-10, 19, 14);
+    // Calibrated 3-point filmic cutscene lighting (UE5/FFVII Rebirth directional contrast) + Real 2048x2048 PCF Soft Shadows
+    const key = new DirectionalLight(this.cfg.keyColor, 3.15);
+    key.position.set(-10.5, 19.5, 13.5);
+    key.target.position.set(0.3, 0, -0.8);
     key.castShadow = true;
-    key.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
+    const shadowRes = lowEffects ? 1024 : 2048;
+    key.shadow.mapSize.set(shadowRes, shadowRes);
     key.shadow.camera.near = 1;
-    key.shadow.camera.far = 55;
-    key.shadow.camera.left = -10;
-    key.shadow.camera.right = 10;
-    key.shadow.camera.top = 10;
-    key.shadow.camera.bottom = -10;
+    key.shadow.camera.far = 48;
+    key.shadow.camera.left = -13;
+    key.shadow.camera.right = 13;
+    key.shadow.camera.top = 13;
+    key.shadow.camera.bottom = -13;
+    key.shadow.camera.updateProjectionMatrix();
     key.shadow.bias = -0.0005;
-    key.shadow.normalBias = 0.025;
-    const rim = new DirectionalLight(this.cfg.rimColor, 1.9);
+    key.shadow.normalBias = 0.032;
+    key.shadow.radius = 2.6;
+    const rim = new DirectionalLight(this.cfg.rimColor, 2.25);
     rim.position.set(14, 12, -14);
-    const fill = new DirectionalLight(0xb0d6ff, 0.78);
+    const fill = new DirectionalLight(0xb0d6ff, 0.64);
     fill.position.set(4, 8, 14);
-    const hemi = new HemisphereLight(this.cfg.keyColor, 0x242840, 0.88);
-    this.scene.add(key, rim, fill, hemi);
+    const hemi = new HemisphereLight(this.cfg.keyColor, 0x242840, 0.72);
+    this.scene.add(key, key.target, rim, fill, hemi);
     this.lights.push(key, rim, fill, hemi);
 
     this.pyreflies = new SpiraPyreflies({
@@ -318,7 +331,7 @@ export class Spira3dCutsceneStage {
       center: [0, 0, -2],
     });
     this.glyphs = new SpiraFaythGlyphs();
-    this.shadows = new SpiraContactShadows(0.014, 0.36);
+    this.shadows = new SpiraContactShadows(0.014, 0.30);
     const livingTheme: LivingWorldTheme =
       this.cfg.arena === 'bevelle-3d'
         ? 'bevelle'
@@ -394,6 +407,7 @@ export class Spira3dCutsceneStage {
             } catch {
               if (!this.disposed && !this.modular && this.cfg.arena !== 'lake-macalania' && this.cfg.arena !== 'bevelle-3d') {
                 this.modular = buildModularSpiraArena(this.cfg.arena, { quality: 'high' });
+                enableStageShadowFlags(this.modular.group);
                 this.scene.add(this.modular.group);
               }
             }
@@ -460,6 +474,12 @@ export class Spira3dCutsceneStage {
       if (this.cfg.arena === 'lake-macalania') {
         void loadProps({ base }).then((p) => {
           if (this.disposed) return p.dispose();
+          p.group.traverse((o) => {
+            const m = o as Mesh;
+            if (!m.isMesh) return;
+            m.castShadow = true;
+            m.receiveShadow = true;
+          });
           this.lakeProps = p;
           this.scene.add(p.group);
         });

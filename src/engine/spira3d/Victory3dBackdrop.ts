@@ -33,6 +33,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   OctahedronGeometry,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -325,44 +326,50 @@ export class Victory3dBackdrop {
     this.scene.background = bgCol;
     this.scene.fog = new Fog(bgCol, 14, 95);
 
-    // 1. Biome-matched Animated Sky Dome + HDR Studio Reflection IBL
+    // 1. Biome-matched Animated Sky Dome + HDR Studio Reflection IBL + PCFShadowMap Verification
     const biome = biomeForChapter(opts.chapterId, isFfx2);
     this.sky = createSpiraSkyDome(preset, 200);
     this.studioEnv = new SpiraStudioEnv(biome);
     const origSkyRender = this.sky.mesh.onBeforeRender;
     this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
       origSkyRender.call(this.sky.mesh, renderer, scene, camera, geometry, material, batch);
+      if (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap) {
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = PCFShadowMap;
+      }
       if (!this.studioEnv.ready) this.studioEnv.build(renderer, scene, camera);
     };
     this.scene.add(this.sky.mesh);
 
-    // 2. Calibrated Golden-Sapphire 3-Point Filmic Studio Lighting + Real Shadows
-    const keyLight = new DirectionalLight(isFfx2 ? 0xf4e8ff : 0xfff1d6, this.silent ? 1.85 : 2.15);
-    keyLight.position.set(-4.2, 8.4, 6.4);
+    // 2. Calibrated Golden-Sapphire 2026 Celebration Studio Lighting + 2048x2048 PCFShadowMap Soft Shadows
+    const keyLight = new DirectionalLight(isFfx2 ? 0xf6ecff : 0xfff4de, this.silent ? 2.05 : 2.48);
+    keyLight.position.set(-4.0, 8.2, 6.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 32;
-    keyLight.shadow.camera.left = -4.6;
-    keyLight.shadow.camera.right = 4.6;
-    keyLight.shadow.camera.top = 4.6;
-    keyLight.shadow.camera.bottom = -4.6;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.near = 2.0;
+    keyLight.shadow.camera.far = 22.0;
+    keyLight.shadow.camera.left = -3.4;
+    keyLight.shadow.camera.right = 3.4;
+    keyLight.shadow.camera.top = 3.6;
+    keyLight.shadow.camera.bottom = -2.4;
+    keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.radius = 2.8;
     keyLight.target.position.set(DAIS_X, 0.9, DAIS_Z);
+    keyLight.shadow.camera.updateProjectionMatrix();
 
-    const rimSapphire = new DirectionalLight(isFfx2 ? 0xdca8ff : 0x72dcff, this.silent ? 1.35 : 1.65);
+    const rimSapphire = new DirectionalLight(isFfx2 ? 0xe0b0ff : 0x76e0ff, this.silent ? 1.55 : 1.92);
     rimSapphire.position.set(6.2, 5.2, -5.8);
     rimSapphire.target.position.set(DAIS_X, 1.0, DAIS_Z);
 
-    const rimGold = new DirectionalLight(isFfx2 ? 0xffa6d8 : 0xffcf74, this.silent ? 1.05 : 1.35);
+    const rimGold = new DirectionalLight(isFfx2 ? 0xffa8dc : 0xffd276, this.silent ? 1.25 : 1.62);
     rimGold.position.set(-4.8, 4.4, -5.0);
     rimGold.target.position.set(DAIS_X, 1.0, DAIS_Z);
 
-    const portraitFill = new DirectionalLight(0xd2e8ff, 0.9);
+    const portraitFill = new DirectionalLight(0xd2e8ff, 0.72);
     portraitFill.position.set(1.8, 2.2, 6.2);
 
-    const hemi = new HemisphereLight(isFfx2 ? 0x9b8ce0 : 0x9ad4ff, isFfx2 ? 0x1b112c : 0x182542, 0.92);
+    const hemi = new HemisphereLight(isFfx2 ? 0x9b8ce0 : 0x9ad4ff, isFfx2 ? 0x1b112c : 0x16223e, 0.68);
 
     this.heroLight = new PointLight(isFfx2 ? 0xe0b4ff : 0xffe296, this.silent ? 1.5 : 2.1, 12, 1.35);
     this.heroLight.position.set(DAIS_X, 2.45, DAIS_Z + 1.15);
@@ -398,14 +405,16 @@ export class Victory3dBackdrop {
     const trimGeo = new TorusGeometry(2.55, 0.042, 14, 72);
     const trimMat = new MeshStandardMaterial({
       color: isFfx2 ? 0xdca8ff : 0xf0c96c,
-      roughness: 0.24,
-      metalness: 0.86,
+      roughness: 0.22,
+      metalness: 0.88,
+      envMapIntensity: 1.12,
       emissive: new Color(isFfx2 ? 0x703ea8 : 0x6b4f18),
       emissiveIntensity: 0.45,
     });
     const trim = new Mesh(trimGeo, trimMat);
     trim.rotation.x = Math.PI / 2;
     trim.position.set(DAIS_X, 0.0, DAIS_Z);
+    trim.receiveShadow = true;
     this.scene.add(trim);
     this.geometries.push(trimGeo);
     this.materials.push(trimMat);
@@ -573,6 +582,14 @@ export class Victory3dBackdrop {
       const slot = TRIO_SLOTS[Math.min(item.idx, TRIO_SLOTS.length - 1)]!;
       item.model.root.position.set(slot.x, 0, slot.z);
       item.model.setYaw(slot.yaw);
+      // Guarantee every visible celebration hero & weapon mesh casts and receives real soft shadows
+      item.model.root.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh && m.visible) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
       // Enter FFX authentic victory celebration -> victory_loop cycle
       item.model.notePose('victory', false, false, true, 1);
       item.model.update(item.idx * 0.14, false);
@@ -660,17 +677,20 @@ export class Victory3dBackdrop {
         if (std.isMeshStandardMaterial) {
           std.side = DoubleSide;
           if (std.map) std.map.anisotropy = 8;
-          std.roughness = isWeapon ? 0.30 : Math.max(0.88, std.roughness || 0.92);
-          std.metalness = isWeapon ? 0.72 : 0.0;
+          if (std.normalMap) std.normalMap.anisotropy = 8;
+          if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+          if (std.metalnessMap) std.metalnessMap.anisotropy = 8;
+          std.roughness = isWeapon ? 0.26 : Math.max(0.88, std.roughness || 0.92);
+          std.metalness = isWeapon ? 0.78 : 0.0;
           if (std.map && !isWeapon) {
-            std.emissive.setRGB(0.08, 0.08, 0.08);
+            std.emissive.setRGB(0.06, 0.06, 0.06);
             std.emissiveMap = std.map;
             std.emissiveIntensity = 1.0;
           }
           const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
           const surface: SpiraMaterialSurface | undefined = isWeapon
             ? 'weapon'
-            : (/cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
+            : (!skinBoost && /cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
           patchSpiraPbr(std, { biome, role: 'hero', ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr: false });
           clonedMaterials.push(std);
         } else {

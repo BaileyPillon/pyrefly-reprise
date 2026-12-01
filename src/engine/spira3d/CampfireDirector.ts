@@ -380,29 +380,63 @@ const MOTES_FRAG = /* glsl */ `
   }
 `;
 
-/** Post-processing palette presets for all 4 live 3D Spira title vistas. */
+/** Post-processing palette presets for all 4 live 3D Spira title vistas (16-bit HDR silky filmic balance). */
 export function spira3dTitlePalette(vista: TitleVistaId): ScenePalette {
   const opt =
     vista === 'macalania'
-      ? { anamorphicTint: [0.68, 0.96, 1.0] as [number, number, number], sunGlow: [0.64, 0.80, 0.08] as [number, number, number], sunColor: [0.58, 0.98, 0.88] as [number, number, number] }
+      ? {
+          exposure: 1.04,
+          saturation: 1.05,
+          bloomThreshold: 1.10,
+          bloomStrength: 0.21,
+          bloomRadius: 0.56,
+          anamorphic: 0.22,
+          anamorphicTint: [0.68, 0.96, 1.0] as [number, number, number],
+          sunGlow: [0.64, 0.80, 0.06] as [number, number, number],
+          sunColor: [0.58, 0.98, 0.88] as [number, number, number],
+        }
       : vista === 'kilika'
-        ? { anamorphicTint: [0.58, 0.90, 1.0] as [number, number, number], sunGlow: [0.58, 0.82, 0.02] as [number, number, number], sunColor: [0.62, 0.90, 1.0] as [number, number, number] }
+        ? {
+            exposure: 1.02,
+            saturation: 1.05,
+            bloomThreshold: 1.15,
+            bloomStrength: 0.17,
+            bloomRadius: 0.54,
+            anamorphic: 0.16,
+            anamorphicTint: [0.58, 0.90, 1.0] as [number, number, number],
+            sunGlow: [0.58, 0.82, 0.02] as [number, number, number],
+            sunColor: [0.62, 0.90, 1.0] as [number, number, number],
+          }
         : vista === 'fahrenheit'
-          ? { anamorphicTint: [1.0, 0.94, 0.80] as [number, number, number], sunGlow: [0.76, 0.80, 0.09] as [number, number, number], sunColor: [1.0, 0.94, 0.78] as [number, number, number] }
-          : { anamorphicTint: [1.0, 0.86, 0.66] as [number, number, number], sunGlow: [0.72, 0.58, 0.09] as [number, number, number], sunColor: [1.0, 0.72, 0.42] as [number, number, number] };
+          ? {
+              exposure: 1.00,
+              saturation: 1.04,
+              bloomThreshold: 1.16,
+              bloomStrength: 0.18,
+              bloomRadius: 0.52,
+              anamorphic: 0.20,
+              anamorphicTint: [1.0, 0.94, 0.80] as [number, number, number],
+              sunGlow: [0.76, 0.80, 0.06] as [number, number, number],
+              sunColor: [1.0, 0.94, 0.78] as [number, number, number],
+            }
+          : {
+              exposure: 1.06,
+              saturation: 1.05,
+              bloomThreshold: 1.08,
+              bloomStrength: 0.23,
+              bloomRadius: 0.56,
+              anamorphic: 0.24,
+              anamorphicTint: [1.0, 0.86, 0.66] as [number, number, number],
+              sunGlow: [0.72, 0.58, 0.07] as [number, number, number],
+              sunColor: [1.0, 0.72, 0.42] as [number, number, number],
+            };
   return {
     name: `spira-title-3d-${vista}`,
     filmic: true,
-    exposure: vista === 'fahrenheit' ? 1.04 : vista === 'kilika' ? 1.02 : 1.08,
-    saturation: 1.06,
-    bloomThreshold: vista === 'fahrenheit' ? 1.12 : vista === 'kilika' ? 1.14 : 1.0,
-    bloomStrength: vista === 'fahrenheit' ? 0.22 : vista === 'kilika' ? 0.17 : 0.29,
-    bloomRadius: 0.58,
     vignette: 0.22,
     vignetteRadius: 0.86,
     grain: 0.007,
     tiltMaxBlur: 0,
-    anamorphic: vista === 'zanarkand' ? 0.28 : vista === 'kilika' ? 0.18 : 0.26,
     ...opt,
   };
 }

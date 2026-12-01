@@ -75,6 +75,16 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '92',
+    date: '2026-12-01',
+    lines: [
+      { tag: 'Both', text: 'Upgraded 3D Spira rendering to 16-bit HDR with screen-space GTAO, atmospheric haze, crisp SMAA, AgX-inspired 35mm highlight roll-off, and contrast-adaptive sharpening at 60 FPS.' },
+      { tag: 'Both', text: 'Added real-time 2048px soft shadows across all 6 Flagship 3D arenas, cutscenes, Victory stage, and Bestiary with triplanar surface relief, volumetric skies, and drifting ground mist.' },
+      { tag: 'Both', text: 'Upgraded character and boss shaders with subsurface skin warmth, velvet and silk cloth weave, anisotropic hair sheen, forged metallic reflections, and flowing water caustics in Brotherhood.' },
+      { tag: 'FFX', text: 'Re-sculpted Kilika Bay with basalt ridges, cliff lights, Torii shrines, jetty, pagoda lanterns, and moonlit ocean waves, plus Zanarkand campfire flames, firelight shadows, and stadium skyline.' },
+    ],
+  },
+  {
     release: '91',
     date: '2026-12-01',
     lines: [

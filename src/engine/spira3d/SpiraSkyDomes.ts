@@ -1,12 +1,13 @@
 /**
- * Animated Painterly PBR Sky Domes & Volumetric Light Shafts for Spira 3D.
+ * 2026 Multi-Octave Volumetric Painterly PBR Sky Domes & Volumetric Light Shafts for Spira 3D.
  *
- * Replaces flat 4-stop gradients with atmospheric, biome-authored GLSL skies:
- *  - `zanarkand-twilight`: deep indigo zenith, sunset amethyst-amber horizon, starfield & drifting twilight clouds
- *  - `gagazet-squall`: slate-cobalt alpine night, driving blizzard wisps, moon halo & mountain mist band
- *  - `fahrenheit-daylight`: sunlit cerulean sky, warm golden solar corona & sweeping high-altitude cloud bands
- *  - `dreams-end-sin`: swirling amber-crimson Sin core nebula with luminous pyrefly fire fissures
- *  - `bevelle-vault`: cathedral sapphire-violet depth glow with faint machina shimmer
+ * Renders seamless atmospheric, biome-authored GLSL skies with:
+ *  - Two-layer perspective-foreshortened 4-octave domain-warped FBM volumetric cloud strata
+ *    with directional sun/moon light-march self-shadowing & forward-scattering silver linings
+ *  - Rippling luminous multi-curtain aurora borealis (Lake Macalania & Mt. Gagazet)
+ *  - Deep swirling cosmic Sin-core nebula filaments (Dream's End & Bevelle)
+ *  - Rayleigh/Mie atmospheric horizon scattering gradient
+ *  - Seam-free 3D spherical multi-scale twinkling starfields + faint Farplane stardust band
  */
 
 import {
@@ -42,6 +43,8 @@ interface SkyThemeColors {
   readonly cloudStrength: number;
   readonly starStrength: number;
   readonly swirlStrength: number;
+  readonly auroraStrength: number;
+  readonly nebulaStrength: number;
 }
 
 export const SPIRA_SKY_THEMES: Readonly<Record<SpiraSkyPreset, SkyThemeColors>> = {
@@ -53,21 +56,25 @@ export const SPIRA_SKY_THEMES: Readonly<Record<SpiraSkyPreset, SkyThemeColors>> 
     accent: 0x86c8ff,
     sunDir: [0.34, 0.14, -0.92],
     cloudSpeed: 0.045,
-    cloudStrength: 0.34,
-    starStrength: 0.65,
+    cloudStrength: 0.44,
+    starStrength: 0.72,
     swirlStrength: 0.08,
+    auroraStrength: 0.0,
+    nebulaStrength: 0.12,
   },
   'gagazet-squall': {
     top: 0x050e24,
     mid: 0x122b52,
     horizon: 0x4b779c,
     glow: 0xbde2ff,
-    accent: 0x8bc8ff,
+    accent: 0x72f0dc,
     sunDir: [0.22, 0.34, -0.91],
     cloudSpeed: 0.14,
-    cloudStrength: 0.42,
-    starStrength: 0.25,
-    swirlStrength: 0.14,
+    cloudStrength: 0.50,
+    starStrength: 0.34,
+    swirlStrength: 0.12,
+    auroraStrength: 0.42,
+    nebulaStrength: 0.06,
   },
   'fahrenheit-daylight': {
     top: 0x0a3478,
@@ -76,22 +83,26 @@ export const SPIRA_SKY_THEMES: Readonly<Record<SpiraSkyPreset, SkyThemeColors>> 
     glow: 0xffe8a8,
     accent: 0xffffff,
     sunDir: [0.42, 0.28, -0.86],
-    cloudSpeed: 0.11,
-    cloudStrength: 0.48,
+    cloudSpeed: 0.10,
+    cloudStrength: 0.58,
     starStrength: 0.0,
-    swirlStrength: 0.05,
+    swirlStrength: 0.0,
+    auroraStrength: 0.0,
+    nebulaStrength: 0.0,
   },
   'dreams-end-sin': {
     top: 0x0d0308,
     mid: 0x330c12,
     horizon: 0x7c2313,
-    glow: 0xd96828,
+    glow: 0xe8742c,
     accent: 0x6dd6ff,
     sunDir: [0.38, 0.24, -0.89],
     cloudSpeed: 0.08,
-    cloudStrength: 0.34,
-    starStrength: 0.26,
-    swirlStrength: 0.48,
+    cloudStrength: 0.40,
+    starStrength: 0.32,
+    swirlStrength: 0.44,
+    auroraStrength: 0.0,
+    nebulaStrength: 0.88,
   },
   'bevelle-vault': {
     top: 0x090b22,
@@ -101,21 +112,25 @@ export const SPIRA_SKY_THEMES: Readonly<Record<SpiraSkyPreset, SkyThemeColors>> 
     accent: 0x7bd8ff,
     sunDir: [-0.28, 0.32, -0.9],
     cloudSpeed: 0.04,
-    cloudStrength: 0.22,
-    starStrength: 0.4,
+    cloudStrength: 0.28,
+    starStrength: 0.46,
     swirlStrength: 0.18,
+    auroraStrength: 0.08,
+    nebulaStrength: 0.30,
   },
   'macalania-aurora': {
     top: 0x041224,
     mid: 0x0d2f4d,
     horizon: 0x2a697f,
-    glow: 0x8ef2de,
-    accent: 0x9fc6ff,
+    glow: 0x7af5d8,
+    accent: 0x95b8ff,
     sunDir: [0.18, 0.32, -0.93],
-    cloudSpeed: 0.06,
-    cloudStrength: 0.3,
-    starStrength: 0.72,
-    swirlStrength: 0.28,
+    cloudSpeed: 0.055,
+    cloudStrength: 0.32,
+    starStrength: 0.84,
+    swirlStrength: 0.16,
+    auroraStrength: 0.88,
+    nebulaStrength: 0.14,
   },
 };
 
@@ -139,12 +154,26 @@ const SKY_FRAG = /* glsl */ `
   uniform float uCloudStrength;
   uniform float uStarStrength;
   uniform float uSwirlStrength;
+  uniform float uAuroraStrength;
+  uniform float uNebulaStrength;
   varying vec3 vDir;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+  }
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  vec3 hash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
   }
 
   float noise(vec2 p) {
@@ -158,13 +187,26 @@ const SKY_FRAG = /* glsl */ `
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
-  float fbm(vec2 p) {
+  float fbm4(vec2 p) {
     float v = 0.0;
-    float amp = 0.5;
+    float amp = 0.52;
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
     for (int i = 0; i < 4; i++) {
       v += amp * noise(p);
-      p = rot * p * 2.05 + vec2(1.7, 9.2);
+      p = rot * p * 2.04 + vec2(1.7, 9.2);
+      amp *= 0.5;
+    }
+    return v;
+  }
+
+  float ridgedFbm4(vec2 p) {
+    float v = 0.0;
+    float amp = 0.54;
+    mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      float r = 1.0 - abs(noise(p) * 2.0 - 1.0);
+      v += amp * (r * r);
+      p = rot * p * 2.08 + vec2(4.3, 2.9);
       amp *= 0.5;
     }
     return v;
@@ -172,83 +214,178 @@ const SKY_FRAG = /* glsl */ `
 
   void main() {
     vec3 d = normalize(vDir);
-    float y = clamp(d.y, -0.35, 1.0);
-
-    // Rich painterly 3-band atmospheric sky gradient
-    vec3 col = mix(uHorizon, uMid, smoothstep(-0.05, 0.28, y));
-    col = mix(col, uTop, smoothstep(0.24, 0.86, y));
-
-    // Below-horizon atmospheric bounce
-    float below = smoothstep(0.02, -0.28, y);
-    col = mix(col, uMid * 0.55 + uHorizon * 0.25, below * 0.72);
-
+    float y = clamp(d.y, -0.45, 1.0);
     vec3 sDir = normalize(uSunDir);
     float sunDot = max(0.0, dot(d, sDir));
 
-    // Spherical UV projection for clouds & nebula swirls
+    // 1. Atmospheric Rayleigh/Mie horizon scattering sky dome gradient
+    vec3 col = mix(uHorizon, uMid, smoothstep(-0.04, 0.28, y));
+    col = mix(col, uTop, smoothstep(0.22, 0.86, y));
+
+    // Directional horizon Mie warm/cool scatter toward the sun/moon azimuth
+    float horizScatter = pow(1.0 - smoothstep(-0.04, 0.42, abs(y)), 1.9);
+    float mieAz = 0.32 + 0.68 * pow(sunDot, 2.4);
+    col = mix(col, mix(uHorizon * 1.18, uGlow, 0.46), horizScatter * mieAz * 0.38);
+
+    // Below-horizon atmospheric bounce
+    float below = smoothstep(0.02, -0.32, y);
+    col = mix(col, uMid * 0.52 + uHorizon * 0.24, below * 0.76);
+
+    // Seamless perspective-foreshortened sky-plane coordinates (ZERO 360-degree seam!)
+    vec2 skyPlane = d.xz / (max(y, 0.0) + 0.24);
+    vec2 sunPlaneDir = normalize(sDir.xz + vec2(1e-4, 0.0));
     float az = atan(d.x, -d.z + 1e-5);
-    vec2 cloudUv = vec2(az * 1.45 + uTime * uCloudSpeed, y * 4.2);
-    float c1 = fbm(cloudUv);
-    float c2 = fbm(cloudUv * 2.1 - vec2(uTime * uCloudSpeed * 1.5, 0.4));
-    float cloudDensity = c1 * 0.65 + c2 * 0.35;
-    float cloudMask = smoothstep(0.38, 0.82, cloudDensity);
-    float bandFade = smoothstep(-0.04, 0.16, y) * (1.0 - smoothstep(0.45, 0.92, y));
-    vec3 cloudCol = mix(uHorizon * 1.15, uGlow * 0.92 + uAccent * 0.28, clamp(c2, 0.0, 1.0));
-    col = mix(col, cloudCol, cloudMask * bandFade * uCloudStrength);
 
-    // Cloud-sea forward-scattered silver lining rim along sunlit / moonlit cloud crests
-    float cloudRim = smoothstep(0.30, 0.56, cloudDensity) * (1.0 - smoothstep(0.56, 0.86, cloudDensity));
-    float silverPhase = 0.26 + 0.74 * pow(sunDot, 3.2);
-    float silverBreath = 0.84 + 0.16 * sin(uTime * 0.46 + c2 * 6.2831);
-    col += mix(uGlow, vec3(1.0), 0.46) * cloudRim * bandFade * uCloudStrength * silverPhase * silverBreath * 0.52;
+    // 2. Deep swirling cosmic Sin-core nebula filaments (Dream's End & Farplane vaults)
+    if (uNebulaStrength > 0.01) {
+      float nebBand = smoothstep(-0.08, 0.14, y) * (1.0 - smoothstep(0.68, 0.99, y));
+      vec2 nebUv = d.xz / (max(y, -0.05) + 0.52);
+      // Gentle cosmic vortex swirl around the Sin core zenith axis
+      float rNeb = length(nebUv);
+      float swirlAng = uTime * 0.065 + 1.15 / (rNeb + 0.42);
+      float ca = cos(swirlAng * 0.45);
+      float sa = sin(swirlAng * 0.45);
+      vec2 swirled = mat2(ca, -sa, sa, ca) * nebUv;
 
-    // Swirling pyrefly / Sin core / dynamic aurora curtain waves
-    if (uSwirlStrength > 0.01) {
-      float wave = sin(az * 4.0 + uTime * 0.35 + c1 * 4.5) * 0.5 + 0.5;
-      float ribbon = pow(wave, 2.5) * smoothstep(0.02, 0.28, y) * (1.0 - smoothstep(0.42, 0.85, y));
-      float coreVein = fbm(vec2(az * 2.6 - uTime * 0.12, y * 3.0 + sin(az * 2.0) * 0.4));
-      col += mix(uGlow, uAccent, coreVein) * ribbon * uSwirlStrength * 0.62;
-
-      // Secondary undulating vertical aurora curtain folds & harmonic wave shimmer
-      float curtainWave = sin(az * 9.0 + uTime * 0.52 + c1 * 5.2) * 0.5 + 0.5;
-      float curtainFolds = pow(curtainWave, 3.2) * (0.65 + 0.35 * sin(az * 21.0 - uTime * 0.85 + y * 5.0));
-      float curtainBand = smoothstep(0.05, 0.22, y) * (1.0 - smoothstep(0.38, 0.78, y));
-      vec3 curtainCol = mix(uGlow, uAccent, smoothstep(0.10, 0.56, y));
-      col += curtainCol * curtainFolds * curtainBand * uSwirlStrength * 0.44;
+      vec2 warp = vec2(
+        fbm4(swirled * 1.35 + vec2(uTime * 0.035, -uTime * 0.022)),
+        fbm4(swirled * 1.35 + vec2(-uTime * 0.028, uTime * 0.032) + vec2(5.2, 1.3))
+      );
+      float nebCloud = fbm4(swirled * 1.85 + warp * 1.45);
+      float filaments = ridgedFbm4(swirled * 2.45 - warp * 1.15 + vec2(uTime * 0.04, 0.0));
+      float coreVortex = smoothstep(0.26, 0.86, nebCloud) * 0.55 + pow(clamp(filaments, 0.0, 1.0), 2.1) * 0.85;
+      vec3 nebDeep = mix(uMid * 1.45, uHorizon * 1.35, nebCloud);
+      vec3 nebHot = mix(uGlow * 1.15, uAccent * 1.12, smoothstep(0.35, 0.82, warp.x));
+      vec3 nebCol = mix(nebDeep, nebHot, smoothstep(0.32, 0.86, filaments));
+      col += nebCol * coreVortex * nebBand * uNebulaStrength * 0.56;
     }
 
-    // Solar / lunar / Sin core horizon corona + subtle dynamic sky-dome horizon atmospheric pulse
-    float halo = pow(sunDot, 6.0) * 0.46 + pow(sunDot, 42.0) * 0.65;
-    float horizonBand = 1.0 - smoothstep(0.0, 0.32, abs(y));
-    float horizonPulse = 0.72 + 0.28 * sin(uTime * 0.36 + az * 1.6);
-    float horizonGlow = horizonBand * (0.58 + 0.42 * sin(az * 2.0 + uTime * 0.18)) * horizonPulse;
-    float thinRim = pow(1.0 - smoothstep(0.0, 0.13, abs(y)), 2.2) * (0.78 + 0.22 * cos(uTime * 0.52 - az * 2.5));
-    col += uGlow * (halo + horizonGlow * 0.17) + mix(uGlow, uAccent, 0.35) * thinRim * 0.11;
+    // 3. Rippling luminous multi-curtain aurora borealis (Lake Macalania & Mt. Gagazet)
+    if (uAuroraStrength > 0.01) {
+      vec2 aurPlane = d.xz / (max(y, 0.04) + 0.34);
+      float aurBand = smoothstep(0.04, 0.22, y) * (1.0 - smoothstep(0.46, 0.88, y));
 
-    // Crisp dual-layer sub-cell twinkling twilight stars in upper sky
-    if (uStarStrength > 0.01 && y > 0.10) {
-      float starFade = smoothstep(0.12, 0.46, y) * (1.0 - cloudMask * 0.78);
-      vec2 sg1 = vec2(az * 36.0, y * 36.0);
-      vec2 sc1 = floor(sg1);
-      vec2 sf1 = fract(sg1);
-      float h1 = hash21(sc1);
-      if (h1 > 0.962) {
-        vec2 jitter1 = vec2(hash21(sc1 + 17.3), hash21(sc1 + 41.7)) * 0.56 + 0.22;
-        float core1 = smoothstep(0.24, 0.02, length(sf1 - jitter1));
-        float twinkle1 = 0.52 + 0.48 * sin(uTime * (1.9 + h1 * 3.4) + h1 * 120.0);
-        vec3 starTint1 = mix(vec3(1.0, 0.95, 0.86), mix(vec3(1.0), uAccent, 0.45), fract(h1 * 31.7));
-        col += starTint1 * core1 * twinkle1 * starFade * uStarStrength * 0.95;
+      // Curtain A: sweeping emerald-turquoise pleated curtain
+      float waveA = fbm4(vec2(aurPlane.x * 0.65 + uTime * 0.045, aurPlane.y * 0.55 - uTime * 0.028));
+      float ribbonA = sin(aurPlane.x * 2.25 + aurPlane.y * 1.35 + waveA * 5.2 + uTime * 0.32) * 0.5 + 0.5;
+      float raysA = 0.55 + 0.45 * sin(aurPlane.x * 16.0 - aurPlane.y * 7.5 + waveA * 8.0 + uTime * 0.82);
+      float curtainA = pow(ribbonA, 3.4) * raysA;
+
+      // Curtain B: higher counter-drifting cyan-violet harmonic curtain
+      float waveB = fbm4(vec2(aurPlane.x * 0.92 - uTime * 0.038, aurPlane.y * 0.78 + uTime * 0.024) + vec2(3.4, 7.1));
+      float ribbonB = sin(aurPlane.x * 3.10 - aurPlane.y * 1.85 + waveB * 4.8 - uTime * 0.26) * 0.5 + 0.5;
+      float raysB = 0.58 + 0.42 * cos(aurPlane.x * 22.0 + aurPlane.y * 11.0 - uTime * 0.94);
+      float curtainB = pow(ribbonB, 4.0) * raysB;
+
+      // Vertical aurora altitude color transition: bright emerald/cyan base -> sapphire/violet top
+      vec3 aurColA = mix(uGlow, uAccent, smoothstep(0.12, 0.56, y));
+      vec3 aurColB = mix(uAccent, vec3(0.66, 0.52, 1.0), smoothstep(0.18, 0.64, y));
+      float breath = 0.84 + 0.16 * sin(uTime * 0.44 + waveA * 4.0);
+      col += (aurColA * curtainA * 0.64 + aurColB * curtainB * 0.42) * aurBand * uAuroraStrength * breath;
+    }
+
+    // 4. Layered 4-octave FBM volumetric cloud strata with directional sun/moon forward-scattering
+    float cloudOcclude = 0.0;
+    if (uCloudStrength > 0.01 && y > -0.06) {
+      float bandFade = smoothstep(-0.04, 0.14, y) * (1.0 - smoothstep(0.62, 0.98, y));
+      vec2 windDrift = vec2(uTime * uCloudSpeed * 0.85, uTime * uCloudSpeed * 0.32);
+
+      // Stratum 1: Billowy mid-altitude cumulus/stratus cloud deck with domain warp
+      vec2 uvLow = skyPlane * 0.78 + windDrift;
+      float warpLow = fbm4(uvLow * 0.75 - windDrift * 0.45);
+      float dLow = fbm4(uvLow + vec2(warpLow * 0.55, -warpLow * 0.35));
+      float dLowSun = fbm4(uvLow + vec2(warpLow * 0.55, -warpLow * 0.35) + sunPlaneDir * 0.22);
+      float lowMask = smoothstep(0.40, 0.82, dLow);
+      // Beer-Lambert directional light attenuation + Henyey-Greenstein-style forward scattering
+      float lowLit = exp(-max(0.0, dLowSun - dLow + 0.18) * 3.1);
+      float hgPhase = 0.24 + 0.76 * pow(sunDot, 3.6);
+      float lowCrest = smoothstep(0.32, 0.58, dLow) * (1.0 - smoothstep(0.58, 0.88, dLow));
+
+      vec3 cloudShadow = mix(uMid * 0.82, uHorizon * 0.88, 0.45);
+      vec3 cloudBright = mix(uHorizon * 1.18, mix(uGlow, vec3(1.0), 0.34), clamp(lowLit * 0.78 + 0.22, 0.0, 1.0));
+      vec3 lowCol = mix(cloudShadow, cloudBright, clamp(lowLit * 0.85 + 0.15, 0.0, 1.0));
+      // Sun/moon backlit silver lining along cloud crests
+      lowCol += mix(uGlow, vec3(1.0), 0.52) * lowCrest * hgPhase * 0.68;
+
+      // Stratum 2: High-altitude wispy cirrus & wind-sheared veil
+      vec2 uvHigh = skyPlane * vec2(1.45, 0.95) - windDrift * 0.55 + vec2(4.2, -2.6);
+      float dHigh = fbm4(uvHigh + vec2(fbm4(uvHigh * 1.4) * 0.42, 0.0));
+      float highMask = smoothstep(0.48, 0.86, dHigh) * (1.0 - lowMask * 0.65);
+      vec3 highCol = mix(uHorizon * 1.08, mix(uGlow, uAccent, 0.32), 0.55 + 0.45 * hgPhase);
+
+      float lowBlend = lowMask * bandFade * uCloudStrength;
+      float highBlend = highMask * bandFade * uCloudStrength * 0.52;
+      col = mix(col, highCol, highBlend);
+      col = mix(col, lowCol, lowBlend);
+
+      // Forward-scattered silver rim glow bleeding softly across thin cloud edges near sun/moon
+      float silverBreath = 0.86 + 0.14 * sin(uTime * 0.42 + dLow * 6.2831);
+      col += mix(uGlow, vec3(1.0), 0.48) * lowCrest * bandFade * uCloudStrength * hgPhase * silverBreath * 0.34;
+      cloudOcclude = clamp(lowBlend * 0.92 + highBlend * 0.45, 0.0, 0.95);
+    }
+
+    // 5. Secondary swirling pyrefly / Farplane ribbon accents (when swirlStrength is active)
+    if (uSwirlStrength > 0.01) {
+      float wave = sin(az * 4.0 + uTime * 0.35 + fbm4(skyPlane * 0.9) * 4.5) * 0.5 + 0.5;
+      float ribbon = pow(wave, 2.8) * smoothstep(0.02, 0.28, y) * (1.0 - smoothstep(0.46, 0.86, y));
+      float coreVein = fbm4(skyPlane * 1.15 - vec2(uTime * 0.08, 0.0));
+      col += mix(uGlow, uAccent, coreVein) * ribbon * uSwirlStrength * 0.44;
+    }
+
+    // 6. Solar / lunar / Sin-core corona + dynamic horizon atmospheric glow
+    float halo = pow(sunDot, 6.0) * 0.42 + pow(sunDot, 46.0) * 0.62;
+    float horizonBand = 1.0 - smoothstep(0.0, 0.30, abs(y));
+    float horizonPulse = 0.76 + 0.24 * sin(uTime * 0.34 + az * 1.6);
+    float horizonGlow = horizonBand * (0.58 + 0.42 * sin(az * 2.0 + uTime * 0.16)) * horizonPulse;
+    float thinRim = pow(1.0 - smoothstep(0.0, 0.12, abs(y)), 2.2) * (0.80 + 0.20 * cos(uTime * 0.48 - az * 2.5));
+    col += uGlow * (halo + horizonGlow * 0.16) + mix(uGlow, uAccent, 0.35) * thinRim * 0.10;
+
+    // 7. Seam-free 3D multi-scale twinkling starfields + subtle Farplane stardust band
+    if (uStarStrength > 0.01 && y > 0.04) {
+      float starFade = smoothstep(0.06, 0.40, y) * (1.0 - cloudOcclude * 0.86);
+
+      // Faint tilted galactic / Farplane stardust river across the upper night sky
+      float bandDist = abs(dot(d, normalize(vec3(0.45, 0.32, 0.83))));
+      float milkyMask = exp(-bandDist * bandDist * 14.0) * smoothstep(0.10, 0.45, y);
+      float dustTex = fbm4(skyPlane * 1.65 + vec2(2.4, -1.8));
+      col += mix(uAccent, uGlow, 0.28) * milkyMask * smoothstep(0.36, 0.80, dustTex) * starFade * uStarStrength * 0.16;
+
+      // Scale 1: Bright landmark stars with warm/cool spectral tint & gentle twinkle
+      vec3 sp1 = d * 78.0;
+      vec3 sc1 = floor(sp1);
+      vec3 sf1 = fract(sp1) - 0.5;
+      float h1 = hash31(sc1);
+      if (h1 > 0.986) {
+        vec3 jit1 = (hash33(sc1 + 13.7) - 0.5) * 0.56;
+        float dist1 = length(sf1 - jit1);
+        float core1 = smoothstep(0.18, 0.015, dist1) + smoothstep(0.38, 0.05, dist1) * 0.24;
+        float twinkle1 = 0.56 + 0.44 * sin(uTime * (1.8 + h1 * 3.2) + h1 * 120.0);
+        vec3 tint1 = mix(vec3(1.0, 0.93, 0.82), mix(vec3(0.84, 0.94, 1.0), uAccent, 0.45), fract(h1 * 47.3));
+        col += tint1 * core1 * twinkle1 * starFade * uStarStrength * 1.05;
       }
 
-      vec2 sg2 = vec2(az * 76.0, y * 76.0);
-      vec2 sc2 = floor(sg2);
-      vec2 sf2 = fract(sg2);
-      float h2 = hash21(sc2 + 91.1);
-      if (h2 > 0.972) {
-        vec2 jitter2 = vec2(hash21(sc2 + 5.7), hash21(sc2 + 29.3)) * 0.54 + 0.23;
-        float core2 = smoothstep(0.28, 0.03, length(sf2 - jitter2));
-        float twinkle2 = 0.58 + 0.42 * cos(uTime * (2.6 + h2 * 2.8) + h2 * 95.0);
-        col += mix(vec3(1.0), uAccent, 0.32) * core2 * twinkle2 * starFade * uStarStrength * 0.56;
+      // Scale 2: Medium crisp constellation stars
+      vec3 sp2 = d * 152.0;
+      vec3 sc2 = floor(sp2);
+      vec3 sf2 = fract(sp2) - 0.5;
+      float h2 = hash31(sc2 + 71.3);
+      if (h2 > 0.982) {
+        vec3 jit2 = (hash33(sc2 + 29.1) - 0.5) * 0.58;
+        float core2 = smoothstep(0.22, 0.02, length(sf2 - jit2));
+        float twinkle2 = 0.58 + 0.42 * cos(uTime * (2.4 + h2 * 2.9) + h2 * 95.0);
+        col += mix(vec3(1.0), uAccent, 0.34) * core2 * twinkle2 * starFade * uStarStrength * 0.68;
+      }
+
+      // Scale 3: Fine pinpoint deep-field star dust
+      vec3 sp3 = d * 268.0;
+      vec3 sc3 = floor(sp3);
+      vec3 sf3 = fract(sp3) - 0.5;
+      float h3 = hash31(sc3 + 149.9);
+      if (h3 > 0.980) {
+        vec3 jit3 = (hash33(sc3 + 53.4) - 0.5) * 0.54;
+        float core3 = smoothstep(0.25, 0.03, length(sf3 - jit3));
+        float twinkle3 = 0.62 + 0.38 * sin(uTime * (3.1 + h3 * 2.2) + h3 * 73.0);
+        col += mix(vec3(0.92, 0.96, 1.0), uGlow, 0.18) * core3 * twinkle3 * starFade * uStarStrength * 0.38;
       }
     }
 
@@ -267,7 +404,7 @@ export interface SpiraSkyDomeHandle {
 
 export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraSkyDomeHandle {
   const theme = SPIRA_SKY_THEMES[preset];
-  const geo = new SphereGeometry(radius, 40, 24);
+  const geo = new SphereGeometry(radius, 48, 28);
   const material = new ShaderMaterial({
     name: `spira-sky:${preset}`,
     vertexShader: SKY_VERT,
@@ -286,6 +423,8 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       uCloudStrength: { value: theme.cloudStrength },
       uStarStrength: { value: theme.starStrength },
       uSwirlStrength: { value: theme.swirlStrength },
+      uAuroraStrength: { value: theme.auroraStrength },
+      uNebulaStrength: { value: theme.nebulaStrength },
     },
   });
   const mesh = new Mesh(geo, material);
@@ -310,6 +449,8 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       material.uniforms['uCloudStrength']!.value = t.cloudStrength;
       material.uniforms['uStarStrength']!.value = t.starStrength;
       material.uniforms['uSwirlStrength']!.value = t.swirlStrength;
+      material.uniforms['uAuroraStrength']!.value = t.auroraStrength;
+      material.uniforms['uNebulaStrength']!.value = t.nebulaStrength;
     },
     lerpToward(next: SpiraSkyPreset, alpha: number): void {
       const t = SPIRA_SKY_THEMES[next];
@@ -324,6 +465,8 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       material.uniforms['uCloudStrength']!.value += (t.cloudStrength - (material.uniforms['uCloudStrength']!.value as number)) * a;
       material.uniforms['uStarStrength']!.value += (t.starStrength - (material.uniforms['uStarStrength']!.value as number)) * a;
       material.uniforms['uSwirlStrength']!.value += (t.swirlStrength - (material.uniforms['uSwirlStrength']!.value as number)) * a;
+      material.uniforms['uAuroraStrength']!.value += (t.auroraStrength - (material.uniforms['uAuroraStrength']!.value as number)) * a;
+      material.uniforms['uNebulaStrength']!.value += (t.nebulaStrength - (material.uniforms['uNebulaStrength']!.value as number)) * a;
     },
     update(clock: number): void {
       material.uniforms['uTime']!.value = clock * (eyeCandy.reduceMotion ? 0.25 : 1.0);

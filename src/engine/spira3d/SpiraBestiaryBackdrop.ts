@@ -32,6 +32,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   Object3D,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -1286,6 +1287,8 @@ interface LightingMoodTargets {
   readonly keyIntensity: number;
   readonly rimHex: number;
   readonly rimIntensity: number;
+  readonly counterRimHex: number;
+  readonly counterRimIntensity: number;
   readonly fillHex: number;
   readonly fillIntensity: number;
   readonly hemiSkyHex: number;
@@ -1312,17 +1315,19 @@ function resolveLightingMoodTargets(
     return {
       skyPreset: 'zanarkand-twilight',
       fogHex: 0x22163b,
-      keyHex: 0xffc174,
-      keyIntensity: 2.42,
-      rimHex: 0xff8642,
-      rimIntensity: 1.86,
-      fillHex: 0x9c76e0,
-      fillIntensity: 1.14,
+      keyHex: 0xffc67c,
+      keyIntensity: 2.72,
+      rimHex: 0xff823e,
+      rimIntensity: 2.18,
+      counterRimHex: 0x8cc2ff,
+      counterRimIntensity: 0.96,
+      fillHex: 0x9c7ae4,
+      fillIntensity: 0.86,
       hemiSkyHex: 0xc292e6,
       hemiGroundHex: 0x361c14,
-      hemiIntensity: 0.90,
+      hemiIntensity: 0.64,
       pedestalHex: 0xff9a48,
-      pedestalIntensity: 2.0,
+      pedestalIntensity: 2.15,
       runeAHex: 0xffb85c,
       runeBHex: 0xb982ff,
       haloAHex: 0xff9a4c,
@@ -1335,17 +1340,19 @@ function resolveLightingMoodTargets(
     return {
       skyPreset: 'macalania-aurora',
       fogHex: 0x081e3b,
-      keyHex: 0xc2f0ff,
-      keyIntensity: 2.18,
-      rimHex: 0x58f7c4,
-      rimIntensity: 1.88,
-      fillHex: 0x5eb2ff,
-      fillIntensity: 1.04,
+      keyHex: 0xcdf4ff,
+      keyIntensity: 2.52,
+      rimHex: 0x56f8c8,
+      rimIntensity: 2.16,
+      counterRimHex: 0xffd28c,
+      counterRimIntensity: 0.84,
+      fillHex: 0x5eb4ff,
+      fillIntensity: 0.80,
       hemiSkyHex: 0x7ce6ff,
       hemiGroundHex: 0x0d2640,
-      hemiIntensity: 0.94,
+      hemiIntensity: 0.66,
       pedestalHex: 0x5cf2d8,
-      pedestalIntensity: 1.95,
+      pedestalIntensity: 2.10,
       runeAHex: 0x5ceeff,
       runeBHex: 0x68f7be,
       haloAHex: 0x4ee6d4,
@@ -1358,17 +1365,19 @@ function resolveLightingMoodTargets(
     return {
       skyPreset: 'zanarkand-twilight',
       fogHex: 0x0f1b38,
-      keyHex: 0xdce8ff,
-      keyIntensity: 2.22,
-      rimHex: 0x6ef2e0,
-      rimIntensity: 1.78,
+      keyHex: 0xe4ecff,
+      keyIntensity: 2.56,
+      rimHex: 0x6ef4e2,
+      rimIntensity: 2.08,
+      counterRimHex: 0xffb862,
+      counterRimIntensity: 1.04,
       fillHex: 0xffc070,
-      fillIntensity: 1.14,
+      fillIntensity: 0.88,
       hemiSkyHex: 0x98c4e8,
       hemiGroundHex: 0x281e28,
-      hemiIntensity: 0.92,
+      hemiIntensity: 0.64,
       pedestalHex: 0xffe084,
-      pedestalIntensity: 2.0,
+      pedestalIntensity: 2.15,
       runeAHex: 0x6ef0de,
       runeBHex: 0xffda78,
       haloAHex: 0x6ef2e0,
@@ -1377,23 +1386,26 @@ function resolveLightingMoodTargets(
     };
   }
 
-  // Default: 'studio' — Crisp Spira Crystal Studio (cool daylight key + soft gold rim)
-  const goldRim = new Color(0xffdd8e).lerp(new Color(accentA), 0.28).getHex();
-  const crystalFill = new Color(0x88dcff).lerp(new Color(accentB), 0.35).getHex();
+  // Default: 'studio' — Museum-Grade 2026 Spira Crystal Studio (high-contrast warm-white key + gilded rim + cool crystal bounce)
+  const goldRim = new Color(0xffd87c).lerp(new Color(accentA), 0.30).getHex();
+  const coolCounter = new Color(0x78d8ff).lerp(new Color(accentB), 0.32).getHex();
+  const crystalFill = new Color(0x8cdbff).lerp(new Color(accentB), 0.28).getHex();
   return {
     skyPreset: spec.skyPreset,
     fogHex: SPIRA_SKY_THEMES[spec.skyPreset].mid,
-    keyHex: 0xf0f7ff,
-    keyIntensity: 2.28,
+    keyHex: 0xfff8ee,
+    keyIntensity: 2.62,
     rimHex: goldRim,
-    rimIntensity: 1.54,
+    rimIntensity: 1.98,
+    counterRimHex: coolCounter,
+    counterRimIntensity: 0.94,
     fillHex: crystalFill,
-    fillIntensity: 0.94,
+    fillIntensity: 0.76,
     hemiSkyHex: 0xbbe2ff,
-    hemiGroundHex: 0x161f34,
-    hemiIntensity: 0.96,
+    hemiGroundHex: 0x151e34,
+    hemiIntensity: 0.64,
     pedestalHex: accentA,
-    pedestalIntensity: 1.65,
+    pedestalIntensity: 1.80,
     runeAHex: accentA,
     runeBHex: accentB,
     haloAHex: accentA,
@@ -1491,6 +1503,7 @@ export class SpiraBestiaryBackdrop {
   private readonly pedestalUpLight: PointLight;
   private readonly keyLight: DirectionalLight;
   private readonly rimLight: DirectionalLight;
+  private readonly counterRimLight: DirectionalLight;
   private readonly fillLight: DirectionalLight;
   private readonly hemiLight: HemisphereLight;
   private readonly specimenMount = new Group();
@@ -1504,21 +1517,23 @@ export class SpiraBestiaryBackdrop {
   private readonly targetAccentA = new Color(0x62f0ff);
   private readonly accentB = new Color(0xffe28a);
   private readonly targetAccentB = new Color(0xffe28a);
-  private readonly targetKeyColor = new Color(0xf0f7ff);
-  private readonly targetRimColor = new Color(0xffdd8e);
-  private readonly targetFillColor = new Color(0x8adfff);
+  private readonly targetKeyColor = new Color(0xfff8ee);
+  private readonly targetRimColor = new Color(0xffd87c);
+  private readonly targetCounterRimColor = new Color(0x78d8ff);
+  private readonly targetFillColor = new Color(0x8cdbff);
   private readonly targetHemiSkyColor = new Color(0xbbe2ff);
-  private readonly targetHemiGroundColor = new Color(0x161f34);
+  private readonly targetHemiGroundColor = new Color(0x151e34);
   private readonly targetPedestalColor = new Color(0x62f0ff);
   private readonly haloColorA = new Color(0x62f0ff);
   private readonly targetHaloColorA = new Color(0x62f0ff);
   private readonly haloColorB = new Color(0xffde96);
   private readonly targetHaloColorB = new Color(0xffde96);
-  private targetKeyIntensity = 2.28;
-  private targetRimIntensity = 1.54;
-  private targetFillIntensity = 0.94;
-  private targetHemiIntensity = 0.96;
-  private targetPedestalIntensity = 1.65;
+  private targetKeyIntensity = 2.62;
+  private targetRimIntensity = 1.98;
+  private targetCounterRimIntensity = 0.94;
+  private targetFillIntensity = 0.76;
+  private targetHemiIntensity = 0.64;
+  private targetPedestalIntensity = 1.80;
   private haloOpacity = 0.32;
   private targetHaloOpacity = 0.32;
   private readonly lookTarget = new Vector3(0, 1.38, 0);
@@ -1583,35 +1598,48 @@ export class SpiraBestiaryBackdrop {
     this.scene.background = this.bgColor;
     this.scene.fog = new Fog(this.bgColor, 16, 86);
 
-    // 1. Animated Spira Sky Dome + Lazy Studio PMREM IBL
+    // 1. Animated Spira Sky Dome + Lazy Studio PMREM IBL + PCFShadowMap Verification
     this.sky = createSpiraSkyDome(moodInit.skyPreset, 150);
     const origSkyRender = this.sky.mesh.onBeforeRender;
     this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
       origSkyRender.call(this.sky.mesh, renderer, scene, camera, geometry, material, batch);
+      if (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap) {
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = PCFShadowMap;
+      }
       if (!this.studioEnv.ready) this.studioEnv.build(renderer, scene, camera);
     };
     this.scene.add(this.sky.mesh);
 
-    // 2. Calibrated 3-Point Filmic Studio Key / Rim / Fill Lighting + Real Soft Shadows
+    // 2. Museum-Grade 2026 4-Point Studio Lighting (Key + Colored Rim + Counter-Rim + Soft Bounce) & 2048x2048 Soft Shadows
     this.keyLight = new DirectionalLight(moodInit.keyHex, moodInit.keyIntensity);
-    this.keyLight.position.set(3.8, 6.8, 5.2);
+    this.keyLight.position.set(3.6, 7.2, 4.8);
+    this.keyLight.target.position.set(0, 1.25, 0);
     this.keyLight.castShadow = true;
     const shadowSize = lowEffects ? 1024 : 2048;
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-    this.keyLight.shadow.camera.near = 1;
-    this.keyLight.shadow.camera.far = 22;
-    this.keyLight.shadow.camera.left = -3.8;
-    this.keyLight.shadow.camera.right = 3.8;
-    this.keyLight.shadow.camera.top = 4.6;
-    this.keyLight.shadow.camera.bottom = -2.4;
+    this.keyLight.shadow.camera.near = 1.5;
+    this.keyLight.shadow.camera.far = 18.5;
+    this.keyLight.shadow.camera.left = -3.1;
+    this.keyLight.shadow.camera.right = 3.1;
+    this.keyLight.shadow.camera.top = 3.5;
+    this.keyLight.shadow.camera.bottom = -2.2;
     this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.normalBias = 0.02;
+    this.keyLight.shadow.normalBias = 0.025;
+    this.keyLight.shadow.radius = 2.8;
+    this.keyLight.shadow.camera.updateProjectionMatrix();
 
     this.rimLight = new DirectionalLight(moodInit.rimHex, moodInit.rimIntensity);
-    this.rimLight.position.set(-4.6, 4.4, -4.8);
+    this.rimLight.position.set(-4.6, 4.6, -4.6);
+    this.rimLight.target.position.set(0, 1.35, 0);
+
+    this.counterRimLight = new DirectionalLight(moodInit.counterRimHex, moodInit.counterRimIntensity);
+    this.counterRimLight.position.set(4.8, 3.8, -4.2);
+    this.counterRimLight.target.position.set(0, 1.35, 0);
 
     this.fillLight = new DirectionalLight(moodInit.fillHex, moodInit.fillIntensity);
-    this.fillLight.position.set(-4.2, 2.6, 4.0);
+    this.fillLight.position.set(-4.2, 2.4, 4.2);
+    this.fillLight.target.position.set(0, 1.2, 0);
 
     this.hemiLight = new HemisphereLight(moodInit.hemiSkyHex, moodInit.hemiGroundHex, moodInit.hemiIntensity);
 
@@ -1619,7 +1647,18 @@ export class SpiraBestiaryBackdrop {
     this.pedestalUpLight.position.set(0, 0.42, 0.45);
 
     this.applyLightingTargets();
-    this.scene.add(this.keyLight, this.rimLight, this.fillLight, this.hemiLight, this.pedestalUpLight);
+    this.scene.add(
+      this.keyLight,
+      this.keyLight.target,
+      this.rimLight,
+      this.rimLight.target,
+      this.counterRimLight,
+      this.counterRimLight.target,
+      this.fillLight,
+      this.fillLight.target,
+      this.hemiLight,
+      this.pedestalUpLight,
+    );
 
     // 2b. Soft Studio Backdrop Glow Halo (subtly frames silhouette and lerps cleanly across 4 moods)
     const haloGeo = new PlaneGeometry(8.6, 8.6);
@@ -1652,6 +1691,7 @@ export class SpiraBestiaryBackdrop {
       color: 0x0e172a,
       roughness: 0.34,
       metalness: 0.52,
+      envMapIntensity: 0.88,
     });
     const topPlinth = new Mesh(topPlinthGeo, topPlinthMat);
     topPlinth.position.y = -0.08;
@@ -1663,6 +1703,7 @@ export class SpiraBestiaryBackdrop {
       color: 0x091020,
       roughness: 0.46,
       metalness: 0.64,
+      envMapIntensity: 0.82,
     });
     const basePlinth = new Mesh(basePlinthGeo, basePlinthMat);
     basePlinth.position.y = -0.28;
@@ -1673,12 +1714,14 @@ export class SpiraBestiaryBackdrop {
       color: 0xe8c574,
       emissive: 0x4e3b12,
       emissiveIntensity: 0.45,
-      roughness: 0.26,
+      roughness: 0.24,
       metalness: 0.88,
+      envMapIntensity: 1.08,
     });
     const rimTorus = new Mesh(rimTorusGeo, rimTorusMat);
     rimTorus.rotation.x = Math.PI / 2;
     rimTorus.position.y = -0.008;
+    rimTorus.receiveShadow = true;
 
     const runeGeo = new PlaneGeometry(4.02, 4.02);
     this.runeMat = new ShaderMaterial({
@@ -1809,6 +1852,8 @@ export class SpiraBestiaryBackdrop {
     this.targetKeyIntensity = t.keyIntensity;
     this.targetRimColor.setHex(t.rimHex);
     this.targetRimIntensity = t.rimIntensity;
+    this.targetCounterRimColor.setHex(t.counterRimHex);
+    this.targetCounterRimIntensity = t.counterRimIntensity;
     this.targetFillColor.setHex(t.fillHex);
     this.targetFillIntensity = t.fillIntensity;
     this.targetHemiSkyColor.setHex(t.hemiSkyHex);
@@ -2002,6 +2047,8 @@ export class SpiraBestiaryBackdrop {
         // Hide unkeyed FFX cloth-sim ribbon strips (e.g. Rikku's `cloth_ribbon1`)
         if (rawMats.every((m) => /cloth_ribbon/i.test(m?.name || ''))) {
           mesh.visible = false;
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
           return;
         }
         const meshIsWeapon = isWeapon || (detectEmbeddedWeapons && isEmbeddedWeaponMesh(mesh));
@@ -2013,39 +2060,49 @@ export class SpiraBestiaryBackdrop {
           const std = cm as MeshStandardMaterial;
           if (std.isMeshStandardMaterial) {
             const hasAuthoredPbr = Boolean(std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
+            const isWeaponClothTrim = meshIsWeapon && /cloth|tassel/i.test(std.name || '');
             std.side = DoubleSide;
             if (std.map) std.map.anisotropy = 8;
             if (std.normalMap) std.normalMap.anisotropy = 8;
+            if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+            if (std.metalnessMap) std.metalnessMap.anisotropy = 8;
+            if (std.emissiveMap) std.emissiveMap.anisotropy = 8;
             if (hasAuthoredPbr) {
               if (std.emissiveMap) {
                 std.emissive.setRGB(1, 1, 1);
-                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1.0, meshIsWeapon && !isPlushWeapon ? 1.35 : 1.15);
+                std.emissiveIntensity = Math.max(
+                  std.emissiveIntensity || 1.0,
+                  meshIsWeapon && !isPlushWeapon && !isWeaponClothTrim ? (isBrotherhood ? 1.50 : 1.40) : 1.15,
+                );
               }
             } else {
               const isYrpBody = detectEmbeddedWeapons && !meshIsWeapon;
-              std.roughness = meshIsWeapon && !isPlushWeapon
-                ? Math.min(0.42, Math.max(0.22, std.roughness || 0.30))
+              std.roughness = meshIsWeapon && !isPlushWeapon && !isWeaponClothTrim
+                ? Math.min(0.38, Math.max(0.20, std.roughness || 0.28))
                 : isYrpBody
-                  ? Math.max(0.92, std.roughness || 0.95)
+                  ? Math.max(0.90, std.roughness || 0.94)
                   : Math.max(0.88, std.roughness || 0.92);
-              std.metalness = meshIsWeapon && !isPlushWeapon
-                ? Math.max(0.62, std.metalness || 0.72)
+              std.metalness = meshIsWeapon && !isPlushWeapon && !isWeaponClothTrim
+                ? Math.max(0.68, std.metalness || 0.76)
                 : isYrpBody
                   ? 0.0
                   : (std.metalness >= 0.45 ? std.metalness : 0.0);
               if (std.map) {
-                const lift = isYrpBody ? 0.065 : 0.14;
+                const lift = isYrpBody ? 0.055 : 0.12;
                 std.emissive.setRGB(lift, lift, lift);
                 std.emissiveMap = std.map;
                 std.emissiveIntensity = 1.0;
               }
             }
+            if (isBrotherhood && !isWeaponClothTrim && !std.roughnessMap) {
+              std.roughness = Math.min(std.roughness, 0.26);
+            }
             const skinBoost = !meshIsWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
             const surface: SpiraMaterialSurface | undefined = meshIsWeapon
-              ? (isPlushWeapon ? 'cloth' : 'weapon')
-              : (detectEmbeddedWeapons ? 'cloth' : undefined);
+              ? (isPlushWeapon || isWeaponClothTrim ? 'cloth' : 'weapon')
+              : (detectEmbeddedWeapons && !skinBoost && /cloth|alpha|double/i.test(std.name || '') ? 'cloth' : undefined);
             patchSpiraPbr(std, { biome: 'studio', role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr });
-            if (isBrotherhood) patchBrotherhoodWater(std);
+            if (isBrotherhood && !isWeaponClothTrim) patchBrotherhoodWater(std);
             materials.push(std);
           } else {
             materials.push(cm);
@@ -2320,6 +2377,8 @@ export class SpiraBestiaryBackdrop {
     this.keyLight.intensity += (this.targetKeyIntensity - this.keyLight.intensity) * blend;
     this.rimLight.color.lerp(this.targetRimColor, blend);
     this.rimLight.intensity += (this.targetRimIntensity - this.rimLight.intensity) * blend;
+    this.counterRimLight.color.lerp(this.targetCounterRimColor, blend);
+    this.counterRimLight.intensity += (this.targetCounterRimIntensity - this.counterRimLight.intensity) * blend;
     this.fillLight.color.lerp(this.targetFillColor, blend);
     this.fillLight.intensity += (this.targetFillIntensity - this.fillLight.intensity) * blend;
     this.hemiLight.color.lerp(this.targetHemiSkyColor, blend);
@@ -2603,6 +2662,12 @@ export class SpiraBestiaryBackdrop {
     this.contactShadows.dispose();
     this.sky.dispose();
     this.studioEnv.dispose();
+    this.keyLight.dispose();
+    this.rimLight.dispose();
+    this.counterRimLight.dispose();
+    this.fillLight.dispose();
+    this.hemiLight.dispose();
+    this.pedestalUpLight.dispose();
     for (const g of this.ownedGeometries) g.dispose();
     for (const m of this.ownedMaterials) m.dispose();
     this.ownedGeometries.length = 0;

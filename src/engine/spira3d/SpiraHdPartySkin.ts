@@ -130,6 +130,8 @@ function prepareSpiraHdMaterials(
     // Hide unkeyed FFX cloth-sim ribbon strips (e.g. Rikku's `cloth_ribbon1`) that stick rigid into the air without Havok cloth sim
     if (rawMats.every((m) => /cloth_ribbon/i.test(m?.name || ''))) {
       mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
       return;
     }
     mesh.frustumCulled = false;
@@ -143,17 +145,27 @@ function prepareSpiraHdMaterials(
         std.side = DoubleSide;
         if (std.map) std.map.anisotropy = 8;
         if (std.normalMap) std.normalMap.anisotropy = 8;
+        if (std.roughnessMap) std.roughnessMap.anisotropy = 8;
+        if (std.metalnessMap) std.metalnessMap.anisotropy = 8;
+        if (std.emissiveMap) std.emissiveMap.anisotropy = 8;
         const hadEmissiveMap = Boolean(std.emissiveMap);
+        const isWeaponClothTrim = isWeapon && /cloth|tassel/i.test(std.name || '');
         if (hadEmissiveMap) {
           std.emissive.setRGB(1, 1, 1);
-          std.emissiveIntensity = isWeapon && !isPlushWeapon ? 1.35 : 1.05;
+          std.emissiveIntensity =
+            isWeapon && !isPlushWeapon && !isWeaponClothTrim
+              ? (isBrotherhood ? 1.50 : 1.40)
+              : 1.05;
+        }
+        if (isBrotherhood && !isWeaponClothTrim && !std.roughnessMap) {
+          std.roughness = Math.min(std.roughness, 0.26);
         }
         const skinBoost = !isWeapon && /(?:^|[^a-z])(?:sss|skin|face|flesh|body)(?:[^a-z]|$)/i.test(std.name || '');
         const surface: SpiraMaterialSurface | undefined = isWeapon
-          ? (isPlushWeapon ? 'cloth' : 'weapon')
+          ? (isPlushWeapon || isWeaponClothTrim ? 'cloth' : 'weapon')
           : undefined;
         patchSpiraPbr(std, { biome, role, ...(surface ? { surface } : {}), skinBoost, hasAuthoredPbr: true });
-        if (isBrotherhood) patchBrotherhoodWater(std);
+        if (isBrotherhood && !isWeaponClothTrim) patchBrotherhoodWater(std);
         records.push({
           mat: std,
           baseColor: std.color.clone(),

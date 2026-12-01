@@ -1,4 +1,4 @@
-import { Data3DTexture, LinearFilter, Vector3, Vector4 } from 'three';
+import { Data3DTexture, LinearFilter, Vector2, Vector3, Vector4 } from 'three';
 
 /**
  * A 2-cube identity LUT: the `uLook` default, so the sampler is always bound. With
@@ -98,6 +98,9 @@ export const GradeShader = {
     uSlowMo: { value: 0 },
     // --- Release 90 Cinema Shallow Depth-of-Field Bokeh (strictly inside `uFilmic > 0.5`; 0 = razor-sharp tactical default).
     uCinemaDof: { value: 0 },
+    // --- Release 92 16-bit Linear HDR + FidelityFX CAS Micro-Sharpening (strictly inside `uFilmic > 0.5`).
+    uTexel: { value: new Vector2(1 / 1280, 1 / 720) },
+    uCasStrength: { value: 0.26 },
   },
 
   vertexShader: /* glsl */ `
@@ -148,31 +151,37 @@ export const GradeShader = {
     uniform float uBossCrisis;
     uniform float uSlowMo;
     uniform float uCinemaDof;
+    uniform vec2 uTexel;
+    uniform float uCasStrength;
 
     varying vec2 vUv;
 
-    // Stephen Hill RRT+ODT ACES Filmic Tone Mapping (matches Three.js ACESFilmicToneMapping / Unreal Engine)
+    // Stephen Hill RRT+ODT Filmic Sigmoid Fit
     vec3 acesRrtAndOdtFit(vec3 v) {
       vec3 a = v * (v + 0.0245786) - 0.000090537;
       vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
       return a / b;
     }
 
-    vec3 acesFilmicToneMap(vec3 color) {
-      const mat3 ACESInputMat = mat3(
-        vec3(0.59719, 0.07600, 0.02840),
-        vec3(0.35458, 0.90834, 0.13383),
-        vec3(0.04823, 0.01566, 0.83777)
+    // Release 92: 2026 AgX-Inspired Filmic Tone Mapping (working-space highlight inset/outset
+    // matrices around the filmic sigmoid). Neutral grays remain exposure-invariant while intense
+    // fire, cyan Sending light, Bahamut beams & moonlight roll off smoothly like 35mm cinema stock
+    // instead of clipping to harsh chalky white, neon yellow, or magenta.
+    vec3 agxFilmicToneMap(vec3 color) {
+      const mat3 AgxInsetMat = mat3(
+        vec3(0.85600, 0.11800, 0.07600),
+        vec3(0.09600, 0.79200, 0.08800),
+        vec3(0.04800, 0.09000, 0.83600)
       );
-      const mat3 ACESOutputMat = mat3(
-        vec3( 1.60475, -0.10208, -0.00327),
-        vec3(-0.53108,  1.10813, -0.07276),
-        vec3(-0.07367, -0.00605,  1.07602)
+      const mat3 AgxOutsetMat = mat3(
+        vec3( 1.16134, -0.14053, -0.07624),
+        vec3(-0.11638,  1.24978, -0.10413),
+        vec3(-0.04496, -0.10925,  1.18037)
       );
-      color *= 1.0 / 0.6;
-      color = ACESInputMat * color;
-      color = acesRrtAndOdtFit(color);
-      color = ACESOutputMat * color;
+      color = max(color, 0.0) * (1.0 / 0.6);
+      color = AgxInsetMat * color;
+      color = acesRrtAndOdtFit(max(color, 0.0));
+      color = AgxOutsetMat * color;
       return clamp(color, 0.0, 1.0);
     }
 
@@ -250,6 +259,46 @@ export const GradeShader = {
           }
         }
 
+        // 1c. Release 92 FidelityFX HDR Contrast-Adaptive Sharpening (CAS) before tone mapping:
+        //     sharpens mid-contrast character/armor/stone/weapon detail while clamping against ringing on HDR peaks.
+        if (uCasStrength > 0.005) {
+          vec3 cN = max(texture2D(tDiffuse, clamp(vUv + vec2(0.0, uTexel.y), 0.001, 0.999)).rgb, 0.0);
+          vec3 cS = max(texture2D(tDiffuse, clamp(vUv - vec2(0.0, uTexel.y), 0.001, 0.999)).rgb, 0.0);
+          vec3 cE = max(texture2D(tDiffuse, clamp(vUv + vec2(uTexel.x, 0.0), 0.001, 0.999)).rgb, 0.0);
+          vec3 cW = max(texture2D(tDiffuse, clamp(vUv - vec2(uTexel.x, 0.0), 0.001, 0.999)).rgb, 0.0);
+
+          // Reinhard-compressed neighborhood for HDR-safe adaptive contrast headroom
+          vec3 pC = rawc / (1.0 + rawc);
+          vec3 pN = cN / (1.0 + cN);
+          vec3 pS = cS / (1.0 + cS);
+          vec3 pE = cE / (1.0 + cE);
+          vec3 pW = cW / (1.0 + cW);
+
+          vec3 mnP = min(min(min(pN, pS), min(pE, pW)), pC);
+          vec3 mxP = max(max(max(pN, pS), max(pE, pW)), pC);
+
+          vec3 amp = clamp(min(mnP, 1.0 - mxP) / max(mxP, vec3(1e-4)), 0.0, 1.0);
+          amp = sqrt(amp);
+
+          vec3 rngV = mxP - mnP;
+          float localContrast = max(max(rngV.r, rngV.g), rngV.b);
+          float detailGate = smoothstep(0.015, 0.085, localContrast);
+
+          float peakLuma = dot(max(max(cN, cS), max(max(cE, cW), rawc)), vec3(0.2126, 0.7152, 0.0722));
+          float hdrGuard = 1.0 - smoothstep(1.15, 2.40, peakLuma);
+          float dofGuard = 1.0 - clamp(uCinemaDof * smoothstep(0.24, 0.62, length(vUv - 0.5)), 0.0, 0.90);
+
+          vec3 w = amp * (-0.175 * clamp(uCasStrength, 0.0, 1.0) * detailGate * hdrGuard * dofGuard);
+          vec3 rcp = 1.0 / max(vec3(1.0) + 4.0 * w, vec3(0.25));
+          vec3 sharpened = ((cN + cS + cE + cW) * w + rawc) * rcp;
+
+          vec3 mnH = min(min(min(cN, cS), min(cE, cW)), rawc);
+          vec3 mxH = max(max(max(cN, cS), max(cE, cW)), rawc);
+          vec3 pad = (mxH - mnH) * 0.08;
+          vec3 casDelta = clamp(sharpened, max(mnH - pad, vec3(0.0)), mxH + pad) - rawc;
+          c = max(c + casDelta, vec3(0.0));
+        }
+
         // 2. Silky continuous horizontal anamorphic cinema lens sheen strictly on HDR specular / pyrefly / spell peaks
         float ana = uAnamorphic + uImpactPulse * 0.20 + uBossCrisis * 0.08 + uSlowMo * 0.16;
         if (ana > 0.005) {
@@ -265,23 +314,28 @@ export const GradeShader = {
                    + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0124, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.12;
           streak += (max(texture2D(tDiffuse, clamp(vUv + vec2(0.0170, 0.0), 0.001, 0.999)).rgb - th, 0.0)
                    + max(texture2D(tDiffuse, clamp(vUv - vec2(0.0170, 0.0), 0.001, 0.999)).rgb - th, 0.0)) * 0.07;
+          // Soft HDR knee keeps streaks silky under 16-bit >4.0 radiance peaks
+          streak = streak / (1.0 + streak * 0.35);
           c += streak * uAnamorphicTint * (ana * 0.65);
         }
 
-        // 2b. Release 86 35mm Cinema Halation: delicate warm red-amber film emulsion scatter around extreme HDR highlights (fire, spells, blades)
+        // 2b. Release 92 16-bit HDR Optical Bloom Halation: delicate 35mm emulsion + spectral scatter around >1.18 HDR peaks
         {
           vec3 hal = vec3(0.0);
-          float hTh = 1.54;
-          vec2 h1 = vec2(0.0042, 0.0030);
-          vec2 h2 = vec2(0.0092, 0.0066);
+          float hTh = 1.18;
+          vec2 h1 = vec2(0.0040, 0.0028);
+          vec2 h2 = vec2(0.0090, 0.0064);
           hal += max(texture2D(tDiffuse, clamp(vUv + h1, 0.001, 0.999)).rgb - hTh, 0.0);
           hal += max(texture2D(tDiffuse, clamp(vUv - h1, 0.001, 0.999)).rgb - hTh, 0.0);
           hal += max(texture2D(tDiffuse, clamp(vUv + vec2(h1.x, -h1.y), 0.001, 0.999)).rgb - hTh, 0.0);
           hal += max(texture2D(tDiffuse, clamp(vUv + vec2(-h1.x, h1.y), 0.001, 0.999)).rgb - hTh, 0.0);
           hal += max(texture2D(tDiffuse, clamp(vUv + h2, 0.001, 0.999)).rgb - hTh, 0.0) * 0.55;
           hal += max(texture2D(tDiffuse, clamp(vUv - h2, 0.001, 0.999)).rgb - hTh, 0.0) * 0.55;
+          hal = hal / (1.0 + hal * 0.45);
           float halLuma = dot(hal, vec3(0.2126, 0.7152, 0.0722));
-          c += vec3(1.0, 0.48, 0.28) * halLuma * 0.030;
+          vec3 halHue = hal / max(halLuma, 0.001);
+          vec3 halTint = mix(vec3(1.0, 0.46, 0.24), clamp(halHue, 0.2, 1.3), 0.30);
+          c += halTint * halLuma * 0.026;
         }
 
         // 3. Silky atmospheric radial sun/aurora/sin-core optical scatter + Screen-Space Crepuscular Volumetric Shafts
@@ -330,13 +384,20 @@ export const GradeShader = {
           c *= 1.0 + uImpactPulse * 0.16 + uSlowMo * (1.0 - radEdge) * 0.075;
         }
 
-        // Real Spira 3D PBR Filmic Pipeline: linear exposure -> ACES Filmic RRT+ODT -> exact sRGB transfer
+        // Real Spira 3D PBR Filmic Pipeline: linear exposure -> AgX-Inspired Filmic Tone Map -> exact sRGB transfer
         c = max(c * uFilmicExposure * gain + lift, 0.0);
-        c = acesFilmicToneMap(c);
+        c = agxFilmicToneMap(c);
         c = linearToSrgbExact(c);
 
         // Filmic velvet-toe micro-contrast curve (richer darks, cleaner specular separation)
-        c = mix(c, smoothstep(0.0, 1.0, c), 0.12);
+        c = mix(c, smoothstep(0.0, 1.0, c), 0.11);
+
+        // Release 92 subtle warm-cool shadow/highlight split-depth (balanced neutral luminance)
+        luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float coolShadowDepth = (1.0 - smoothstep(0.02, 0.36, luma)) * smoothstep(0.0, 0.05, luma);
+        float warmHighlightSep = smoothstep(0.54, 0.94, luma);
+        c = mix(c, c * vec3(0.955, 0.978, 1.048), coolShadowDepth * 0.20);
+        c = mix(c, c * vec3(1.022, 1.008, 0.980), warmHighlightSep * 0.14);
 
         // Subtle shadow split-tone & gentle saturation polish in display-referred space
         luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
