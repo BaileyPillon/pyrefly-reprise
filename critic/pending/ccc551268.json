@@ -1,27 +1,17 @@
 {
-  "mainSha": "81d52a683",
-  "bundle": "-rH_Gg6d",
-  "deployedAt": "2026-12-01T00:50:55.006Z",
+  "mainSha": "ccc551268",
+  "bundle": "DAS8eR9R",
+  "deployedAt": "2026-12-01T03:07:08.181Z",
   "liveUrl": "https://echoesofspira.com/",
   "artFiles": 5408,
   "policyVersion": 2,
-  "artifactHash": "7a82183e300e437e1a11519b0abd7e855a5a0c04fefbb89992eb1176278ac645",
+  "artifactHash": "c4d4e3ad5a0a5c17ce7bf0a6f615f182bc771ca6a6978edfeb71db5e7e59a565",
   "review": "deep",
   "reasons": [
-    "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system",
-    "src/audio/AudioManager.ts: audio routing is a shared system",
-    "src/audio/index.ts: audio routing is a shared system",
-    "src/engine/Renderer.ts: global layout, input and boot is a shared system",
-    "src/ui/spira/spira-battle-juice.css: unclassified product path is a shared system",
-    "src/ui/spira/spira-bestiary.css: unclassified product path is a shared system",
-    "src/ui/spira/spira-campfire-focus.css: unclassified product path is a shared system"
+    "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system"
   ],
   "systems": [
-    "audio routing",
     "effects, lighting and sprites",
-    "global layout, input and boot",
-    "music and sound files",
-    "title, chapter select, prep, pause and results screens, and the Pilgrimage run's own screens (a hidden prototype: src/app/pilgrim/)",
     "unclassified product path"
   ],
   "chapters": [
@@ -46,28 +36,20 @@
     "mirror-aeons"
   ],
   "checks": [
-    "CHK-001",
-    "CHK-002",
-    "CHK-003",
     "CHK-008",
-    "CHK-009",
     "CHK-013",
-    "CHK-015",
     "CHK-016",
     "CHK-017",
-    "CHK-019",
     "CHK-020",
     "CHK-021",
     "CHK-022",
-    "CHK-023",
     "CHK-026",
-    "CHK-027",
-    "CHK-B1"
+    "CHK-027"
   ],
   "liveArtifact": {
     "result": "PASS",
     "checked": 91,
-    "at": "2026-12-01T00:50:55.006Z"
+    "at": "2026-12-01T03:07:08.181Z"
   },
   "obligations": [
     {
@@ -92,13 +74,14 @@
         "498d12557",
         "57ef1b5fe",
         "00fe94d06",
-        "f90e1c3b9"
+        "f90e1c3b9",
+        "81d52a683"
       ]
     }
   ],
   "ownerOverride": {
-    "words": "Bailey approved Release 88 Operation Living Spira 2026 Breakthrough deploy",
-    "date": "2026-12-01T00:50:55.006Z",
+    "words": "Bailey approved Release 89 matte materials, battlefield staging & combat cinematography deploy",
+    "date": "2026-12-01T03:07:08.181Z",
     "report": null,
     "changedArea": null
   }
