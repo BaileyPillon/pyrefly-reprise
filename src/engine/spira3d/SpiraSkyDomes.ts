@@ -23,6 +23,11 @@ import {
   Vector3,
 } from 'three';
 import { eyeCandy } from '../fx/EyeCandy.ts';
+import {
+  createSpiraPanoramaCyclorama,
+  type SpiraPanoramaHandle,
+  type SpiraPanoramaId,
+} from './SpiraPbrTextures.ts';
 
 export type SpiraSkyPreset =
   | 'zanarkand-twilight'
@@ -91,18 +96,18 @@ export const SPIRA_SKY_THEMES: Readonly<Record<SpiraSkyPreset, SkyThemeColors>> 
     nebulaStrength: 0.0,
   },
   'dreams-end-sin': {
-    top: 0x0d0308,
-    mid: 0x330c12,
-    horizon: 0x7c2313,
-    glow: 0xe8742c,
-    accent: 0x6dd6ff,
+    top: 0x0b0207,
+    mid: 0x2a0910,
+    horizon: 0x621b10,
+    glow: 0xc85820,
+    accent: 0x52c4ee,
     sunDir: [0.38, 0.24, -0.89],
     cloudSpeed: 0.08,
-    cloudStrength: 0.40,
+    cloudStrength: 0.34,
     starStrength: 0.32,
-    swirlStrength: 0.44,
+    swirlStrength: 0.24,
     auroraStrength: 0.0,
-    nebulaStrength: 0.88,
+    nebulaStrength: 0.52,
   },
   'bevelle-vault': {
     top: 0x090b22,
@@ -332,13 +337,13 @@ const SKY_FRAG = /* glsl */ `
       col += mix(uGlow, uAccent, coreVein) * ribbon * uSwirlStrength * 0.44;
     }
 
-    // 6. Solar / lunar / Sin-core corona + dynamic horizon atmospheric glow
-    float halo = pow(sunDot, 6.0) * 0.42 + pow(sunDot, 46.0) * 0.62;
+    // 6. Solar / lunar / Sin-core corona + dynamic horizon atmospheric glow (bloom-safe HDR ceiling)
+    float halo = pow(sunDot, 6.0) * 0.22 + pow(sunDot, 46.0) * 0.30;
     float horizonBand = 1.0 - smoothstep(0.0, 0.30, abs(y));
     float horizonPulse = 0.76 + 0.24 * sin(uTime * 0.34 + az * 1.6);
     float horizonGlow = horizonBand * (0.58 + 0.42 * sin(az * 2.0 + uTime * 0.16)) * horizonPulse;
     float thinRim = pow(1.0 - smoothstep(0.0, 0.12, abs(y)), 2.2) * (0.80 + 0.20 * cos(uTime * 0.48 - az * 2.5));
-    col += uGlow * (halo + horizonGlow * 0.16) + mix(uGlow, uAccent, 0.35) * thinRim * 0.10;
+    col += uGlow * (halo + horizonGlow * 0.12) + mix(uGlow, uAccent, 0.35) * thinRim * 0.08;
 
     // 7. Seam-free 3D multi-scale twinkling starfields + subtle Farplane stardust band
     if (uStarStrength > 0.01 && y > 0.04) {
@@ -393,9 +398,79 @@ const SKY_FRAG = /* glsl */ `
   }
 `;
 
+interface SkyPanoramaSpec {
+  readonly id: SpiraPanoramaId;
+  readonly arcRadians: number;
+  readonly heightFactor: number;
+  readonly yOffsetFactor: number;
+  readonly exposure: number;
+  readonly zenithColor: number;
+  readonly groundColor: number;
+  readonly topFade: number;
+  readonly bottomFade: number;
+  readonly sideFade: number;
+  readonly shimmer: number;
+}
+
+const SKY_PANORAMA_SPECS: Readonly<Partial<Record<SpiraSkyPreset, SkyPanoramaSpec>>> = {
+  'gagazet-squall': {
+    id: 'sky-gagazet-pass',
+    arcRadians: Math.PI * 1.16,
+    heightFactor: 0.94,
+    yOffsetFactor: 0.26,
+    exposure: 0.94,
+    zenithColor: 0x050e24,
+    groundColor: 0x081424,
+    topFade: 0.24,
+    bottomFade: 0.12,
+    sideFade: 0.11,
+    shimmer: 0.50,
+  },
+  'zanarkand-twilight': {
+    id: 'sky-zanarkand-dome',
+    arcRadians: Math.PI * 1.15,
+    heightFactor: 0.96,
+    yOffsetFactor: 0.27,
+    exposure: 1.04,
+    zenithColor: 0x0b0a24,
+    groundColor: 0x0b0816,
+    topFade: 0.24,
+    bottomFade: 0.12,
+    sideFade: 0.11,
+    shimmer: 0.45,
+  },
+  'fahrenheit-daylight': {
+    id: 'sky-fahrenheit-clouds',
+    arcRadians: Math.PI * 1.18,
+    heightFactor: 0.98,
+    yOffsetFactor: 0.16,
+    exposure: 1.04,
+    zenithColor: 0x16529a,
+    groundColor: 0xc8b896,
+    topFade: 0.25,
+    bottomFade: 0.10,
+    sideFade: 0.10,
+    shimmer: 0.68,
+  },
+  'dreams-end-sin': {
+    id: 'sky-dreams-end',
+    arcRadians: Math.PI * 1.16,
+    heightFactor: 1.0,
+    yOffsetFactor: 0.22,
+    exposure: 0.82,
+    zenithColor: 0x120409,
+    groundColor: 0x080306,
+    topFade: 0.24,
+    bottomFade: 0.12,
+    sideFade: 0.11,
+    shimmer: 0.65,
+  },
+};
+
 export interface SpiraSkyDomeHandle {
   readonly mesh: Mesh;
   readonly material: ShaderMaterial;
+  readonly panorama?: SpiraPanoramaHandle | null;
   setPreset(preset: SpiraSkyPreset): void;
   lerpToward(preset: SpiraSkyPreset, alpha: number): void;
   update(clock: number): void;
@@ -430,6 +505,55 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
   const mesh = new Mesh(geo, material);
   mesh.name = `spira-sky-dome:${preset}`;
   mesh.frustumCulled = false;
+  mesh.renderOrder = -50;
+
+  let activePreset: SpiraSkyPreset = preset;
+  let panorama: SpiraPanoramaHandle | null = null;
+
+  const syncPanoramaOrientation = (): void => {
+    if (!panorama) return;
+    const targetYaw = -mesh.rotation.y;
+    if (panorama.mesh.rotation.y !== targetYaw) {
+      panorama.mesh.rotation.y = targetYaw;
+      panorama.mesh.updateMatrixWorld(true);
+    }
+  };
+
+  const mountPanoramaFor = (targetPreset: SpiraSkyPreset): void => {
+    if (panorama) {
+      panorama.mesh.removeFromParent();
+      panorama.dispose();
+      panorama = null;
+    }
+    const spec = SKY_PANORAMA_SPECS[targetPreset];
+    if (!spec) return;
+    const panoRadius = radius * 0.88;
+    const panoHeight = panoRadius * spec.heightFactor;
+    panorama = createSpiraPanoramaCyclorama(spec.id, {
+      radius: panoRadius,
+      height: panoHeight,
+      arcRadians: spec.arcRadians,
+      yawOffset: 0,
+      yOffset: panoHeight * spec.yOffsetFactor,
+      exposure: spec.exposure,
+      zenithColor: spec.zenithColor,
+      groundColor: spec.groundColor,
+      topFade: spec.topFade,
+      bottomFade: spec.bottomFade,
+      sideFade: spec.sideFade,
+      shimmer: spec.shimmer,
+    });
+    // Render cleanly over the opaque sky dome (-50) while remaining behind scene-specific closer cycloramas (-40)
+    panorama.mesh.renderOrder = -45;
+    panorama.mesh.rotation.y = -mesh.rotation.y;
+    mesh.add(panorama.mesh);
+  };
+
+  mountPanoramaFor(preset);
+
+  mesh.onBeforeRender = () => {
+    syncPanoramaOrientation();
+  };
 
   const tmpColor = new Color();
   const tmpDir = new Vector3();
@@ -437,6 +561,9 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
   return {
     mesh,
     material,
+    get panorama(): SpiraPanoramaHandle | null {
+      return panorama;
+    },
     setPreset(next: SpiraSkyPreset): void {
       const t = SPIRA_SKY_THEMES[next];
       (material.uniforms['uTop']!.value as Color).setHex(t.top);
@@ -451,6 +578,10 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       material.uniforms['uSwirlStrength']!.value = t.swirlStrength;
       material.uniforms['uAuroraStrength']!.value = t.auroraStrength;
       material.uniforms['uNebulaStrength']!.value = t.nebulaStrength;
+      if (next !== activePreset) {
+        activePreset = next;
+        mountPanoramaFor(next);
+      }
     },
     lerpToward(next: SpiraSkyPreset, alpha: number): void {
       const t = SPIRA_SKY_THEMES[next];
@@ -467,11 +598,32 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
       material.uniforms['uSwirlStrength']!.value += (t.swirlStrength - (material.uniforms['uSwirlStrength']!.value as number)) * a;
       material.uniforms['uAuroraStrength']!.value += (t.auroraStrength - (material.uniforms['uAuroraStrength']!.value as number)) * a;
       material.uniforms['uNebulaStrength']!.value += (t.nebulaStrength - (material.uniforms['uNebulaStrength']!.value as number)) * a;
+      if (panorama) {
+        const panoSpec = SKY_PANORAMA_SPECS[next];
+        (panorama.material.uniforms['uZenithColor']!.value as Color).lerp(
+          tmpColor.setHex(panoSpec?.zenithColor ?? t.top),
+          a,
+        );
+        (panorama.material.uniforms['uGroundColor']!.value as Color).lerp(
+          tmpColor.setHex(panoSpec?.groundColor ?? t.mid),
+          a,
+        );
+      }
     },
     update(clock: number): void {
-      material.uniforms['uTime']!.value = clock * (eyeCandy.reduceMotion ? 0.25 : 1.0);
+      const t = clock * (eyeCandy.reduceMotion ? 0.25 : 1.0);
+      material.uniforms['uTime']!.value = t;
+      if (panorama) {
+        syncPanoramaOrientation();
+        panorama.update(t);
+      }
     },
     dispose(): void {
+      if (panorama) {
+        panorama.mesh.removeFromParent();
+        panorama.dispose();
+        panorama = null;
+      }
       geo.dispose();
       material.dispose();
       mesh.removeFromParent();
@@ -480,18 +632,23 @@ export function createSpiraSkyDome(preset: SpiraSkyPreset, radius = 230): SpiraS
 }
 
 // ---------------------------------------------------------------------------
-// Soft Additive Volumetric Light Shafts
+// Soft Painterly Volumetric God-Ray Light Shafts (Fresnel Edge-Fade + Dust Shimmer)
 // ---------------------------------------------------------------------------
 
 const SHAFT_VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalV;
   varying vec3 vViewDir;
+  varying vec3 vWorldPos;
+  varying float vViewDist;
   void main() {
     vUv = uv;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vec4 mv = viewMatrix * wp;
     vNormalV = normalize(normalMatrix * normal);
     vViewDir = normalize(-mv.xyz);
+    vViewDist = length(mv.xyz);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -504,16 +661,67 @@ const SHAFT_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalV;
   varying vec3 vViewDir;
+  varying vec3 vWorldPos;
+  varying float vViewDist;
+
+  float shaftHash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
+  }
+
+  float shaftNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = shaftHash21(i);
+    float b = shaftHash21(i + vec2(1.0, 0.0));
+    float c = shaftHash21(i + vec2(0.0, 1.0));
+    float d = shaftHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float shaftFbm2(vec2 p) {
+    float n = shaftNoise(p) * 0.65;
+    p = mat2(0.8, 0.6, -0.6, 0.8) * p * 2.08 + vec2(3.7, 5.1);
+    n += shaftNoise(p) * 0.35;
+    return n;
+  }
 
   void main() {
-    float edge = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.75);
-    float vertical = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-    float striation = 0.78
-      + 0.14 * sin(uTime * 0.72 + uPhase + vUv.x * 12.5663)
-      + 0.08 * cos(uTime * 0.48 - uPhase * 0.6 + vUv.y * 6.2831);
-    float alpha = edge * vertical * striation * uOpacity;
-    if (alpha < 0.003) discard;
-    gl_FragColor = vec4(uColor, alpha);
+    // Smooth high-order Fresnel silhouette dissolution so zero hard cone boundary ever reads
+    float ndotv = abs(dot(normalize(vNormalV), normalize(vViewDir)));
+    float fresnelSoft = pow(smoothstep(0.08, 0.96, ndotv), 2.35);
+
+    // Painterly vertical attenuation (soft ground contact + airy zenith falloff)
+    float bottomSoft = smoothstep(0.0, 0.30, vUv.y);
+    float topSoft = 1.0 - smoothstep(0.56, 1.0, vUv.y);
+    float vertical = bottomSoft * topSoft;
+
+    // Smooth camera near-distance fade so shafts never pop when sweeping past the lens
+    float nearFade = smoothstep(1.6, 5.8, vViewDist);
+
+    // Seamless periodic cylindrical sunbeam curtains (zero UV seam)
+    float ang = vUv.x * 6.2831853;
+    vec2 cyl = vec2(sin(ang), cos(ang));
+    float rayFbm = shaftFbm2(cyl * 1.85 + vec2(uTime * 0.055 + uPhase, -vUv.y * 0.85));
+    float ribFine = 0.5 + 0.5 * sin(ang * 3.0 + uPhase + rayFbm * 3.2 + uTime * 0.24);
+    float striation = mix(0.46, 0.96, rayFbm * 0.68 + ribFine * 0.32);
+
+    // Drifting illuminated volumetric aerosol dust shimmer floating through the beam
+    vec2 dustUvA = vec2(vWorldPos.x * 0.95 + vWorldPos.z * 0.72 + uTime * 0.14, vWorldPos.y * 1.15 - uTime * 0.22);
+    vec2 dustUvB = vec2(vWorldPos.x * 2.10 - vWorldPos.z * 1.60 - uTime * 0.09, vWorldPos.y * 2.40 - uTime * 0.34);
+    float dustMotes = smoothstep(0.66, 0.96, shaftNoise(dustUvA * 2.4)) * 0.16
+      + smoothstep(0.75, 0.98, shaftNoise(dustUvB * 3.8 + uPhase)) * 0.12;
+    float shimmer = 0.84 + 0.10 * sin(uTime * 0.62 + uPhase + vUv.y * 5.0) + dustMotes * fresnelSoft;
+
+    // Subtle atmospheric core lift keeping beam hue rich and strictly bloom-safe (zero whiteout)
+    float core = pow(fresnelSoft, 1.45) * (0.45 + 0.55 * rayFbm);
+    vec3 col = min(mix(uColor, mix(uColor, vec3(1.0, 0.96, 0.90), 0.20), core * 0.44), vec3(0.90));
+
+    float alpha = min(fresnelSoft * vertical * nearFade * striation * shimmer * uOpacity, 0.12);
+    if (alpha < 0.0025) discard;
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -539,7 +747,7 @@ export function createVolumetricShafts(colorHex: number, specs: readonly LightSh
   const geometries: ConeGeometry[] = [];
 
   specs.forEach((s, idx) => {
-    const geo = new ConeGeometry(s.radius, s.height, 20, 1, true);
+    const geo = new ConeGeometry(s.radius, s.height, 36, 8, true);
     const mat = new ShaderMaterial({
       vertexShader: SHAFT_VERT,
       fragmentShader: SHAFT_FRAG,
@@ -549,7 +757,7 @@ export function createVolumetricShafts(colorHex: number, specs: readonly LightSh
       side: DoubleSide,
       uniforms: {
         uColor: { value: new Color(colorHex) },
-        uOpacity: { value: s.opacity ?? 0.14 },
+        uOpacity: { value: Math.min(0.11, (s.opacity ?? 0.14) * 0.58) },
         uTime: { value: 0 },
         uPhase: { value: idx * 1.7 },
       },
@@ -557,6 +765,7 @@ export function createVolumetricShafts(colorHex: number, specs: readonly LightSh
     const mesh = new Mesh(geo, mat);
     mesh.position.set(s.pos[0], s.pos[1] + s.height * 0.5, s.pos[2]);
     mesh.rotation.set(s.tiltX ?? 0, 0, s.tiltZ ?? -0.22);
+    mesh.renderOrder = 2;
     mesh.frustumCulled = false;
     group.add(mesh);
     materials.push(mat);

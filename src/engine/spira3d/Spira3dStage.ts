@@ -19,11 +19,14 @@ import {
   AnimationClip,
   AnimationMixer,
   Box3,
+  CircleGeometry,
   Color,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   Group,
   HemisphereLight,
+  LinearFilter,
   LoopOnce,
   LoopRepeat,
   Mesh,
@@ -31,9 +34,13 @@ import {
   MeshStandardMaterial,
   Object3D,
   PointLight,
+  RGBAFormat,
   Raycaster,
   SkinnedMesh,
   SphereGeometry,
+  SpotLight,
+  TorusGeometry,
+  UnsignedByteType,
   Vector3,
 } from 'three';
 import { audio } from '../../audio/index.ts';
@@ -58,6 +65,7 @@ import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { SpiraHdPartySkin, type SpiraHdActorId } from './SpiraHdPartySkin.ts';
 import { SpiraLivingWorld, type LivingWorldTheme } from './SpiraLivingWorld.ts';
+import { createSpiraPbrMaterial, type SpiraPbrPackId } from './SpiraPbrTextures.ts';
 import { patchSpiraStagePbr, updateSpiraStageTime, type SpiraStageBiome } from './SpiraStageLook.ts';
 import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
@@ -285,6 +293,245 @@ export function enableStageShadowFlags(root: Object3D): void {
   });
 }
 
+export interface SpiraPbrArenaPlatformHandle {
+  readonly group: Group;
+  dispose(): void;
+}
+
+interface ArenaPbrFloorSpec {
+  readonly pack: SpiraPbrPackId;
+  readonly repeatX: number;
+  readonly repeatY: number;
+  readonly normalScale: number;
+  readonly roughness: number;
+  readonly metalness: number;
+  readonly envMapIntensity: number;
+  readonly color?: number;
+  readonly radius: number;
+  readonly center: readonly [number, number, number];
+  readonly curbRadius: number;
+  readonly curbColor: number;
+  readonly curbAccent: number;
+}
+
+const ARENA_PBR_FLOORS: Readonly<Partial<Record<SpiraStageBiome, ArenaPbrFloorSpec>>> = {
+  gagazet: {
+    pack: 'gagazet-snow',
+    repeatX: 7,
+    repeatY: 7,
+    normalScale: 1.35,
+    roughness: 0.96,
+    metalness: 0.02,
+    envMapIntensity: 0.42,
+    color: 0xc2d2e2,
+    radius: 13.4,
+    center: [0.2, 0.004, -1.0],
+    curbRadius: 10.6,
+    curbColor: 0x222e3d,
+    curbAccent: 0x4b8eb2,
+  },
+  zanarkand: {
+    pack: 'zanarkand-marble',
+    repeatX: 7,
+    repeatY: 7,
+    normalScale: 1.3,
+    roughness: 0.86,
+    metalness: 0.08,
+    envMapIntensity: 0.72,
+    radius: 13.6,
+    center: [0.2, 0.004, -1.2],
+    curbRadius: 10.8,
+    curbColor: 0x231b34,
+    curbAccent: 0xa6864c,
+  },
+  'dreams-end': {
+    pack: 'dreams-end-crystal',
+    repeatX: 7,
+    repeatY: 7,
+    normalScale: 1.4,
+    roughness: 0.88,
+    metalness: 0.14,
+    envMapIntensity: 0.58,
+    color: 0xd8cec8,
+    radius: 13.2,
+    center: [0.5, 0.004, -1.2],
+    curbRadius: 10.5,
+    curbColor: 0x1a121b,
+    curbAccent: 0xa65024,
+  },
+  fahrenheit: {
+    pack: 'fahrenheit-deck',
+    repeatX: 6,
+    repeatY: 6,
+    normalScale: 1.25,
+    roughness: 0.82,
+    metalness: 0.42,
+    envMapIntensity: 0.92,
+    radius: 6.6,
+    center: [-1.5, 0.004, -0.4],
+    curbRadius: 0,
+    curbColor: 0x2b3440,
+    curbAccent: 0x7d8ea2,
+  },
+};
+
+let cachedRadialEdgeAlpha: DataTexture | null = null;
+
+function getRadialEdgeAlphaMap(): DataTexture {
+  if (cachedRadialEdgeAlpha) return cachedRadialEdgeAlpha;
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const dy = ((y + 0.5) / size) * 2 - 1;
+    for (let x = 0; x < size; x++) {
+      const dx = ((x + 0.5) / size) * 2 - 1;
+      const r = Math.hypot(dx, dy);
+      const t = Math.max(0, Math.min(1, (r - 0.76) / (0.985 - 0.76)));
+      const smooth = 1 - t * t * (3 - 2 * t);
+      const v = Math.round(smooth * 255);
+      const o = (y * size + x) * 4;
+      data[o] = v;
+      data[o + 1] = v;
+      data[o + 2] = v;
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  tex.minFilter = LinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.needsUpdate = true;
+  cachedRadialEdgeAlpha = tex;
+  return tex;
+}
+
+/**
+ * Mount a crisp 1024x1024 Real-PBR Walkable Arena Platform (`y = 0.004`, `receiveShadow = true`)
+ * backed by `SpiraPbrTextures` + `patchSpiraStagePbr` with smooth radial edge falloff and
+ * a grounded low-profile stone/mineral perimeter curb ring.
+ */
+export function createSpiraPbrArenaPlatform(biome: SpiraStageBiome): SpiraPbrArenaPlatformHandle | null {
+  const cfg = ARENA_PBR_FLOORS[biome];
+  if (!cfg) return null;
+
+  const group = new Group();
+  group.name = `spira-pbr-platform:${biome}`;
+  const geos: Array<{ dispose(): void }> = [];
+  const mats: Array<{ dispose(): void }> = [];
+
+  const pbr = createSpiraPbrMaterial(cfg.pack, {
+    repeatX: cfg.repeatX,
+    repeatY: cfg.repeatY,
+    normalScale: cfg.normalScale,
+    roughness: cfg.roughness,
+    metalness: cfg.metalness,
+    envMapIntensity: cfg.envMapIntensity,
+    ...(cfg.color !== undefined ? { color: cfg.color } : {}),
+  });
+  pbr.material.alphaMap = getRadialEdgeAlphaMap();
+  pbr.material.transparent = true;
+  pbr.material.depthWrite = true;
+  pbr.material.alphaTest = 0.02;
+  pbr.material.polygonOffset = true;
+  pbr.material.polygonOffsetFactor = -1;
+  pbr.material.polygonOffsetUnits = -1;
+  patchSpiraStagePbr(pbr.material, biome);
+  mats.push(pbr);
+
+  const floorGeo = new CircleGeometry(cfg.radius, 72);
+  geos.push(floorGeo);
+  const floorMesh = new Mesh(floorGeo, pbr.material);
+  floorMesh.name = `spira-pbr-floor:${biome}`;
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(cfg.center[0], cfg.center[1], cfg.center[2]);
+  floorMesh.receiveShadow = true;
+  floorMesh.castShadow = false;
+  floorMesh.frustumCulled = false;
+  group.add(floorMesh);
+
+  if (cfg.curbRadius > 0) {
+    const curbGeo = new TorusGeometry(cfg.curbRadius, 0.24, 8, 72);
+    const curbMat = new MeshStandardMaterial({
+      color: cfg.curbColor,
+      roughness: 0.84,
+      metalness: 0.12,
+      envMapIntensity: 0.55,
+    });
+    const curb = new Mesh(curbGeo, curbMat);
+    curb.rotation.x = Math.PI / 2;
+    curb.scale.set(1, 1, 0.42);
+    curb.position.set(cfg.center[0], -0.02, cfg.center[2]);
+    curb.receiveShadow = true;
+    curb.castShadow = false;
+    curb.frustumCulled = false;
+
+    const inlayGeo = new TorusGeometry(cfg.curbRadius - 0.18, 0.042, 6, 72);
+    const inlayMat = new MeshStandardMaterial({
+      color: cfg.curbAccent,
+      emissive: cfg.curbAccent,
+      emissiveIntensity: biome === 'dreams-end' ? 0.18 : 0.10,
+      roughness: 0.42,
+      metalness: 0.58,
+      envMapIntensity: 0.72,
+    });
+    const inlay = new Mesh(inlayGeo, inlayMat);
+    inlay.rotation.x = Math.PI / 2;
+    inlay.scale.set(1, 1, 0.48);
+    inlay.position.set(cfg.center[0], 0.014, cfg.center[2]);
+    inlay.receiveShadow = true;
+    inlay.castShadow = false;
+    inlay.frustumCulled = false;
+
+    geos.push(curbGeo, inlayGeo);
+    mats.push(curbMat, inlayMat);
+    group.add(curb, inlay);
+  }
+
+  return {
+    group,
+    dispose(): void {
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
+
+/**
+ * Biome-aware horizon-opening filters that strip enclosing 2001 PS2 perimeter walls &
+ * sky shells so our 2026 UE5 painted panoramas (`SpiraSkyDomes`) tower unobstructed behind
+ * the 3D battlefield while preserving walkable floor geometry & low sculptural foreground framing.
+ */
+const BIOME_HORIZON_OPEN_MESHES: Readonly<Partial<Record<SpiraStageBiome, readonly RegExp[]>>> = {
+  gagazet: [
+    /^FBXASC048_[01]Shape$/,
+    /^FBXASC049_0Shape$/,
+    /^FBXASC050_0Shape$/,
+    /^FBXASC052_[01]Shape$/,
+    /^FBXASC055_1Shape$/,
+    /^FBXASC056_[01]Shape$/,
+  ],
+  zanarkand: [
+    /^FBXASC048_[01]Shape$/,
+    /^FBXASC049_0Shape$/,
+    /^FBXASC050_[01]Shape$/,
+    /^FBXASC051_0Shape$/,
+    /^FBXASC054_0Shape$/,
+    /^FBXASC055_0Shape$/,
+    /^FBXASC0490_0Shape$/,
+  ],
+  'dreams-end': [/^FBXASC052_Shape0$/, /^FBXASC054_0Shape$/, /^FBXASC055_0Shape$/],
+};
+
+/** Deepened 2026 chiaroscuro fog calibration keeping foreground fighters & 1K PBR floors razor-sharp. */
+export const SPIRA_CHIAROSCURO_FOG: Readonly<Record<SpiraStageBiome, { color: number; near: number; far: number }>> = {
+  gagazet: { color: 0x0f2138, near: 36, far: 132 },
+  zanarkand: { color: 0x160e2b, near: 38, far: 140 },
+  'dreams-end': { color: 0x22090d, near: 38, far: 138 },
+  fahrenheit: { color: 0x4882bc, near: 46, far: 165 },
+  campfire: { color: 0x140f24, near: 32, far: 120 },
+};
+
 /** Configure an authentic Square Enix FFX HD 3D stage GLB with upright Y-up orientation, shadow reception, and clean PBR shading. */
 export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions): void {
   if (opts.isFahrenheitDeck) {
@@ -300,7 +547,8 @@ export function prepareFfxHdStage(stageRoot: Object3D, opts: FfxStagePrepOptions
   if (ffxSky) ffxSky.visible = false;
 
   const lift = opts.emissiveLift ?? 0.0;
-  const hidden = opts.hiddenMeshes ?? [];
+  const biomeHidden = opts.biome ? (BIOME_HORIZON_OPEN_MESHES[opts.biome] ?? []) : [];
+  const hidden = biomeHidden.length > 0 ? [...(opts.hiddenMeshes ?? []), ...biomeHidden] : (opts.hiddenMeshes ?? []);
   stageRoot.traverse((o) => {
     if (hidden.length > 0 && o.name && hidden.some((re) => re.test(o.name))) {
       o.visible = false;
@@ -630,16 +878,30 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const group = new Group();
   group.name = `spira3d:${spec.key}`;
 
-  const bgHex = `#${spec.fogColor.toString(16).padStart(6, '0')}`;
+  const livingTheme: LivingWorldTheme =
+    spec.theme === 'fahrenheit'
+      ? 'fahrenheit'
+      : spec.theme === 'zanarkand'
+        ? 'zanarkand'
+        : spec.theme === 'dreams-end'
+          ? 'dreams-end'
+          : 'gagazet';
+  const stageBiome = livingTheme as SpiraStageBiome;
+  const fogCfg = SPIRA_CHIAROSCURO_FOG[stageBiome];
+  const fogColor = fogCfg.color;
+  const fogNear = Math.max(spec.fogNear, fogCfg.near);
+  const fogFar = Math.max(spec.fogFar, fogCfg.far);
+
+  const bgHex = `#${fogColor.toString(16).padStart(6, '0')}`;
   const backdrop = await Backdrop.create({
     placeholder: () => flatBg(bgHex),
     ground: false,
     layers: [],
     fogPlanes: false,
-    fog: { near: spec.fogNear, far: spec.fogFar, colorMix: 0 },
+    fog: { near: fogNear, far: fogFar, colorMix: 0 },
     background: bgHex,
   });
-  backdrop.fog?.color.setHex(spec.fogColor);
+  backdrop.fog?.color.setHex(fogColor);
   backdrop.group.visible = false;
   group.add(backdrop.group);
 
@@ -678,8 +940,16 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   };
   group.add(skyDome.mesh);
 
-  // 2. Calibrated 3-Point Filmic Hero Lighting (UE5/FFVII Rebirth directional contrast) + Real 2048x2048 PCF Soft Shadows
-  const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity * 1.12);
+  // 2. Dramatic 2026 Chiaroscuro 3-Point Filmic Lighting + 2048x2048 PCFShadowMap + Cinema Hero Rim Spotlight
+  const keyMult =
+    stageBiome === 'dreams-end'
+      ? 0.96
+      : stageBiome === 'gagazet'
+        ? 0.98
+        : stageBiome === 'fahrenheit'
+          ? 1.12
+          : 1.22;
+  const key = new DirectionalLight(spec.keyLight.color, spec.keyLight.intensity * keyMult);
   key.position.set(...spec.keyLight.pos);
   key.target.position.set(0.4, 0, -1.0);
   key.castShadow = true;
@@ -692,17 +962,42 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   key.shadow.camera.top = 13;
   key.shadow.camera.bottom = -13;
   key.shadow.camera.updateProjectionMatrix();
-  key.shadow.bias = -0.0005;
-  key.shadow.normalBias = 0.032;
-  key.shadow.radius = 2.6;
-  const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity * 1.16);
+  key.shadow.bias = -0.00045;
+  key.shadow.normalBias = 0.028;
+  key.shadow.radius = 2.2;
+  const rimMult = stageBiome === 'dreams-end' || stageBiome === 'gagazet' ? 1.10 : 1.28;
+  const rim = new DirectionalLight(spec.rimLight.color, spec.rimLight.intensity * rimMult);
   rim.position.set(...spec.rimLight.pos);
-  const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity * 0.82);
+  const fill = new DirectionalLight(spec.fillLight.color, spec.fillLight.intensity * 0.52);
   fill.position.set(...spec.fillLight.pos);
-  const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity * 0.80);
-  group.add(key, key.target, rim, fill, hemi);
+  const hemiMult = stageBiome === 'dreams-end' || stageBiome === 'gagazet' ? 0.46 : 0.56;
+  const hemi = new HemisphereLight(spec.hemi.sky, spec.hemi.ground, spec.hemi.intensity * hemiMult);
+
+  // Subtle dynamic Cinema Hero Rim Spot aimed at upper hero/boss silhouettes (never hotspotting snow/crystal floors!)
+  const rimSpotColor =
+    stageBiome === 'zanarkand'
+      ? 0xe4c4ff
+      : stageBiome === 'dreams-end'
+        ? 0xffb874
+        : stageBiome === 'fahrenheit'
+          ? 0xfff0d0
+          : 0xbce6ff;
+  const baseHeroRimSpotIntensity =
+    stageBiome === 'gagazet'
+      ? 4.2
+      : stageBiome === 'dreams-end'
+        ? 4.8
+        : stageBiome === 'fahrenheit'
+          ? 7.5
+          : 9.5;
+  const heroRimSpot = new SpotLight(rimSpotColor, baseHeroRimSpotIntensity, 28, Math.PI * 0.28, 0.82, 1.45);
+  heroRimSpot.position.set(6.8, 8.2, -8.8);
+  heroRimSpot.target.position.set(0.2, 2.2, -0.8);
+  heroRimSpot.castShadow = false;
+  group.add(key, key.target, rim, fill, hemi, heroRimSpot, heroRimSpot.target);
 
   // Subtle short-range Boss Portrait Sculpt Fill so faces/crests read cleanly against twilight/ember skies
+  let bossPortraitFill: PointLight | null = null;
   const leadEnemySlot = spec.enemySlots[0];
   if (leadEnemySlot) {
     const heroFillColor =
@@ -713,13 +1008,23 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           : spec.theme === 'gagazet'
             ? 0xfff4e6
             : 0xfff5e4;
-    const heroFillIntensity = spec.theme === 'fahrenheit' ? 2.4 : 4.2;
-    const bossPortraitFill = new PointLight(heroFillColor, heroFillIntensity, 7.0, 1.5);
-    bossPortraitFill.position.set(leadEnemySlot[0] - 0.85, 3.1, leadEnemySlot[2] + 2.3);
+    const heroFillIntensity =
+      spec.theme === 'zanarkand'
+        ? 3.4
+        : spec.theme === 'fahrenheit'
+          ? 2.0
+          : 1.9;
+    bossPortraitFill = new PointLight(heroFillColor, heroFillIntensity, 7.0, 1.6);
+    bossPortraitFill.position.set(leadEnemySlot[0] - 0.85, 3.2, leadEnemySlot[2] + 2.3);
     group.add(bossPortraitFill);
   }
 
-  // 3. Ambient Spira Pyreflies, World-Space 3D VFX & Authentic Spiran Fayth Glyphs
+  // 3. Real 1024x1024 Quixel-Grade PBR Walkable Battle Platform + Ambient Pyreflies, 3D VFX, Glyphs & Living World
+  const pbrPlatform = createSpiraPbrArenaPlatform(stageBiome);
+  if (pbrPlatform) {
+    group.add(pbrPlatform.group);
+  }
+
   const pyreflies = new SpiraPyreflies({
     theme: spec.theme,
     count: opts.quality === 'low' ? 95 : 210,
@@ -733,16 +1038,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const vfx = new Spira3dVfx('ffx');
   const ultimateFx = new SpiraUltimateFx();
   const glyphs = new SpiraFaythGlyphs();
-  // Subtle ambient-occlusion foot contact beneath real 2048x2048 directional PCFSoftShadowMap shadows
+  // Subtle ambient-occlusion foot contact beneath real 2048x2048 directional PCFShadowMap shadows
   const shadows = new SpiraContactShadows(0.014, 0.30);
-  const livingTheme: LivingWorldTheme =
-    spec.theme === 'fahrenheit'
-      ? 'fahrenheit'
-      : spec.theme === 'zanarkand'
-        ? 'zanarkand'
-        : spec.theme === 'dreams-end'
-          ? 'dreams-end'
-          : 'gagazet';
   const livingWorld = new SpiraLivingWorld({ theme: livingTheme, lowEffects: opts.quality === 'low' });
   group.add(vfx.group, ultimateFx.group, glyphs.group, shadows.group, livingWorld.group);
 
@@ -1113,6 +1410,28 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     Object.entries(spec.rigs).map(([k, r]) => [k, { position: [...(r.position as number[])] as [number, number, number], lookAt: [...(r.lookAt as number[])] as [number, number, number], ...(r.fov !== undefined ? { fov: r.fov } : {}), ...(r.sway !== undefined ? { sway: r.sway } : {}) }]),
   ) as SceneBuild['rigs'];
 
+  const rawPalette: ScenePalette = spec.paletteOverrides ? { ...SPIRA_3D_PALETTE, ...spec.paletteOverrides } : { ...SPIRA_3D_PALETTE };
+  const calibratedPalette: ScenePalette =
+    stageBiome === 'dreams-end'
+      ? {
+          ...rawPalette,
+          exposure: Math.min(rawPalette.exposure ?? 0.96, 0.95),
+          bloomThreshold: Math.max(rawPalette.bloomThreshold ?? 1.20, 1.20),
+          bloomStrength: Math.min(rawPalette.bloomStrength ?? 0.14, 0.14),
+          anamorphic: Math.min(rawPalette.anamorphic ?? 0.14, 0.14),
+          ...(rawPalette.sunGlow ? { sunGlow: [rawPalette.sunGlow[0], rawPalette.sunGlow[1], Math.min(rawPalette.sunGlow[2], 0.018)] as [number, number, number] } : {}),
+        }
+      : stageBiome === 'gagazet'
+        ? {
+            ...rawPalette,
+            exposure: Math.min(rawPalette.exposure ?? 1.00, 1.00),
+            bloomThreshold: Math.max(rawPalette.bloomThreshold ?? 1.18, 1.18),
+            bloomStrength: Math.min(rawPalette.bloomStrength ?? 0.15, 0.15),
+            anamorphic: Math.min(rawPalette.anamorphic ?? 0.14, 0.14),
+            ...(rawPalette.sunGlow ? { sunGlow: [rawPalette.sunGlow[0], rawPalette.sunGlow[1], Math.min(rawPalette.sunGlow[2], 0.020)] as [number, number, number] } : {}),
+          }
+        : rawPalette;
+
   return {
     group,
     backdrop,
@@ -1128,7 +1447,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     ...(spec.enemySpots ? { enemySpots: { ...spec.enemySpots } } : {}),
     ...(spec.figureHeights ? { figureHeights: { ...spec.figureHeights } } : {}),
     shotDirector,
-    palette: spec.paletteOverrides ? { ...SPIRA_3D_PALETTE, ...spec.paletteOverrides } : SPIRA_3D_PALETTE,
+    palette: calibratedPalette,
     ownGrade: true,
     bindCamera(c: BattleCamera | null): void {
       camDirector.bind(c);
@@ -1166,6 +1485,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       crisisBlend += (targetCrisis - crisisBlend) * (1 - Math.exp(-dt * 2.4));
       pyreflies.setIntensity(1 + crisisBlend * 1.15, 1 + crisisBlend * 0.45);
       rim.intensity = baseRimIntensity * (1 + crisisBlend * 0.55);
+      heroRimSpot.intensity = baseHeroRimSpotIntensity * (1 + 0.08 * Math.sin(clock * 1.15) + crisisBlend * 0.28);
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);
@@ -1194,6 +1514,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       boundCustom.clear();
       boundCores.clear();
       modularArena?.dispose();
+      pbrPlatform?.dispose();
       livingWorld.dispose();
       shadows.dispose();
       glyphs.dispose();
@@ -1206,6 +1527,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       rim.dispose();
       fill.dispose();
       hemi.dispose();
+      heroRimSpot.dispose();
+      bossPortraitFill?.dispose();
       worldActionLight.dispose();
       lights.dispose();
       backdrop.dispose();

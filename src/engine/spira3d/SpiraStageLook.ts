@@ -15,8 +15,9 @@
  *  - `campfire`: weathered cracked Zanarkand flagstones with warm damp firelit crevice sheen
  */
 
-import { Color, type MeshStandardMaterial } from 'three';
+import { CircleGeometry, Color, FrontSide, Mesh, type MeshStandardMaterial } from 'three';
 import { eyeCandy } from '../fx/EyeCandy.ts';
+import { createSpiraPbrMaterial, type SpiraPbrPackId } from './SpiraPbrTextures.ts';
 
 export type SpiraStageBiome = 'campfire' | 'gagazet' | 'fahrenheit' | 'zanarkand' | 'dreams-end';
 
@@ -264,11 +265,13 @@ function buildBiomeAccentLightChunk(biome: SpiraStageBiome): string {
       ].join('\n');
     case 'dreams-end':
       return [
-        // Subtle molten gold-crimson Farplane crystal micro-veins & iridescent cyan grazing sheen
+        // Subtle molten amber-gold & Farplane cyan hairline crystal seams + iridescent cyan grazing sheen
         '  vec3 stMolten = mix( vec3( 0.92, 0.26, 0.10 ), vec3( 1.0, 0.78, 0.34 ), smoothstep( 0.25, 0.85, stStageVein ) );',
-        '  reflectedLight.directDiffuse += stMolten * stStageVein * 0.48 * stGuard;',
+        '  float stCyanHair = smoothstep( 0.88, 0.99, spiraRidge2( vSpiraWorldPos.xz * 1.95 - vec2( 2.4, -3.1 ) ) )',
+        '    * ( 0.55 + 0.45 * cos( uSpiraStageTime * 1.15 - vSpiraWorldPos.x * 0.8 + vSpiraWorldPos.z * 1.2 ) ) * stStageUp;',
+        '  reflectedLight.directDiffuse += ( stMolten * stStageVein * 0.52 + vec3( 0.32, 0.90, 1.0 ) * stCyanHair * 0.42 ) * stGuard;',
         '  vec3 stIrid = mix( vec3( 0.42, 0.90, 1.0 ), vec3( 1.0, 0.70, 0.38 ), stFres );',
-        '  reflectedLight.indirectSpecular += stIrid * stStageWet * stFres * stGuard * 0.22;',
+        '  reflectedLight.indirectSpecular += stIrid * stStageWet * stFres * stGuard * 0.24;',
       ].join('\n');
     case 'campfire':
       return [
@@ -459,4 +462,182 @@ export function patchSpiraStagePbr(mat: MeshStandardMaterial, biome: SpiraStageB
   };
   mat.customProgramCacheKey = () => `${prevKey.call(mat)}|${tag}`;
   mat.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// 2026 Real 1K Quixel-Grade PBR Walkable Arena Floor Builder
+// ---------------------------------------------------------------------------
+
+interface RealPbrFloorConfig {
+  readonly pack: SpiraPbrPackId;
+  readonly defaultRepeat: number;
+  readonly normalScale: number;
+  readonly roughness: number;
+  readonly metalness: number;
+  readonly envMapIntensity: number;
+  readonly color: number;
+  readonly edgeNoiseAmp: number;
+  readonly scorchCenter: boolean;
+}
+
+const REAL_PBR_FLOOR_CFG: Readonly<Record<SpiraStageBiome, RealPbrFloorConfig>> = {
+  campfire: {
+    pack: 'zanarkand-stone',
+    defaultRepeat: 7,
+    normalScale: 1.35,
+    roughness: 0.94,
+    metalness: 0.06,
+    envMapIntensity: 0.62,
+    color: 0xf4ece2,
+    edgeNoiseAmp: 0.14,
+    scorchCenter: true,
+  },
+  gagazet: {
+    pack: 'gagazet-snow',
+    defaultRepeat: 7,
+    normalScale: 1.35,
+    roughness: 0.92,
+    metalness: 0.04,
+    envMapIntensity: 0.72,
+    color: 0xeef6ff,
+    edgeNoiseAmp: 0.15,
+    scorchCenter: false,
+  },
+  zanarkand: {
+    pack: 'zanarkand-marble',
+    defaultRepeat: 7,
+    normalScale: 1.32,
+    roughness: 0.88,
+    metalness: 0.14,
+    envMapIntensity: 0.78,
+    color: 0xf5eeff,
+    edgeNoiseAmp: 0.10,
+    scorchCenter: false,
+  },
+  fahrenheit: {
+    pack: 'fahrenheit-deck',
+    defaultRepeat: 6,
+    normalScale: 1.28,
+    roughness: 0.84,
+    metalness: 0.42,
+    envMapIntensity: 0.88,
+    color: 0xf0f4fa,
+    edgeNoiseAmp: 0.06,
+    scorchCenter: false,
+  },
+  'dreams-end': {
+    pack: 'dreams-end-crystal',
+    defaultRepeat: 7,
+    normalScale: 1.40,
+    roughness: 0.86,
+    metalness: 0.18,
+    envMapIntensity: 0.80,
+    color: 0xf6eef8,
+    edgeNoiseAmp: 0.14,
+    scorchCenter: false,
+  },
+};
+
+export interface SpiraRealPbrFloorOptions {
+  readonly radius?: number;
+  readonly repeat?: number;
+  readonly y?: number;
+}
+
+export interface SpiraRealPbrFloorHandle {
+  readonly mesh: Mesh;
+  dispose(): void;
+}
+
+/**
+ * Builds a high-detail walkable arena disc (`CircleGeometry(radius, 96)`, `receiveShadow = true`)
+ * textured with our baked 1024x1024 seamless Quixel-grade PBR material packs, augmented with
+ * `patchSpiraStagePbr(mat, biome)` (snow sparkles, wet marble specular, brushed steel grain,
+ * molten amber/cyan crystal fissures) and an organic radial outer-edge alpha fade so the crisp
+ * 1K floor blends invisibly into the surrounding Spira terrain & painted panorama.
+ */
+export function createSpiraRealPbrFloor(
+  biome: SpiraStageBiome,
+  opts?: SpiraRealPbrFloorOptions,
+): SpiraRealPbrFloorHandle {
+  const cfg = REAL_PBR_FLOOR_CFG[biome];
+  const radius = Math.max(2, opts?.radius ?? 22);
+  const repeat = opts?.repeat ?? cfg.defaultRepeat;
+  const y = opts?.y ?? 0.004;
+
+  const geo = new CircleGeometry(radius, 96);
+  geo.rotateX(-Math.PI / 2);
+
+  const pbr = createSpiraPbrMaterial(cfg.pack, {
+    repeatX: repeat,
+    repeatY: repeat,
+    normalScale: cfg.normalScale,
+    roughness: cfg.roughness,
+    metalness: cfg.metalness,
+    envMapIntensity: cfg.envMapIntensity,
+    color: cfg.color,
+    side: FrontSide,
+  });
+
+  const mat = pbr.material;
+  mat.name = `spira-pbr-floor-mat:${biome}`;
+  mat.transparent = true;
+  mat.depthWrite = true;
+
+  patchSpiraStagePbr(mat, biome);
+
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  const floorTag = `spira-pbr-floor:${biome}:${radius.toFixed(2)}`;
+
+  mat.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(mat, shader, renderer);
+
+    if (cfg.scorchCenter) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        [
+          '#include <map_fragment>',
+          '{',
+          '  float stScorchR = length( vSpiraWorldPos.xz );',
+          '  float stScorchNoise = spiraFbm2( vSpiraWorldPos.xz * 0.65 + vec2( 1.3, 2.7 ) );',
+          '  float stScorchMask = 1.0 - smoothstep( 0.7, 3.8, stScorchR + ( stScorchNoise - 0.5 ) * 1.1 );',
+          '  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.56, 0.50, 0.46 ), stScorchMask * 0.68 );',
+          '}',
+        ].join('\n'),
+      );
+    }
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <tonemapping_fragment>',
+      [
+        '{',
+        '  float stFloorR = length( vSpiraWorldPos.xz );',
+        `  float stEdgeN = ( spiraFbm2( vSpiraWorldPos.xz * 0.22 + vec2( 1.7, -2.3 ) ) - 0.5 ) * ${f32(radius * cfg.edgeNoiseAmp)};`,
+        `  float stEdgeAlpha = smoothstep( ${f32(radius)}, ${f32(radius * 0.62)}, stFloorR + stEdgeN );`,
+        '  if ( stEdgeAlpha < 0.008 ) discard;',
+        '  gl_FragColor.a *= stEdgeAlpha;',
+        '}',
+        '#include <tonemapping_fragment>',
+      ].join('\n'),
+    );
+  };
+  mat.customProgramCacheKey = () => `${prevKey.call(mat)}|${floorTag}`;
+  mat.needsUpdate = true;
+
+  const mesh = new Mesh(geo, mat);
+  mesh.name = `spira-pbr-floor:${biome}`;
+  mesh.position.y = y;
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.renderOrder = -10;
+
+  return {
+    mesh,
+    dispose(): void {
+      geo.dispose();
+      pbr.dispose();
+      mesh.removeFromParent();
+    },
+  };
 }

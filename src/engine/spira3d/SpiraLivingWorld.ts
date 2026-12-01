@@ -14,6 +14,7 @@
 
 import {
   AdditiveBlending,
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CatmullRomCurve3,
@@ -22,17 +23,25 @@ import {
   DodecahedronGeometry,
   DoubleSide,
   Group,
+  InstancedMesh,
+  Material,
   Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  OctahedronGeometry,
   PlaneGeometry,
   PointLight,
   Points,
   RingGeometry,
   ShaderMaterial,
+  TorusGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
 } from 'three';
 import { eyeCandy } from '../fx/EyeCandy.ts';
+import { createSpiraPbrMaterial } from './SpiraPbrTextures.ts';
 
 export type LivingWorldTheme =
   | 'campfire'
@@ -758,12 +767,94 @@ const GROUND_MIST_FRAG = /* glsl */ `
   }
 `;
 
+// ============================================================================
+// 15. Animated Spiran Fayth Fire Brazier Flame Tongue Shader (Zanarkand Dome)
+// ============================================================================
+const BRAZIER_FLAME_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec3 p = position;
+    float h = clamp(uv.y, 0.0, 1.0);
+    float sway = sin(uTime * 4.2 + h * 5.2 + uPhase) * 0.085 * h * h
+      + cos(uTime * 6.8 - h * 7.5 + uPhase * 1.9) * 0.045 * h;
+    p.x += sway;
+    p.z += cos(uTime * 3.7 + h * 4.8 + uPhase * 1.3) * 0.06 * h * h;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  }
+`;
+
+const BRAZIER_FLAME_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  uniform vec3 uCoreColor;
+  uniform vec3 uTipColor;
+  varying vec2 vUv;
+
+  float flHash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float flNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(flHash(i), flHash(i + vec2(1.0, 0.0)), f.x),
+      mix(flHash(i + vec2(0.0, 1.0)), flHash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  void main() {
+    float x = (vUv.x - 0.5) * 2.0;
+    float y = vUv.y;
+    float n1 = flNoise(vec2(vUv.x * 4.5 + uPhase, vUv.y * 5.5 - uTime * 3.8));
+    float n2 = flNoise(vec2(vUv.x * 9.0 - uPhase * 1.4, vUv.y * 9.5 - uTime * 6.2));
+    float turb = (n1 * 0.65 + n2 * 0.35) - 0.5;
+
+    float width = mix(0.86, 0.08, pow(y, 0.85));
+    float dist = abs(x + turb * (0.28 + 0.45 * y)) / max(width, 0.04);
+    float body = (1.0 - smoothstep(0.35, 1.05, dist)) * smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.58, 1.0, y + turb * 0.22));
+    float flicker = 0.84 + 0.16 * sin(uTime * 8.4 + uPhase * 5.0 + y * 4.0);
+    float alpha = clamp(body * flicker * 0.92, 0.0, 0.92);
+    if (alpha < 0.015) discard;
+
+    float coreMask = (1.0 - smoothstep(0.0, 0.58, dist)) * (1.0 - smoothstep(0.18, 0.72, y));
+    vec3 col = mix(uTipColor, uCoreColor, smoothstep(0.88, 0.16, y));
+    col = mix(col, vec3(1.0, 0.96, 0.84), coreMask * 0.72);
+    gl_FragColor = vec4(col * 1.45, alpha);
+  }
+`;
+
+interface FloatingShardEntry {
+  readonly baseX: number;
+  readonly baseY: number;
+  readonly baseZ: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly rz: number;
+  readonly bobAmp: number;
+  readonly bobSpeed: number;
+  readonly spinSpeed: number;
+  readonly phase: number;
+}
+
 export class SpiraLivingWorld {
   readonly group = new Group();
   private readonly geometries: BufferGeometry[] = [];
   private readonly materials: ShaderMaterial[] = [];
+  private readonly extraMaterials: Material[] = [];
+  private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly instancedMeshes: InstancedMesh[] = [];
   private readonly lights: Array<{ light: PointLight; base: number; freq: number; amp: number; phase: number }> = [];
   private readonly rotators: Array<{ mesh: Mesh; speed: number }> = [];
+  private readonly floatingShards: Array<{ mesh: InstancedMesh; items: readonly FloatingShardEntry[] }> = [];
+  private readonly shardDummy = new Object3D();
   private disposed = false;
 
   constructor(opts: LivingWorldOptions) {
@@ -1687,56 +1778,270 @@ export class SpiraLivingWorld {
     // Pulsing spectral violet altar light painting rim highlights onto Yunalesca & ruins
     this.addPulsingLight(0xc28cff, [2.5, 3.6, -3.4], 4.5, 14, 1.7, 1.2, 0.0);
 
-    // Layered volumetric twilight ruin fog ribbons drifting across the far/mid Zanarkand Dome floor
+    // Subtle low-far twilight ruin fog ribbons drifting behind Yunalesca (non-milky atmospheric depth)
     this.addGroundMistLayer({
-      pos: [0.6, 0.14, -5.8],
+      pos: [0.8, 0.14, -9.2],
       w: 24,
-      d: 14,
-      drift: [0.085, 0.025],
+      d: 12,
+      drift: [0.075, 0.02],
       scale: [3.4, 2.8],
-      colorCore: 0x322256,
-      colorRim: 0xb58ce6,
-      opacity: 0.22,
+      colorCore: 0x241740,
+      colorRim: 0x8e69c4,
+      opacity: 0.12,
       phase: 0.4,
     });
     if (!low) {
       this.addGroundMistLayer({
-        pos: [2.4, 0.68, -9.8],
-        w: 30,
-        d: 9.5,
-        rotX: -Math.PI / 2 + 0.34,
-        rotY: -0.10,
-        drift: [-0.072, 0.018],
-        scale: [3.8, 2.2],
-        colorCore: 0x422d6c,
-        colorRim: 0xffce8a,
-        opacity: 0.21,
-        phase: 2.3,
-        renderOrder: 12,
-      });
-      this.addGroundMistLayer({
-        pos: [-1.0, 1.35, -15.4],
-        w: 38,
+        pos: [-0.8, 0.72, -15.6],
+        w: 36,
         d: 10.0,
-        rotX: -Math.PI / 2 + 0.62,
+        rotX: -Math.PI / 2 + 0.45,
         rotY: 0.08,
         drift: [0.055, -0.014],
         scale: [3.0, 2.0],
-        colorCore: 0x2d1e4c,
-        colorRim: 0xa27be0,
-        opacity: 0.24,
+        colorCore: 0x1d1336,
+        colorRim: 0x9c72d4,
+        opacity: 0.13,
         phase: 4.1,
         renderOrder: 12,
       });
     }
+
+    this.buildZanarkandDressing(low);
+  }
+
+  private isClearOfSightline(x: number, z: number): boolean {
+    if (z > 2.2 && Math.abs(x) < 9.2) return false;
+    return Math.hypot(x - 0.3, z + 1.0) >= 10.1;
+  }
+
+  private buildZanarkandDressing(low: boolean): void {
+    // 1. 6 Sculpted Ancient Spiran Fayth Fire Braziers flanking the circular marble sanctuary
+    const brazierSpots: readonly { pos: readonly [number, number, number]; lit: boolean; phase: number }[] = [
+      { pos: [-9.5, 0, 1.4], lit: true, phase: 0.3 },
+      { pos: [-9.3, 0, -5.2], lit: true, phase: 1.5 },
+      { pos: [-5.1, 0, -10.5], lit: !low, phase: 2.8 },
+      { pos: [5.5, 0, -10.6], lit: true, phase: 4.1 },
+      { pos: [10.3, 0, -5.4], lit: true, phase: 5.2 },
+      { pos: [10.3, 0, 1.1], lit: !low, phase: 6.4 },
+    ];
+
+    const plinthGeo = new CylinderGeometry(0.56, 0.72, 0.36, 8);
+    const shaftGeo = new CylinderGeometry(0.28, 0.40, 1.28, 8);
+    const bowlGeo = new CylinderGeometry(0.68, 0.34, 0.44, 10);
+    const rimGeo = new TorusGeometry(0.66, 0.055, 6, 18);
+    const emberGeo = new CylinderGeometry(0.54, 0.44, 0.14, 10);
+    const flameGeo = new PlaneGeometry(0.95, 1.38, 1, 6);
+    flameGeo.translate(0, 0.68, 0);
+    this.geometries.push(plinthGeo, shaftGeo, bowlGeo, rimGeo, emberGeo, flameGeo);
+
+    const marblePbr = createSpiraPbrMaterial('zanarkand-marble', {
+      repeatX: 2,
+      repeatY: 2,
+      normalScale: 1.25,
+      roughness: 0.88,
+      metalness: 0.08,
+      color: 0x6c687c,
+      envMapIntensity: 0.52,
+    });
+    this.disposables.push(marblePbr);
+    const marbleMat = marblePbr.material;
+    const bronzeMat = new MeshStandardMaterial({ color: 0x5c4630, roughness: 0.44, metalness: 0.68 });
+    const goldMat = new MeshStandardMaterial({ color: 0xb68f4e, roughness: 0.34, metalness: 0.78 });
+    const emberMat = new MeshBasicMaterial({ color: 0xff9e3c });
+    this.extraMaterials.push(bronzeMat, goldMat, emberMat);
+
+    for (let i = 0; i < brazierSpots.length; i++) {
+      const b = brazierSpots[i]!;
+      const bGroup = new Group();
+      bGroup.position.set(b.pos[0], b.pos[1], b.pos[2]);
+
+      const plinth = new Mesh(plinthGeo, marbleMat);
+      plinth.position.y = 0.18;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+
+      const shaft = new Mesh(shaftGeo, marbleMat);
+      shaft.position.y = 0.96;
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+
+      const bowl = new Mesh(bowlGeo, bronzeMat);
+      bowl.position.y = 1.78;
+      bowl.castShadow = true;
+      bowl.receiveShadow = true;
+
+      const rim = new Mesh(rimGeo, goldMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 1.98;
+      rim.castShadow = true;
+
+      const ember = new Mesh(emberGeo, emberMat);
+      ember.position.y = 1.96;
+
+      // Crossed animated golden-violet Spiran flame tongues
+      const flameMat = new ShaderMaterial({
+        vertexShader: BRAZIER_FLAME_VERT,
+        fragmentShader: BRAZIER_FLAME_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        side: DoubleSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uPhase: { value: b.phase },
+          uCoreColor: { value: new Color(0xffbe54) },
+          uTipColor: { value: new Color(0xb26cff) },
+        },
+      });
+      this.materials.push(flameMat);
+
+      const flameA = new Mesh(flameGeo, flameMat);
+      flameA.position.y = 1.94;
+      flameA.rotation.y = i * 0.7 + 0.3;
+      flameA.renderOrder = 19;
+
+      const flameB = new Mesh(flameGeo, flameMat);
+      flameB.position.y = 1.94;
+      flameB.rotation.y = i * 0.7 + 0.3 + Math.PI * 0.5;
+      flameB.scale.set(0.84, 1.08, 0.84);
+      flameB.renderOrder = 19;
+
+      bGroup.add(plinth, shaft, bowl, rim, ember, flameA, flameB);
+      this.group.add(bGroup);
+
+      if (b.lit) {
+        // Pulsing warm amber-gold firelight pool reflecting across the damp Zanarkand marble floor
+        this.addPulsingLight(0xffaa4c, [b.pos[0], 2.45, b.pos[2]], 2.9, 10.5, 4.6 + i * 0.37, 0.65, b.phase);
+      }
+    }
+
+    // 2. 96 Instanced Shattered Carved Marble Masonry Blocks (56) & Fluted Broken Column Drums (40)
+    //    Textured with our real 1K `pbr-zanarkand-marble` pack (darkened slate-violet tint, low profile, ZERO smooth light-grey cylinders!)
+    let s = 88421 >>> 0;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    const blockPbr = createSpiraPbrMaterial('zanarkand-marble', {
+      repeatX: 2,
+      repeatY: 2,
+      normalScale: 1.3,
+      roughness: 0.88,
+      metalness: 0.08,
+      color: 0x6c687c,
+      envMapIntensity: 0.48,
+    });
+    this.disposables.push(blockPbr);
+
+    const blockCount = low ? 28 : 56;
+    const blockGeo = new BoxGeometry(1.05, 0.42, 0.68);
+    this.geometries.push(blockGeo);
+    const blockInst = new InstancedMesh(blockGeo, blockPbr.material, blockCount);
+    blockInst.castShadow = true;
+    blockInst.receiveShadow = true;
+    blockInst.frustumCulled = false;
+
+    const dummy = new Object3D();
+    const colTmp = new Color();
+    const blockPalette = [0x8b869c, 0x7a758c, 0x9992a8, 0x6f6a82, 0x847e94];
+    let placed = 0;
+    for (let tries = 0; tries < blockCount * 10 && placed < blockCount; tries++) {
+      const ang = rnd() * Math.PI * 2;
+      const rad = 11.2 + rnd() * 10.4;
+      const x = 0.2 + Math.cos(ang) * rad;
+      const z = -1.2 + Math.sin(ang) * rad;
+      if (!this.isClearOfSightline(x, z)) continue;
+      const flank = Math.abs(x) >= 8.2;
+      const sx = 0.58 + rnd() * (flank ? 1.25 : 0.85);
+      const sy = flank ? (0.45 + rnd() * 0.85) : (0.35 + rnd() * 0.42);
+      const sz = 0.58 + rnd() * (flank ? 1.15 : 0.80);
+      dummy.position.set(x, sy * 0.16 - 0.10, z);
+      dummy.rotation.set((rnd() - 0.5) * 0.32, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.32);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      blockInst.setMatrixAt(placed, dummy.matrix);
+      colTmp.setHex(blockPalette[placed % blockPalette.length]!);
+      blockInst.setColorAt(placed, colTmp);
+      placed++;
+    }
+    blockInst.count = placed;
+    blockInst.instanceMatrix.needsUpdate = true;
+    if (blockInst.instanceColor) blockInst.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(blockInst);
+    this.group.add(blockInst);
+
+    const drumCount = low ? 22 : 40;
+    // Chiseled fluted broken marble column drum geometry with irregular fractured top face
+    const drumGeo = new CylinderGeometry(0.40, 0.45, 0.86, 16, 2);
+    const dPos = drumGeo.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i < dPos.count; i++) {
+      let x = dPos.getX(i);
+      let y = dPos.getY(i);
+      let z = dPos.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r > 0.15) {
+        const a = Math.atan2(z, x);
+        // Subtle Doric-style architectural fluting grooves around the marble shaft
+        const flute = 1.0 - 0.055 * Math.pow(0.5 + 0.5 * Math.cos(a * 12.0), 2.0);
+        x *= flute;
+        z *= flute;
+      }
+      if (y > 0.25) {
+        // Slanted weathered ruin fracture along top rim
+        y += Math.sin(x * 3.8 + z * 2.7) * 0.11;
+      }
+      dPos.setXYZ(i, x, y, z);
+    }
+    drumGeo.computeVertexNormals();
+    this.geometries.push(drumGeo);
+    const drumInst = new InstancedMesh(drumGeo, blockPbr.material, drumCount);
+    drumInst.castShadow = true;
+    drumInst.receiveShadow = true;
+    drumInst.frustumCulled = false;
+
+    const drumPalette = [0x827d96, 0x736d86, 0x908aa2, 0x6b657e];
+    let dPlaced = 0;
+    for (let tries = 0; tries < drumCount * 14 && dPlaced < drumCount; tries++) {
+      const ang = rnd() * Math.PI * 2;
+      const rad = 11.8 + rnd() * 10.6;
+      const x = 0.2 + Math.cos(ang) * rad;
+      const z = -1.2 + Math.sin(ang) * rad;
+      if (!this.isClearOfSightline(x, z)) continue;
+      // Keep broken column drums strictly flanking left/right ruins so center sanctuary horizon stays clean!
+      if (Math.abs(x) < 7.8 && z < -6.5) continue;
+      const flank = Math.abs(x) >= 9.0;
+      const upright = flank && rnd() > 0.52;
+      const rScale = 0.68 + rnd() * 0.58;
+      const hScale = upright ? (0.85 + rnd() * 1.45) : (0.65 + rnd() * 0.85);
+      if (upright) {
+        dummy.position.set(x, hScale * 0.36 - 0.12, z);
+        dummy.rotation.set((rnd() - 0.5) * 0.12, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12);
+      } else {
+        dummy.position.set(x, rScale * 0.22 - 0.08, z);
+        dummy.rotation.set(Math.PI * 0.5 + (rnd() - 0.5) * 0.22, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.28);
+      }
+      dummy.scale.set(rScale, hScale, rScale);
+      dummy.updateMatrix();
+      drumInst.setMatrixAt(dPlaced, dummy.matrix);
+      colTmp.setHex(drumPalette[dPlaced % drumPalette.length]!);
+      drumInst.setColorAt(dPlaced, colTmp);
+      dPlaced++;
+    }
+    drumInst.count = dPlaced;
+    drumInst.instanceMatrix.needsUpdate = true;
+    if (drumInst.instanceColor) drumInst.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(drumInst);
+    this.group.add(drumInst);
   }
 
   // --------------------------------------------------------------------------
   // 4. DREAM'S END — INSIDE SIN (Braska's Final Aeon & Yu Pagodas)
   // --------------------------------------------------------------------------
   private buildDreamsEnd(low: boolean): void {
-    // Shimmering Farplane liquid-memory caustic veil rippling softly across the battle floor!
-    const floorGeo = new PlaneGeometry(15.5, 15.5, 1, 1);
+    // Subtle Farplane liquid-memory caustic shimmer accent (restrained so 1K obsidian-gold PBR floor stays crisp!)
+    const floorGeo = new PlaneGeometry(14.5, 14.5, 1, 1);
     const floorMat = new ShaderMaterial({
       vertexShader: CAUSTIC_VERT,
       fragmentShader: CAUSTIC_FRAG,
@@ -1745,9 +2050,9 @@ export class SpiraLivingWorld {
       blending: AdditiveBlending,
       uniforms: {
         uTime: { value: 0 },
-        uColorWarm: { value: new Color(0xffb458) },
-        uColorCool: { value: new Color(0x74ecff) },
-        uOpacity: { value: 0.30 },
+        uColorWarm: { value: new Color(0xd68436) },
+        uColorCool: { value: new Color(0x4ac8e8) },
+        uOpacity: { value: 0.09 },
       },
     });
     const floorMesh = new Mesh(floorGeo, floorMat);
@@ -1759,8 +2064,8 @@ export class SpiraLivingWorld {
     this.materials.push(floorMat);
     this.group.add(floorMesh);
 
-    // Warm crimson-amber Farplane horizon mist veil melting far background ledges into living Sin-core depth!
-    const mistGeo = new PlaneGeometry(34, 6.2, 1, 1);
+    // Subtle far crimson horizon mist veil pushed well behind BFA so the crimson-cyan Farplane vortex reads crisp
+    const mistGeo = new PlaneGeometry(34, 4.6, 1, 1);
     const mistMat = new ShaderMaterial({
       vertexShader: MIST_VERT,
       fragmentShader: MIST_FRAG,
@@ -1769,13 +2074,13 @@ export class SpiraLivingWorld {
       side: DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        uColor: { value: new Color(0xd8663a) },
-        uOpacity: { value: 0.32 },
+        uColor: { value: new Color(0x96381c) },
+        uOpacity: { value: 0.05 },
         uPhase: { value: 1.4 },
       },
     });
     const mistMesh = new Mesh(mistGeo, mistMat);
-    mistMesh.position.set(1.2, 1.5, -5.4);
+    mistMesh.position.set(1.2, 1.15, -13.5);
     mistMesh.rotation.y = 0.14;
     mistMesh.frustumCulled = false;
     mistMesh.renderOrder = 13;
@@ -1785,65 +2090,65 @@ export class SpiraLivingWorld {
 
     // Iconic FFX lore: flowing golden-azure Fayth energy streams drifting from BOTH Yu Pagodas into Braska's Final Aeon!
     this.addWindParticles({
-      count: low ? 38 : 95,
+      count: low ? 28 : 65,
       center: [1.1, 2.1, -3.1],
       span: [2.8, 1.5, 1.8],
       velocity: [1.35, 0.45, 0.85],
-      color: 0x8ef2ff,
-      size: 1.55,
-      opacity: 0.78,
+      color: 0x6ae2f8,
+      size: 1.25,
+      opacity: 0.48,
       seed: 9012,
     });
     this.addWindParticles({
-      count: low ? 38 : 95,
+      count: low ? 28 : 65,
       center: [3.5, 2.1, -2.2],
       span: [3.2, 1.5, 1.4],
       velocity: [-1.45, 0.48, -0.45],
-      color: 0xffcf78,
-      size: 1.55,
-      opacity: 0.78,
+      color: 0xe6a852,
+      size: 1.25,
+      opacity: 0.48,
       seed: 9044,
     });
 
     // Rising Sin-core molten embers & golden Farplane sparks drifting upward behind BFA
     this.addWindParticles({
-      count: low ? 45 : 115,
-      center: [1.8, 2.8, -3.2],
+      count: low ? 34 : 80,
+      center: [1.8, 2.8, -3.6],
       span: [16, 8.5, 10],
       velocity: [0.3, 1.15, 0.15],
-      color: 0xffa652,
-      size: 1.4,
-      opacity: 0.68,
+      color: 0xe68438,
+      size: 1.15,
+      opacity: 0.44,
       seed: 9120,
     });
 
-    // Dramatic Sin-core crimson-amber shafts rising behind BFA
+    // Restrained flanking Sin-core crimson-amber shafts framing the vortex (ZERO center whiteout!)
     this.addGodRay({
-      pos: [2.2, 8.5, -5.2],
-      topR: 2.2,
-      botR: 5.0,
+      pos: [7.8, 9.5, -8.5],
+      topR: 1.8,
+      botR: 4.2,
       height: 19,
-      rotZ: 0.18,
-      colorA: 0xffa652,
-      colorB: 0xd6482e,
-      opacity: 0.14,
+      rotZ: 0.22,
+      colorA: 0xd97834,
+      colorB: 0x9c2c1a,
+      opacity: 0.045,
       phase: 0.8,
     });
     if (!low) {
       this.addGodRay({
-        pos: [-3.5, 9.5, -7.0],
-        topR: 2.0,
-        botR: 4.8,
+        pos: [-7.6, 9.8, -9.2],
+        topR: 1.6,
+        botR: 4.0,
         height: 20,
-        rotZ: -0.22,
-        colorA: 0x7ce4ff,
-        colorB: 0xff8a46,
-        opacity: 0.09,
+        rotZ: -0.24,
+        colorA: 0x56c8eb,
+        colorB: 0xc25e2c,
+        opacity: 0.035,
         phase: 2.6,
       });
     }
 
-    // Glowing amber-cyan Fayth plasma streams arcing live from both Yu Pagodas into Braska's Final Aeon
+    // Disciplined amber-cyan Fayth plasma threads arcing from both Yu Pagodas into Braska's Final Aeon
     this.addEnergyRibbon({
       points: [
         [0.05, 1.9, -3.75],
@@ -1851,15 +2156,16 @@ export class SpiraLivingWorld {
         [1.35, 3.1, -3.05],
         [2.05, 2.65, -2.5],
       ],
-      radius: 0.095,
-      colorA: 0x72f0ff,
-      colorB: 0xffbe64,
-      opacity: 0.56,
+      radius: 0.055,
+      colorA: 0x5ad8f2,
+      colorB: 0xe09644,
+      opacity: 0.22,
       speed: 1.55,
-      sway: 0.15,
+      sway: 0.14,
       phase: 0.4,
       pulseFreq: 20.0,
       segments: 36,
+      gain: 0.90,
     });
     this.addEnergyRibbon({
       points: [
@@ -1868,100 +2174,181 @@ export class SpiraLivingWorld {
         [3.1, 3.15, -2.35],
         [2.05, 2.65, -2.5],
       ],
-      radius: 0.095,
-      colorA: 0xffc668,
-      colorB: 0x6aeaff,
-      opacity: 0.56,
+      radius: 0.055,
+      colorA: 0xe6a04a,
+      colorB: 0x54d6f0,
+      opacity: 0.22,
       speed: 1.65,
-      sway: 0.15,
+      sway: 0.14,
       phase: 2.2,
       pulseFreq: 20.0,
       segments: 36,
+      gain: 0.90,
     });
 
-    // Intensified spiraling Sin Gravity Storm arcs sweeping across the Inner Sin abyss behind BFA
+    // Subtle high-arching Sin Gravity Storm filaments framing the upper chasm without bleaching the Farplane vortex
     this.addEnergyRibbon({
       points: [
-        [-6.4, 1.6, -5.8],
-        [-2.2, 4.4, -7.8],
-        [2.8, 6.2, -8.4],
-        [7.2, 4.8, -6.2],
-        [8.4, 2.0, -3.8],
+        [-9.2, 3.6, -9.8],
+        [-3.6, 6.8, -11.4],
+        [2.8, 8.2, -12.0],
+        [8.6, 6.4, -10.2],
+        [11.4, 3.2, -7.8],
       ],
-      radius: 0.22,
-      colorA: 0xff7838,
-      colorB: 0x6eeeff,
-      opacity: 0.40,
-      speed: 1.25,
-      sway: 0.42,
+      radius: 0.14,
+      colorA: 0xd96228,
+      colorB: 0x4ec8eb,
+      opacity: 0.12,
+      speed: 1.15,
+      sway: 0.34,
       phase: 0.9,
       pulseFreq: 18.0,
+      gain: 0.85,
     });
     if (!low) {
       this.addEnergyRibbon({
         points: [
-          [8.0, 1.4, -7.6],
-          [3.6, 5.2, -9.2],
-          [-1.6, 7.0, -8.2],
-          [-6.2, 4.4, -5.6],
+          [10.2, 2.8, -10.8],
+          [4.2, 7.2, -12.4],
+          [-2.2, 8.8, -11.6],
+          [-8.8, 5.8, -9.4],
         ],
-        radius: 0.18,
-        colorA: 0x68e8ff,
-        colorB: 0xff9848,
-        opacity: 0.34,
-        speed: 1.38,
-        sway: 0.38,
+        radius: 0.12,
+        colorA: 0x4cc4ea,
+        colorB: 0xd47632,
+        opacity: 0.10,
+        speed: 1.25,
+        sway: 0.32,
         phase: 3.4,
         pulseFreq: 22.0,
+        gain: 0.85,
       });
     }
 
-    // Fiery molten Sin-core PointLight + warm portrait sculpt light illuminating Braska's Final Aeon's chest & face!
-    this.addPulsingLight(0xff8438, [2.05, 1.9, -2.1], 5.6, 13, 2.3, 1.4, 0.2);
-    this.addPulsingLight(0xffddb0, [1.45, 3.6, -0.8], 4.4, 9.5, 1.4, 0.6, 1.0);
+    // Disciplined molten Sin-core PointLight illuminating Braska's Final Aeon with rich chiaroscuro contrast
+    this.addPulsingLight(0xe66a28, [2.05, 1.9, -2.1], 2.1, 11, 2.3, 0.55, 0.2);
+    this.addPulsingLight(0xe6b888, [1.45, 3.6, -0.8], 1.5, 8.5, 1.4, 0.25, 1.0);
 
-    // Layered Farplane abyssal ground mist ribbons drifting behind BFA & the Yu Pagodas
+    // Very faint far abyssal ground mist (zero foreground milkiness)
     this.addGroundMistLayer({
-      pos: [1.2, 0.16, -6.0],
-      w: 26,
-      d: 14,
-      drift: [-0.095, 0.03],
+      pos: [1.2, 0.12, -13.5],
+      w: 28,
+      d: 10,
+      drift: [-0.085, 0.025],
       scale: [3.6, 2.6],
-      colorCore: 0x5c1f1a,
-      colorRim: 0xf08c4a,
-      opacity: 0.23,
+      colorCore: 0x360e0c,
+      colorRim: 0xa64e24,
+      opacity: 0.05,
       phase: 1.1,
     });
-    if (!low) {
-      this.addGroundMistLayer({
-        pos: [2.2, 0.74, -10.2],
-        w: 32,
-        d: 9.5,
-        rotX: -Math.PI / 2 + 0.36,
-        rotY: 0.12,
-        drift: [0.08, -0.022],
-        scale: [3.4, 2.2],
-        colorCore: 0x6e241b,
-        colorRim: 0x6edfff,
-        opacity: 0.20,
-        phase: 3.2,
-        renderOrder: 12,
-      });
-      this.addGroundMistLayer({
-        pos: [-0.8, 1.55, -15.8],
-        w: 40,
-        d: 11.0,
-        rotX: -Math.PI / 2 + 0.65,
-        rotY: -0.08,
-        drift: [-0.06, 0.015],
-        scale: [2.9, 2.0],
-        colorCore: 0x4c1714,
-        colorRim: 0xd96b34,
-        opacity: 0.24,
-        phase: 5.0,
-        renderOrder: 12,
-      });
+
+    this.buildDreamsEndDressing(low);
+  }
+
+  private buildDreamsEndDressing(low: boolean): void {
+    // 84 Instanced Sleek Dark Faceted Obsidian Crystal Monolith Shards framing the outer chasm flanks
+    // (strictly clear of lower-right/center horizon so the obsidian-gold floor & crimson-cyan Farplane vortex shine!)
+    let s = 49157 >>> 0;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    const rawShard = new OctahedronGeometry(0.46, 0);
+    const shardGeo = rawShard.index ? rawShard.toNonIndexed() : rawShard;
+    if (shardGeo !== rawShard) rawShard.dispose();
+    const posAttr = shardGeo.getAttribute('position') as BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    for (let i = 0; i < posAttr.count; i++) {
+      let x = posAttr.getX(i);
+      let y = posAttr.getY(i);
+      let z = posAttr.getZ(i);
+      // Sleek sharp needle-faceted obsidian crystal monolith silhouette
+      y *= y > 0 ? 3.1 : 2.1;
+      x *= 0.54 + 0.18 * Math.sin(y * 3.1 + z * 4.2);
+      z *= 0.50 + 0.16 * Math.cos(x * 3.7 - y * 2.4);
+      posAttr.setXYZ(i, x, y, z);
+      const tip = Math.min(1, Math.abs(y) / 1.35);
+      const shade = 0.24 + tip * 0.56;
+      colors[i * 3] = shade;
+      colors[i * 3 + 1] = shade * 0.94;
+      colors[i * 3 + 2] = shade;
     }
+    shardGeo.setAttribute('color', new BufferAttribute(colors, 3));
+    shardGeo.computeVertexNormals();
+    this.geometries.push(shardGeo);
+
+    const shardMat = new MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0x3b150a,
+      emissiveIntensity: 0.24,
+      roughness: 0.34,
+      metalness: 0.48,
+      envMapIntensity: 0.42,
+      flatShading: true,
+    });
+    this.extraMaterials.push(shardMat);
+
+    const count = low ? 46 : 84;
+    const inst = new InstancedMesh(shardGeo, shardMat, count);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+
+    const items: FloatingShardEntry[] = [];
+    const colTmp = new Color();
+    const moltenAmber = new Color(0x3a2018);
+    const farplaneCyan = new Color(0x1b303f);
+    const darkObsidian = new Color(0x1b1624);
+    const darkBronze = new Color(0x4a2c18);
+
+    for (let tries = 0; tries < count * 14 && items.length < count; tries++) {
+      const ang = rnd() * Math.PI * 2;
+      const rad = 11.4 + rnd() * 12.2;
+      const x = 0.5 + Math.cos(ang) * rad;
+      const z = -1.2 + Math.sin(ang) * rad;
+      if (!this.isClearOfSightline(x, z)) continue;
+      // Keep the entire center & lower-right horizon unobstructed; frame the chasm flanks & high outer abyss!
+      const flank = Math.abs(x) >= 9.6;
+      if (!flank && z < -6.0) continue;
+
+      const baseY = 1.9 + rnd() * 7.6;
+      const baseS = 0.42 + rnd() * 0.92;
+      const entry: FloatingShardEntry = {
+        baseX: x,
+        baseY,
+        baseZ: z,
+        sx: baseS * (0.48 + rnd() * 0.34),
+        sy: baseS * (0.95 + rnd() * 1.25),
+        sz: baseS * (0.44 + rnd() * 0.34),
+        rx: (rnd() - 0.5) * 0.45,
+        ry: rnd() * Math.PI * 2,
+        rz: (rnd() - 0.5) * 0.45,
+        bobAmp: 0.22 + rnd() * 0.46,
+        bobSpeed: 0.45 + rnd() * 0.72,
+        spinSpeed: (rnd() > 0.5 ? 1 : -1) * (0.10 + rnd() * 0.24),
+        phase: rnd() * Math.PI * 2,
+      };
+      const idx = items.length;
+      items.push(entry);
+
+      this.shardDummy.position.set(entry.baseX, entry.baseY, entry.baseZ);
+      this.shardDummy.rotation.set(entry.rx, entry.ry, entry.rz);
+      this.shardDummy.scale.set(entry.sx, entry.sy, entry.sz);
+      this.shardDummy.updateMatrix();
+      inst.setMatrixAt(idx, this.shardDummy.matrix);
+
+      const pick = idx % 4;
+      colTmp.copy(pick === 0 ? moltenAmber : pick === 1 ? farplaneCyan : pick === 2 ? darkBronze : darkObsidian);
+      inst.setColorAt(idx, colTmp);
+    }
+    inst.count = items.length;
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(inst);
+    this.floatingShards.push({ mesh: inst, items });
+    this.group.add(inst);
   }
 
   // --------------------------------------------------------------------------
@@ -1994,92 +2381,211 @@ export class SpiraLivingWorld {
       this.group.add(mesh);
     };
 
-    addMist([0.5, 1.15, -5.8], 18, 3.2, 0.18, 0.16, 0.0);
-    if (!low) {
-      addMist([-1.6, 0.85, -7.8], 16, 2.4, -0.14, 0.14, 2.7);
-    }
+    addMist([0.5, 0.85, -13.2], 22, 2.2, 0.18, 0.04, 0.0);
 
-    // Crisp glacial sunlight cutting down through alpine cloud break
+    // Subtle flanking glacial sunlight cutting across the far alpine pass (never bleaching center snow!)
     this.addGodRay({
-      pos: [3.4, 9.2, -5.2],
-      topR: 1.8,
-      botR: 4.6,
+      pos: [7.4, 9.6, -9.8],
+      topR: 1.6,
+      botR: 4.0,
       height: 20,
       rotZ: -0.28,
-      colorA: 0xe0f3ff,
-      colorB: 0x8cc8ff,
-      opacity: 0.14,
+      colorA: 0xbce2ff,
+      colorB: 0x6ca8e6,
+      opacity: 0.055,
       phase: 1.2,
     });
 
     // Wind-whipped Gagazet snow squall sweeping across the pass!
     this.addWindParticles({
-      count: low ? 65 : 165,
+      count: low ? 55 : 130,
       center: [0.2, 2.8, -1.2],
       span: [20, 9.5, 15],
       velocity: [-4.4, -1.65, 1.1],
-      color: 0xeef8ff,
-      size: 1.3,
-      opacity: 0.62,
+      color: 0xdceeff,
+      size: 1.15,
+      opacity: 0.48,
       seed: 7742,
     });
 
     // Wind-driven horizontal blizzard snow-squall streaks racing across the icy Mt. Gagazet ridge
     this.addBlizzardStreaks({
-      count: low ? 26 : 68,
+      count: low ? 22 : 52,
       center: [0.4, 2.9, -1.8],
       span: [22, 7.6, 13.5],
       velocity: [-11.5, -2.2, 1.6],
-      colorA: 0xf4fbff,
-      colorB: 0x8ccfff,
-      opacity: 0.34,
+      colorA: 0xe6f4ff,
+      colorB: 0x78bce8,
+      opacity: 0.24,
       seed: 7907,
     });
 
     // Pulsing eerie violet-magenta Mortiorchis bio-luminescent glow!
-    this.addPulsingLight(0xc26eff, [1.55, 2.4, -2.85], 4.8, 12, 2.6, 1.4, 1.1);
+    this.addPulsingLight(0xb262f0, [1.55, 2.4, -2.85], 2.6, 10, 2.6, 0.75, 1.1);
 
-    // Layered alpine spindrift & drifting mountain-pass ground mist behind the ridge fighters
+    // Very faint distant alpine spindrift far behind the ridge (keeps center snow & Seymour Flux razor-sharp!)
     this.addGroundMistLayer({
-      pos: [0.6, 0.15, -5.2],
-      w: 26,
-      d: 14,
-      drift: [-0.24, 0.045],
+      pos: [0.6, 0.14, -13.5],
+      w: 28,
+      d: 10,
+      drift: [-0.20, 0.035],
       scale: [3.8, 2.4],
-      colorCore: 0x5c8ab8,
-      colorRim: 0xdaf0ff,
-      opacity: 0.24,
+      colorCore: 0x1e3c5e,
+      colorRim: 0x72a8d4,
+      opacity: 0.05,
       phase: 0.6,
     });
-    if (!low) {
-      this.addGroundMistLayer({
-        pos: [2.0, 0.58, -9.2],
-        w: 32,
-        d: 9.0,
-        rotX: -Math.PI / 2 + 0.34,
-        rotY: 0.14,
-        drift: [-0.30, 0.032],
-        scale: [4.2, 2.2],
-        colorCore: 0x4c7ba8,
-        colorRim: 0xcbe9ff,
-        opacity: 0.22,
-        phase: 2.8,
-        renderOrder: 12,
-      });
-      this.addGroundMistLayer({
-        pos: [-1.4, 1.25, -14.8],
-        w: 40,
-        d: 10.5,
-        rotX: -Math.PI / 2 + 0.60,
-        rotY: -0.10,
-        drift: [-0.18, 0.02],
-        scale: [3.1, 2.0],
-        colorCore: 0x3b6796,
-        colorRim: 0xb6e2ff,
-        opacity: 0.25,
-        phase: 4.6,
-        renderOrder: 12,
-      });
+
+    this.buildGagazetDressing(low);
+  }
+
+  private buildGagazetDressing(low: boolean): void {
+    // Rugged, craggy dark volcanic slate rock outcrops textured with our real 1K `pbr-gagazet-snow` PBR pack,
+    // tucked cleanly on the far left/right flanks so the 2K `sky-gagazet-pass.webp` Himalayan peaks shine unobstructed!
+    let s = 30719 >>> 0;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    const dummy = new Object3D();
+    const colTmp = new Color();
+
+    const slatePbr = createSpiraPbrMaterial('gagazet-snow', {
+      repeatX: 2,
+      repeatY: 2,
+      normalScale: 1.35,
+      roughness: 0.92,
+      metalness: 0.04,
+      color: 0x566678,
+      envMapIntensity: 0.42,
+    });
+    this.disposables.push(slatePbr);
+
+    // 1. 84 Instanced Craggy Dark Volcanic Slate Rock Outcrops with real 1K PBR normal/roughness detail
+    const outcropCount = low ? 46 : 84;
+    const rawCrag = new DodecahedronGeometry(0.92, 1);
+    const cragGeo = rawCrag.index ? rawCrag.toNonIndexed() : rawCrag;
+    if (cragGeo !== rawCrag) rawCrag.dispose();
+    const rPos = cragGeo.getAttribute('position') as BufferAttribute;
+    const rUvs = new Float32Array(rPos.count * 2);
+    for (let i = 0; i < rPos.count; i++) {
+      let x = rPos.getX(i);
+      let y = rPos.getY(i);
+      let z = rPos.getZ(i);
+      // Angular glacial fracture ridges (zero smooth blobs!)
+      const n1 = Math.abs(Math.sin(x * 3.7 + y * 5.3 + z * 2.9));
+      const n2 = Math.abs(Math.cos(x * 6.1 - z * 4.7 + y * 3.1));
+      const crag = 0.72 + 0.34 * n1 + 0.16 * n2;
+      x *= crag;
+      y *= crag * (y > 0 ? 0.92 : 0.62);
+      z *= crag;
+      rPos.setXYZ(i, x, y, z);
+      rUvs[i * 2] = x * 0.55 + z * 0.35 + 0.5;
+      rUvs[i * 2 + 1] = y * 0.65 + z * 0.25 + 0.5;
+    }
+    cragGeo.setAttribute('uv', new BufferAttribute(rUvs, 2));
+    cragGeo.computeVertexNormals();
+    this.geometries.push(cragGeo);
+
+    const outcropInst = new InstancedMesh(cragGeo, slatePbr.material, outcropCount);
+    outcropInst.castShadow = true;
+    outcropInst.receiveShadow = true;
+    outcropInst.frustumCulled = false;
+
+    const rockPalette = [0x8290a0, 0x6f7e90, 0x94a2b2, 0x637284, 0x798899];
+    let placed = 0;
+    for (let tries = 0; tries < outcropCount * 14 && placed < outcropCount; tries++) {
+      const ang = rnd() * Math.PI * 2;
+      const rad = 11.2 + rnd() * 10.2;
+      const x = 0.2 + Math.cos(ang) * rad;
+      const z = -1.0 + Math.sin(ang) * rad;
+      if (!this.isClearOfSightline(x, z)) continue;
+      // Keep the entire center mountain-pass horizon open; frame strictly on the left & right flanks!
+      if (Math.abs(x) < 9.2 && z < -4.5) continue;
+
+      const farFlank = Math.abs(x) >= 12.5;
+      const sx = 0.65 + rnd() * (farFlank ? 1.85 : 1.15);
+      const sy = 0.55 + rnd() * (farFlank ? 1.95 : 0.95);
+      const sz = 0.65 + rnd() * (farFlank ? 1.65 : 1.05);
+      dummy.position.set(x, sy * 0.28 - 0.22, z);
+      dummy.rotation.set((rnd() - 0.5) * 0.28, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.28);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      outcropInst.setMatrixAt(placed, dummy.matrix);
+      colTmp.setHex(rockPalette[placed % rockPalette.length]!);
+      outcropInst.setColorAt(placed, colTmp);
+      placed++;
+    }
+    outcropInst.count = placed;
+    outcropInst.instanceMatrix.needsUpdate = true;
+    if (outcropInst.instanceColor) outcropInst.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(outcropInst);
+    this.group.add(outcropInst);
+
+    // 2. 4 Tall Weathered Carved Ronso Boundary Monoliths textured with real 1K PBR slate on far left/right flanks
+    const monolithSpecs: readonly { pos: readonly [number, number, number]; h: number; yaw: number; tiltZ: number }[] = [
+      { pos: [-13.4, 0, -5.8], h: 6.2, yaw: 0.42, tiltZ: 0.06 },
+      { pos: [-16.2, 0, -12.6], h: 7.4, yaw: 0.78, tiltZ: -0.05 },
+      { pos: [13.8, 0, -6.2], h: 6.4, yaw: -0.38, tiltZ: -0.06 },
+      { pos: [16.8, 0, -13.4], h: 7.6, yaw: -0.72, tiltZ: 0.05 },
+    ];
+    const monoBaseGeo = new CylinderGeometry(1.12, 1.38, 0.85, 6);
+    const monoBodyGeo = new CylinderGeometry(0.56, 0.96, 1.0, 6);
+    const monoCapGeo = new CylinderGeometry(0.14, 0.62, 0.85, 6);
+    const monoRuneGeo = new TorusGeometry(0.76, 0.04, 6, 12);
+    this.geometries.push(monoBaseGeo, monoBodyGeo, monoCapGeo, monoRuneGeo);
+
+    const monoStonePbr = createSpiraPbrMaterial('gagazet-snow', {
+      repeatX: 1,
+      repeatY: 3,
+      normalScale: 1.35,
+      roughness: 0.90,
+      metalness: 0.06,
+      color: 0x455364,
+      envMapIntensity: 0.40,
+    });
+    this.disposables.push(monoStonePbr);
+    const monoRuneMat = new MeshBasicMaterial({
+      color: 0x58d4f0,
+      transparent: true,
+      opacity: 0.52,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.extraMaterials.push(monoRuneMat);
+
+    for (const m of monolithSpecs) {
+      const mGroup = new Group();
+      mGroup.position.set(m.pos[0], m.pos[1], m.pos[2]);
+      mGroup.rotation.set(0, m.yaw, m.tiltZ);
+
+      const plinth = new Mesh(monoBaseGeo, monoStonePbr.material);
+      plinth.position.y = 0.42;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+
+      const body = new Mesh(monoBodyGeo, monoStonePbr.material);
+      body.scale.y = m.h;
+      body.position.y = 0.75 + m.h * 0.5;
+      body.castShadow = true;
+      body.receiveShadow = true;
+
+      const cap = new Mesh(monoCapGeo, monoStonePbr.material);
+      cap.position.y = 0.75 + m.h + 0.36;
+      cap.castShadow = true;
+      cap.receiveShadow = true;
+
+      mGroup.add(plinth, body, cap);
+      for (const frac of [0.34, 0.58, 0.78]) {
+        const rune = new Mesh(monoRuneGeo, monoRuneMat);
+        rune.rotation.x = Math.PI / 2;
+        const rScale = 1.08 - frac * 0.36;
+        rune.scale.setScalar(rScale);
+        rune.position.y = 0.75 + m.h * frac;
+        mGroup.add(rune);
+      }
+      this.group.add(mGroup);
     }
   }
 
@@ -2318,18 +2824,40 @@ export class SpiraLivingWorld {
     for (const l of this.lights) {
       l.light.intensity = Math.max(0.2, l.base + Math.sin(t * l.freq + l.phase) * l.amp);
     }
+    for (const group of this.floatingShards) {
+      const dummy = this.shardDummy;
+      for (let i = 0; i < group.items.length; i++) {
+        const it = group.items[i]!;
+        const bob = Math.sin(t * it.bobSpeed + it.phase) * it.bobAmp;
+        const driftX = Math.cos(t * 0.28 + it.phase * 1.3) * 0.14;
+        const driftZ = Math.sin(t * 0.24 + it.phase * 0.9) * 0.14;
+        dummy.position.set(it.baseX + driftX, it.baseY + bob, it.baseZ + driftZ);
+        dummy.rotation.set(it.rx + Math.sin(t * 0.35 + it.phase) * 0.08, it.ry + t * it.spinSpeed, it.rz);
+        dummy.scale.set(it.sx, it.sy, it.sz);
+        dummy.updateMatrix();
+        group.mesh.setMatrixAt(i, dummy.matrix);
+      }
+      group.mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const im of this.instancedMeshes) im.dispose();
+    this.instancedMeshes.length = 0;
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
     for (const m of this.materials) m.dispose();
     this.materials.length = 0;
+    for (const m of this.extraMaterials) m.dispose();
+    this.extraMaterials.length = 0;
+    for (const d of this.disposables) d.dispose();
+    this.disposables.length = 0;
     for (const l of this.lights) l.light.dispose();
     this.lights.length = 0;
     this.rotators.length = 0;
+    this.floatingShards.length = 0;
     this.group.removeFromParent();
     this.group.clear();
   }

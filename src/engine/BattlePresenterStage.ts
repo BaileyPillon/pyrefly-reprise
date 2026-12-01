@@ -62,6 +62,7 @@ import { SOFT_BLOOM_CAP, softWash } from './flashRules.ts'; // PR-0032: REDUCE F
 import { impactsOwned, withOwnImpacts } from './ownImpacts.ts'; // a scene that draws its own hits (`SceneStaging.ownImpacts`)
 import { StageArt } from './StageArt.ts';
 import type { StageHost } from './TextureStager.ts';
+import { classifyAbilityVfx, type Spira3dVfx, type VfxKind } from './spira3d/Spira3dVfx.ts';
 
 export interface PaintedStageOptions {
   scene: Scene;
@@ -145,7 +146,8 @@ export class PaintedStage implements BattleStage {
   /** The battle camera behind the FFX-2 target-frame hold (`TargetFrameHold.ts`, PR-0150). */
   readonly camera: HoldableCamera;
   readonly vfx: VfxPort;
-  get ownImpacts(): boolean { return impactsOwned(this.opts.slots); } // the scene draws its own hits (`SceneStaging.ownImpacts`, `ownImpacts.ts`): the Spectacle port installed on this stage keeps no `hit`
+  /** True when the scene owns its impacts (`SceneStaging.ownImpacts`) OR a Flagship 3D stage is mounted (so Spectacle's 2D hit overlays stay off while 3D VFX carry hits). */
+  get ownImpacts(): boolean { return impactsOwned(this.opts.slots) || this.hasFlagship3d; }
   /**
    * The selection marks on the field — the accent pool and the quiet dim of
    * option B. The HUD drives it; the debug API reads it back.
@@ -153,6 +155,12 @@ export class PaintedStage implements BattleStage {
   readonly highlight: TargetHighlight;
 
   private readonly opts: PaintedStageOptions;
+  /** Mounted Flagship 3D VFX bank (`Spira3dVfx`) when a Flagship 3D arena is active, else null (legacy 2D). */
+  private readonly spira3dVfx: Spira3dVfx | null;
+  /** True when a Flagship 3D stage (`spira3d`, `wendigo-lake` 3D, or `yrp3d`) is mounted in `opts.scene`. */
+  private readonly hasFlagship3d: boolean;
+  /** Pending rich 3D VFX context from `vfx.land()` consumed on the synchronized `vfx.impact()` frame. */
+  private readonly pending3dLand = new Map<CombatantId, { kind: VfxKind; crit: boolean; hitIndex: number; abilityId?: string }>();
   private readonly actors = new Map<CombatantId, StagedActor>();
   private readonly hits: HitEffects;
   private readonly scratch = new Vector3();
@@ -204,6 +212,12 @@ export class PaintedStage implements BattleStage {
 
   constructor(opts: PaintedStageOptions) {
     this.opts = opts;
+    const vfxNode = typeof opts.scene.getObjectByName === 'function' ? opts.scene.getObjectByName('spira3d-vfx') : undefined;
+    this.spira3dVfx = (vfxNode?.userData?.['spira3dVfx'] as Spira3dVfx | undefined) ?? null;
+    this.hasFlagship3d =
+      this.spira3dVfx !== null ||
+      vfxNode !== undefined ||
+      (Array.isArray(opts.scene.children) && opts.scene.children.some((c) => c.name.startsWith('spira3d:')));
     this.partRings = new PartRings(opts.scene, (path) => tryLoadTexture(artUrl(path))); // a floor ring's painting (the Keeper's glyphs, `FloorDecal`); a missing file leaves the ring
     this.groundLuma = groundLumaOf(opts.scene);
     this.arrivals = opts.arrivals ?? arrivalsOf(opts.scene);
@@ -220,8 +234,13 @@ export class PaintedStage implements BattleStage {
       { count: 110, speed: 6.4, life: 0.5, size: 10, bias: [0.4, 0.45, 0.2], focus: 0.5 },
       { color: 0xdff0ff, size: 3.0 },
     );
-    opts.scene.add(this.hits);
-    const fx = stageSpellFx({ ...opts.spellFx, canvas: opts.canvas, projectRect: (id) => this.projectRect(id) });
+    if (!this.hasFlagship3d) opts.scene.add(this.hits);
+    // On Flagship 3D stages, suppress the flat 2D SpellFxLayer overlay pass while keeping 100% of
+    // `spellFx` timing, update(), land(), pendingLand(), markIn(), fly(), onLand, and snapshot() intact!
+    const spellFxOpts = this.hasFlagship3d && opts.spellFx
+      ? { ...opts.spellFx, overlay: undefined }
+      : opts.spellFx;
+    const fx = stageSpellFx({ ...spellFxOpts, canvas: opts.canvas, projectRect: (id) => this.projectRect(id) });
     this.spellFx = fx.layer;
     this.unhookSpellFx = fx.unhook;
     this.pyreflies = new PyreflyStage(opts.scene, () => this.spellFx.quality, opts.sceneKey, opts.camera);
@@ -839,6 +858,33 @@ export class PaintedStage implements BattleStage {
 
   // ------------------------------------------------------------------ effects
 
+  private actorFeetPos(id: CombatantId): [number, number, number] | null {
+    const staged = this.actors.get(id);
+    if (!staged) return null;
+    staged.actor.getWorldPosition(this.ground);
+    return [this.ground.x, this.ground.y, this.ground.z];
+  }
+
+  private resolve3dVfxKind(opts: { abilityId?: string | undefined; element?: string | undefined; heal?: boolean | undefined; sourceId?: string | undefined; key?: string | undefined }): VfxKind {
+    if (opts.heal) return 'heal';
+    if (opts.abilityId) {
+      const classified = classifyAbilityVfx(opts.abilityId, 'cast', opts.sourceId);
+      if (classified !== 'holy' || /holy|ultima|banish|ray/i.test(opts.abilityId)) return classified;
+    }
+    const el = (opts.element ?? opts.key ?? '').toLowerCase();
+    if (el === 'fire') return 'fire';
+    if (el === 'ice' || el === 'blizzard') return 'ice';
+    if (el === 'lightning' || el === 'thunder') return 'thunder';
+    if (el === 'water') return 'water';
+    if (el === 'holy') return 'holy';
+    if (el === 'dark' || el === 'gravity' || el === 'poison') return 'dark';
+    if (el === 'heal' || el === 'cure' || el === 'pyrefly') return 'heal';
+    if (el === 'buff') return 'buff';
+    if (el === 'overdrive') return 'overdrive';
+    if (opts.abilityId) return classifyAbilityVfx(opts.abilityId, 'attack', opts.sourceId);
+    return 'slash';
+  }
+
   private makeVfxPort(): VfxPort {
     const impactAt = async (
       at: CombatantId | 'screen',
@@ -855,6 +901,23 @@ export class PaintedStage implements BattleStage {
       if (!staged) return;
       // A petrified figure breaks into stone chips, not light (`StoneShards.ts`).
       if (key === 'stone-shatter') return stoneShatter(this.opts.scene, staged.actor.position, staged.actor.height);
+      // On Flagship 3D stages, route every impact into pure 3D volumetric VFX + dynamic PointLight pool (zero flat 2D hit billboards!)
+      if (this.hasFlagship3d) {
+        const pending = this.pending3dLand.get(at);
+        if (pending) this.pending3dLand.delete(at);
+        const pos = this.actorFeetPos(at);
+        if (this.spira3dVfx && pos) {
+          const kind = pending?.kind ?? this.resolve3dVfxKind({ key });
+          const scale = Math.min(1.45, Math.max(0.85, staged.actor.height / 2.2));
+          this.spira3dVfx.spawnLandImpact(kind, pos, {
+            scale,
+            crit: crit || pending?.crit === true,
+            hitIndex: pending?.hitIndex ?? 0,
+            ...(pending?.abilityId ? { abilityId: pending.abilityId } : {}),
+          });
+        }
+        return;
+      }
       const point = staged.actor.centerPoint(this.scratch.clone());
       // The bloom is sized to the figure it lands on: `HitEffects` is set up for
       // a boss, and unscaled it turned Rikku into a white blob
@@ -872,12 +935,57 @@ export class PaintedStage implements BattleStage {
     return {
       play: (key, at) => impactAt(at, key, false),
       impact: async (at, o) =>
-        this.spellFx.covers(at) ? undefined : impactAt(at, o?.element && o.element !== 'none' ? o.element : 'slash', o?.crit === true, o?.quiet === true),
+        !this.hasFlagship3d && this.spellFx.covers(at)
+          ? undefined
+          : impactAt(at, o?.element && o.element !== 'none' ? o.element : 'slash', o?.crit === true, o?.quiet === true),
       screenFlash: (colour, ms) => this.screenFlash(colour, ms),
-      land: (at, o) => this.spellFx.land(at, o),
+      land: (at, o) => {
+        const ms = this.spellFx.land(at, o);
+        if (this.hasFlagship3d && this.spira3dVfx && !o.deco) {
+          const kind = this.resolve3dVfxKind({
+            abilityId: o.abilityId,
+            element: o.element,
+            heal: o.heal,
+            sourceId: o.sourceId,
+          });
+          if (o.status === true) {
+            const pos = this.actorFeetPos(at);
+            const staged = this.actors.get(at);
+            if (pos && staged) {
+              const scale = Math.min(1.45, Math.max(0.85, staged.actor.height / 2.2));
+              this.spira3dVfx.spawnLandImpact(kind, pos, {
+                scale,
+                crit: o.crit === true,
+                hitIndex: o.hitIndex ?? 0,
+                ...(o.abilityId ? { abilityId: o.abilityId } : {}),
+              });
+            }
+          } else {
+            this.pending3dLand.set(at, {
+              kind,
+              crit: o.crit === true,
+              hitIndex: o.hitIndex ?? 0,
+              ...(o.abilityId ? { abilityId: o.abilityId } : {}),
+            });
+          }
+        }
+        return ms;
+      },
       pendingLand: (at, action) => this.spellFx.pendingLand(at, action), // FF7: the numeral on the drawn strike
       markIn: (at, action) => this.spellFx.markIn(at, action), // r38-motion: a held numeral waits for the drawn strike
-      travel: (from, to, o) => this.spellFx.fly(from, to, o), // r38-motion SKILL TRAVEL: drawn in the spell layer's batch; ms 0 where it draws nothing
+      travel: (from, to, o) => {
+        const res = this.spellFx.fly(from, to, o);
+        if (this.hasFlagship3d && this.spira3dVfx && res.ms > 0) {
+          const fromPos = this.actorFeetPos(from);
+          const toPos = this.actorFeetPos(to);
+          if (fromPos && toPos) {
+            const kind: VfxKind =
+              o.kind === 'beam' ? 'dark' : this.resolve3dVfxKind({ abilityId: o.abilityId, sourceId: from });
+            this.spira3dVfx.spawnTravelBridge(kind, fromPos, toPos, res.ms / 1000, 1.0);
+          }
+        }
+        return res;
+      }, // r38-motion SKILL TRAVEL: drawn in the spell layer's batch on 2D; routed to 3D projectiles on Flagship 3D
       canTravel: (abilityId, from) => this.spellFx.canFly(abilityId, from),
       itemToss: (from, to, o) => this.itemOrb.toss(from, to, o), // FFX item gesture: an orb from the user's hand to the ally
       itemGlow: (at, o) => this.itemOrb.glow(at, o), // FFX item gesture: a glow rising around the user
@@ -1045,6 +1153,7 @@ export class PaintedStage implements BattleStage {
       actor.dispose();
     }
     this.actors.clear();
+    this.pending3dLand.clear();
     this.motion.dispose();
     this.partRings.dispose();
     this.hits.dispose();

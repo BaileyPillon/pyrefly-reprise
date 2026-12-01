@@ -12,6 +12,7 @@
 
 import {
   AnimationMixer,
+  Box3,
   CircleGeometry,
   Color,
   DirectionalLight,
@@ -38,6 +39,7 @@ import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { computePosedBox, prepareFfxHdStage } from './Spira3dStage.ts';
 import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
+import { createSpiraPanoramaCyclorama, loadSpiraPbrPack } from './SpiraPbrTextures.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { updateSpiraStageTime } from './SpiraStageLook.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
@@ -62,7 +64,7 @@ function buildMacalaniaVista(lowEffects: boolean): TitleVistaHandle {
   const stage: LakeStage = buildLakeStage({ quality: lowEffects ? 'low' : 'high' });
   stage.crystals.mesh.visible = false;
 
-  // Real-time 2048x2048 PCFSoftShadowMap cast shadows on Lake Macalania crystal mirror ice
+  // Real-time 2048x2048 PCFShadowMap cast shadows on Lake Macalania crystal mirror ice
   stage.key.castShadow = true;
   stage.key.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
   stage.key.shadow.camera.near = 2;
@@ -275,6 +277,10 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
 
   const sky = createSpiraSkyDome('fahrenheit-daylight', 260);
   sky.mesh.rotation.y = 1.95;
+  // Warm the lower sky-dome horizon/ground bounce to sunlit golden cloud mist so no blue-white void ever peeks below the hull
+  (sky.material.uniforms['uHorizon']!.value as Color).setHex(0xd4c8b4);
+  // Hide the sky dome's default -Z cloud panorama so our title-camera-aligned `cloudPano` (`yawOffset: 0.66`) renders cleanly without doubling
+  if (sky.panorama) sky.panorama.mesh.visible = false;
   const env = new SpiraStudioEnv('fahrenheit');
   const origSky = sky.mesh.onBeforeRender;
   sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
@@ -282,7 +288,26 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     if (!env.ready) env.build(renderer, scene, camera);
   };
 
-  // Real-time 2048x2048 PCFSoftShadowMap sunlight casting Evrae & superstructure shadows onto the Fahrenheit deck
+  // Real 2026 UE5 sunlit Spira cloud-sea & towering cumulus panorama extended cleanly below the downward-tilted Fahrenheit hull
+  const cloudPano = createSpiraPanoramaCyclorama('sky-fahrenheit-clouds', {
+    radius: 175,
+    height: 176,
+    arcRadians: 1.62,
+    yawOffset: 0.66,
+    yOffset: -36,
+    exposure: 1.04,
+    zenithColor: 0x0a3478,
+    groundColor: 0xd4c8b4,
+    topFade: 0.18,
+    bottomFade: 0.16,
+    sideFade: 0.10,
+    shimmer: 0.45,
+  });
+
+  // Real 1024x1024 riveted titanium Al Bhed deck PBR pack applied to the Fahrenheit foredeck surfaces
+  const deckPbrPack = loadSpiraPbrPack('fahrenheit-deck', 6, 6);
+
+  // Real-time 2048x2048 PCFShadowMap sunlight casting Evrae & superstructure shadows onto the Fahrenheit deck
   const key = new DirectionalLight(0xfff4df, 2.38);
   key.position.set(-12, 24, 16);
   key.target.position.set(3.2, 0.5, -6.5);
@@ -299,7 +324,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
 
   const rim = new DirectionalLight(0x8be2ff, 1.22);
   rim.position.set(14, 14, -14);
-  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.90);
+  const hemi = new HemisphereLight(0x99ccff, 0x3a4d62, 0.78);
   const pyreflies = new SpiraPyreflies({
     theme: 'fahrenheit',
     count: lowEffects ? 75 : 160,
@@ -310,7 +335,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     sizeScale: 1.05,
   });
   const livingWorld = new SpiraLivingWorld({ theme: 'fahrenheit', lowEffects });
-  group.add(sky.mesh, key, key.target, rim, hemi, pyreflies.points, livingWorld.group);
+  group.add(sky.mesh, cloudPano.mesh, key, key.target, rim, hemi, pyreflies.points, livingWorld.group);
 
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
@@ -333,11 +358,39 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
           emissiveLift: 0.04,
           biome: 'fahrenheit',
         });
+        stageRoot.updateMatrixWorld(true);
+        const meshBox = new Box3();
+        const meshSize = new Vector3();
         stageRoot.traverse((o) => {
           const m = o as Mesh;
           if (!m.isMesh || !m.visible) return;
           m.castShadow = true;
           m.receiveShadow = true;
+          meshBox.setFromObject(m);
+          meshBox.getSize(meshSize);
+          const isDeckPlate =
+            /deck|floor|plate|walk|hull/i.test(m.name) ||
+            (meshSize.y < Math.max(meshSize.x, meshSize.z) * 0.44 && Math.max(meshSize.x, meshSize.z) > 2.5);
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            const std = mat as MeshStandardMaterial;
+            if (!std?.isMeshStandardMaterial) continue;
+            // Apply real 1024x1024 `pbr-fahrenheit-deck` riveted titanium normal & roughness relief
+            if (isDeckPlate) {
+              std.map = deckPbrPack.map;
+              std.color.setHex(0xd4dde6);
+              std.metalness = 0.56;
+              std.roughness = 0.74;
+              std.envMapIntensity = 0.68;
+            } else {
+              std.metalness = Math.max(std.metalness, 0.34);
+              std.roughness = Math.min(std.roughness, 0.82);
+            }
+            std.normalMap = deckPbrPack.normalMap;
+            std.normalScale.set(isDeckPlate ? 1.32 : 0.78, isDeckPlate ? 1.32 : 0.78);
+            std.roughnessMap = deckPbrPack.roughnessMap;
+            std.needsUpdate = true;
+          }
         });
         group.add(stageRoot);
       } catch {
@@ -415,6 +468,7 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
     update(clock: number, dt: number): void {
       updateSpiraStageTime(clock);
       sky.update(clock);
+      cloudPano.update(clock);
       pyreflies.update(clock);
       livingWorld.update(clock, dt);
       evraeMixer?.update(dt);
@@ -449,6 +503,8 @@ function buildFahrenheitVista(lowEffects: boolean): TitleVistaHandle {
       livingWorld.dispose();
       pyreflies.dispose();
       env.dispose();
+      cloudPano.dispose();
+      deckPbrPack.dispose();
       sky.dispose();
       key.dispose();
       rim.dispose();

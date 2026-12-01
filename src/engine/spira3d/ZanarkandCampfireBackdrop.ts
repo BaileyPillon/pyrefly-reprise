@@ -2,25 +2,25 @@
  * Authentic 3D Final Fantasy X "Listen to my story..." Zanarkand Ruins Campfire Vista
  * (`src/engine/spira3d/ZanarkandCampfireBackdrop.ts`).
  *
- * Release 92 10x Hero Environment Overhaul:
- *  - Real-time 2048x2048 PCFSoftShadowMap Firelight & Moonlight shadows (`bias: -0.0005`,
- *    `normalBias: 0.03`) casting dancing shadows from all 7 Guardians, Brotherhood, Auron's
- *    Katana, Yuna's Staff, ruined stone blocks, hearth rocks, and charred firelogs
- *  - Volumetric 9-ribbon multi-layered procedural turbulent GLSL campfire flames (warm white-gold
- *    core -> vivid tangerine -> smoky crimson tips with smooth alpha taper, ZERO HDR whiteout!)
- *    nestled over glowing cracked charred firelogs, 3D pulsing crimson-orange coal ember bed,
- *    weathered hearth stones, rising spiral sparks, and twilight atmospheric valley mist
- *  - Distant Ruined Zanarkand Skyline Silhouettes: weathered ruined blitz-stadium arches,
- *    shattered skyscraper spires, and drifting violet-amber sunset twilight clouds
- *  - Real Square Enix FFX HD Zanarkand Ruins Campfire stage (`stage-zkrn00.glb`), signature
- *    weapons, and ALL 7 Guardians breathing quietly around the hearth
+ * Release 93 — Photorealistic 2026 Spira 10x Breakthrough:
+ *  - Seamless curved 3D UE5-grade painted Zanarkand Ruins cyclorama (`sky-zanarkand-campfire`:
+ *    shattered Art-Deco glass skyscrapers, collapsed Blitzball dome glowing with cyan Fayth
+ *    conduits, golden-violet volumetric sunset shafts) towering cleanly behind the hearth ridge
+ *  - Sculpted 3D contoured stone ruin plateau (`PlaneGeometry(46, 36, 96, 72)`) textured with
+ *    real 1024x1024 `pbr-zanarkand-stone` Albedo + Normal + Roughness PBR maps (`repeat: 8x6`,
+ *    `normalScale: 1.35`, radial charred soot darkening right under the hearth pit)
+ *  - High-density 60 FPS `InstancedMesh` set dressing: 160 chiseled ruined stone rubble chunks
+ *    & broken fluted column fragments (`pbr-zanarkand-stone`, real-time cast & receive shadows)
+ *    + 420 wind-swaying dry twilight grass tufts sprouting organically from stone cracks
+ *  - Dramatic chiaroscuro lighting with roaring warm firelight (`0xff8b38`), restrained deep
+ *    indigo twilight shadows, cool violet-cyan moonlight rim, 2048px `PCFShadowMap` shadows,
+ *    volumetric 9-ribbon campfire flames, soft rising volumetric hearth smoke wisps, glowing
+ *    charred firelogs, craggy soot-charred hearth cairn stones, all 7 Guardians & 4 weapons
  */
 
 import {
   AdditiveBlending,
   AnimationMixer,
-  Box3,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
@@ -31,7 +31,10 @@ import {
   DoubleSide,
   Group,
   HemisphereLight,
+  InstancedBufferAttribute,
+  InstancedMesh,
   LoopRepeat,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -41,7 +44,7 @@ import {
   PlaneGeometry,
   PointLight,
   Points,
-  Raycaster,
+  Quaternion,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
@@ -55,9 +58,10 @@ import { patchBrotherhoodWater, patchSpiraPbr, SpiraStudioEnv, updateBrotherhood
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraLivingWorld } from './SpiraLivingWorld.ts';
+import { createSpiraPanoramaCyclorama, createSpiraPbrMaterial } from './SpiraPbrTextures.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome, createVolumetricShafts } from './SpiraSkyDomes.ts';
-import { patchSpiraStagePbr, updateSpiraStageTime } from './SpiraStageLook.ts';
+import { updateSpiraStageTime } from './SpiraStageLook.ts';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -67,6 +71,11 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
 /** Procedural charred firelog bark albedo + incandescent cracked ember emissive map. */
@@ -84,13 +93,11 @@ function makeCharredBarkTextures(): { map: CanvasTexture; emissiveMap: CanvasTex
 
   const rnd = mulberry32(92044);
   if (ctxA && ctxE) {
-    // Dark charred wood grain base
     ctxA.fillStyle = '#18110e';
     ctxA.fillRect(0, 0, size, size);
     ctxE.fillStyle = '#000000';
     ctxE.fillRect(0, 0, size, size);
 
-    // Longitudinal bark ridges + charred ash streaks
     for (let i = 0; i < 160; i++) {
       const x = rnd() * size;
       const w = 1.5 + rnd() * 5.5;
@@ -99,7 +106,6 @@ function makeCharredBarkTextures(): { map: CanvasTexture; emissiveMap: CanvasTex
       ctxA.fillRect(x, 0, w, size);
     }
 
-    // Glowing cracked charcoal fissure grid concentrated toward the hot end of each log
     for (let i = 0; i < 85; i++) {
       const cx = rnd() * size;
       const cy = size * (0.28 + rnd() * 0.72);
@@ -119,7 +125,6 @@ function makeCharredBarkTextures(): { map: CanvasTexture; emissiveMap: CanvasTex
       ctxE.stroke();
     }
 
-    // Soft radial coal-heat bleed at the fire-facing tip
     const grad = ctxE.createLinearGradient(0, size * 0.35, 0, size);
     grad.addColorStop(0.0, 'rgba(0,0,0,0)');
     grad.addColorStop(0.55, 'rgba(180,38,8,0.34)');
@@ -145,9 +150,9 @@ function makeFireGlowTexture(): CanvasTexture {
   if (ctx) {
     const cx = size / 2;
     const g = ctx.createRadialGradient(cx, cx, 4, cx, cx, cx);
-    g.addColorStop(0.0, 'rgba(255, 148, 52, 0.54)');
-    g.addColorStop(0.45, 'rgba(236, 86, 22, 0.22)');
-    g.addColorStop(1.0, 'rgba(180, 44, 10, 0.0)');
+    g.addColorStop(0.0, 'rgba(255, 142, 46, 0.50)');
+    g.addColorStop(0.45, 'rgba(232, 82, 20, 0.20)');
+    g.addColorStop(1.0, 'rgba(175, 40, 10, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
   }
@@ -157,7 +162,7 @@ function makeFireGlowTexture(): CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-// Custom GLSL Shaders — Volumetric Flames, Pulsing Ember Bed, Skyline & Mist
+// Custom GLSL Shaders — Flames, Smoke Wisps, Ember Bed, Sparks, Grass & Mist
 // ---------------------------------------------------------------------------
 
 const VOLUMETRIC_FLAME_VERT = /* glsl */ `
@@ -172,7 +177,6 @@ const VOLUMETRIC_FLAME_VERT = /* glsl */ `
     vUv = uv;
     vec3 p = position;
     float h = clamp(uv.y, 0.0, 1.0);
-    // Organic turbulent flame ribbon taper + curling convective twist
     float pinch = 1.0 - pow(h, 0.85) * 0.72;
     float swayX = sin(uTime * 7.2 + h * 5.8 + uPhase) * 0.14 * h + sin(uTime * 12.6 + h * 9.0 + uPhase * 1.4) * 0.04 * h;
     float swayZ = cos(uTime * 6.4 + h * 4.9 + uPhase * 1.2) * 0.11 * h;
@@ -193,7 +197,7 @@ const VOLUMETRIC_FLAME_VERT = /* glsl */ `
 const VOLUMETRIC_FLAME_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uPhase;
-  uniform float uLayerKind; // 0 = smoky crimson outer veil, 1 = mid tangerine ribbon, 2 = hot white-gold core
+  uniform float uLayerKind;
   varying vec2 vUv;
   varying vec3 vNormalV;
   varying vec3 vViewDir;
@@ -227,7 +231,6 @@ const VOLUMETRIC_FLAME_FRAG = /* glsl */ `
     float cx = abs(vUv.x - 0.5) * 2.0;
     float h = vUv.y;
 
-    // Multi-octave upward-advecting turbulent flame tongues
     float speed = uLayerKind > 1.5 ? 4.4 : (uLayerKind > 0.5 ? 3.8 : 3.1);
     vec2 nUv = vec2(vUv.x * 3.6 + uPhase * 0.7, h * 4.4 - uTime * speed);
     float warp = fFbm(nUv * 1.25 + vec2(0.0, -uTime * 1.6)) - 0.5;
@@ -244,7 +247,6 @@ const VOLUMETRIC_FLAME_FRAG = /* glsl */ `
     float mask = clamp(edge * vert * (0.38 + 0.92 * lick) * viewSoft, 0.0, 1.0);
     if (mask < 0.025) discard;
 
-    // 16-bit HDR balanced thermal ramp: smoky crimson tips -> vivid tangerine -> warm white-gold core (ZERO whiteout!)
     vec3 smokyCrimson = vec3(0.42, 0.045, 0.014);
     vec3 deepEmber = vec3(0.76, 0.14, 0.025);
     vec3 vividTangerine = vec3(0.98, 0.44, 0.065);
@@ -256,17 +258,84 @@ const VOLUMETRIC_FLAME_FRAG = /* glsl */ `
     col = mix(col, warmWhiteGold, smoothstep(0.66, 0.98, temp));
 
     if (uLayerKind < 0.5) {
-      // Outer smoky-crimson normal-blended veil gives dark warm volume & crisp tips
       vec3 smokeTip = mix(vec3(0.14, 0.04, 0.03), col, smoothstep(0.08, 0.52, temp));
       gl_FragColor = vec4(smokeTip * 0.92, clamp(mask * 0.64, 0.0, 0.66));
     } else if (uLayerKind < 1.5) {
-      // Mid primary tangerine-gold additive flame tongues
       gl_FragColor = vec4(col * 0.94, clamp(mask * 0.56, 0.0, 0.58));
     } else {
-      // Inner hot white-gold campfire heart
       vec3 coreCol = mix(vividTangerine, warmWhiteGold, smoothstep(0.22, 0.85, temp));
       gl_FragColor = vec4(coreCol * 1.02, clamp(mask * 0.62, 0.0, 0.64));
     }
+  }
+`;
+
+const SMOKE_WISP_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  varying vec2 vUv;
+  varying vec3 vNormalV;
+  varying vec3 vViewDir;
+
+  void main() {
+    vUv = uv;
+    vec3 p = position;
+    float h = clamp(uv.y, 0.0, 1.0);
+    // Gentle convective expansion & evening breeze drift as smoke curls upward
+    float expand = 0.68 + h * 1.15;
+    p.x = p.x * expand + sin(uTime * 1.25 + h * 3.8 + uPhase) * 0.28 * h + h * 0.26;
+    p.z = p.z * expand + cos(uTime * 1.05 + h * 3.2 + uPhase * 1.3) * 0.22 * h;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vNormalV = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const SMOKE_WISP_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  varying vec2 vUv;
+  varying vec3 vNormalV;
+  varying vec3 vViewDir;
+
+  float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float sNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(sHash(i), sHash(i + vec2(1.0, 0.0)), u.x),
+      mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float sFbm(vec2 p) {
+    float v = 0.0; float a = 0.52;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * sNoise(p);
+      p = rot * p * 2.05 + vec2(1.7, 3.1);
+      a *= 0.48;
+    }
+    return v;
+  }
+
+  void main() {
+    float cx = abs(vUv.x - 0.5) * 2.0;
+    float h = vUv.y;
+    float radial = 1.0 - smoothstep(0.08, 0.94, cx);
+    float vert = smoothstep(0.0, 0.24, h) * (1.0 - smoothstep(0.46, 1.0, h));
+    vec2 uv1 = vec2(vUv.x * 2.6 + uPhase, h * 3.1 - uTime * 0.46);
+    float warp = sFbm(uv1 * 1.1 + vec2(0.0, -uTime * 0.22)) - 0.5;
+    float billow = sFbm(uv1 + vec2(warp * 0.75, 0.0));
+    float wisp = smoothstep(0.32, 0.84, billow);
+    float facing = pow(clamp(abs(dot(normalize(vNormalV), normalize(vViewDir))), 0.0, 1.0), 0.75);
+    float alpha = radial * vert * wisp * (0.45 + 0.55 * facing) * 0.22;
+    if (alpha < 0.005) discard;
+
+    // Warm firelight underglow near flame tips fading to cool charcoal-indigo night smoke aloft
+    vec3 warmLitSmoke = vec3(0.46, 0.24, 0.14);
+    vec3 coolNightSmoke = vec3(0.11, 0.10, 0.16);
+    vec3 col = mix(warmLitSmoke, coolNightSmoke, smoothstep(0.06, 0.62, h));
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -310,14 +379,13 @@ const EMBER_BED_FRAG = /* glsl */ `
     float r = length(centered);
     if (r > 1.0) discard;
 
-    // Breathing glowing coal bed with dark charred ash crust cracking open into incandescent orange fissures
     float radialHeat = 1.0 - smoothstep(0.14, 0.96, r);
     float crust = eFbm(centered * 6.5);
     float cracks = smoothstep(0.38, 0.72, 1.0 - abs(eFbm(centered * 9.5 + vec2(uTime * 0.06, -uTime * 0.04)) * 2.0 - 1.0));
     float breath = 0.76 + 0.24 * sin(uTime * 2.6 + crust * 6.2831) * uFlicker;
     float glow = clamp((radialHeat * 0.75 + cracks * 0.65 * radialHeat) * breath, 0.0, 1.0);
 
-    vec3 ashChar = vec3(0.055, 0.036, 0.034);
+    vec3 ashChar = vec3(0.045, 0.030, 0.028);
     vec3 crimsonCoal = vec3(0.68, 0.11, 0.02);
     vec3 orangeEmber = vec3(1.04, 0.44, 0.07);
     vec3 goldHeart = vec3(1.12, 0.84, 0.42);
@@ -338,7 +406,7 @@ const COAL_CHUNK_FRAG = /* glsl */ `
   void main() {
     float pulse = 0.65 + 0.35 * sin(uTime * 3.1 + uPhase);
     float seam = smoothstep(0.24, 0.78, sin(vUv.x * 16.0 + uPhase) * cos(vUv.y * 14.0 - uPhase) * 0.5 + 0.5);
-    vec3 charCol = vec3(0.06, 0.035, 0.03);
+    vec3 charCol = vec3(0.05, 0.03, 0.026);
     vec3 hotCol = mix(vec3(0.78, 0.16, 0.02), vec3(1.08, 0.58, 0.14), pulse);
     vec3 col = mix(charCol, hotCol, seam * (0.55 + 0.45 * pulse));
     gl_FragColor = vec4(col, 1.0);
@@ -355,7 +423,6 @@ const EMBER_VERT = /* glsl */ `
     float t = mod(uTime * (0.58 + aSeed.x * 0.52) + aSeed.y * duration, duration);
     float life = t / duration;
     vec3 p = position;
-    // Helical rising spiral spark stream curling upward on convective campfire draft
     float spiralAng = aSeed.z * 6.2831853 + life * (4.2 + aSeed.x * 3.4) + uTime * 0.65;
     float spiralR = (0.10 + aSeed.x * 0.34) * (1.0 + life * 2.25);
     p.x += cos(spiralAng) * spiralR + sin(uTime * 1.4 + aSeed.z * 9.0) * 0.16 * life;
@@ -377,7 +444,6 @@ const EMBER_FRAG = /* glsl */ `
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     float glow = smoothstep(0.5, 0.04, d);
-    // Warm golden-white spark near fire cooling to vivid orange & smoky crimson as it rises
     vec3 hotSpark = vec3(1.08, 0.84, 0.42);
     vec3 midSpark = vec3(1.0, 0.48, 0.10);
     vec3 coolSpark = vec3(0.76, 0.16, 0.04);
@@ -415,47 +481,63 @@ const HEAT_SHIMMER_FRAG = /* glsl */ `
     float w1 = hNoise(vec2(vUv.x * 5.0, vUv.y * 4.5 - uTime * 2.4));
     float w2 = hNoise(vec2(vUv.x * 9.5 + 2.1, vUv.y * 8.0 - uTime * 3.6));
     float wisp = smoothstep(0.32, 0.86, w1 * 0.6 + w2 * 0.4);
-    float alpha = radial * vert * wisp * 0.20;
+    float alpha = radial * vert * wisp * 0.18;
     if (alpha < 0.008) discard;
     vec3 col = mix(vec3(0.95, 0.48, 0.14), vec3(1.0, 0.80, 0.48), w2);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-const ZANARKAND_SKYLINE_VERT = /* glsl */ `
+const GRASS_TUFT_VERT = /* glsl */ `
+  uniform float uTime;
+  attribute vec3 aGrassSeed;
+  varying float vTip;
+  varying float vWarmth;
   varying vec3 vWorldPos;
-  varying vec3 vNormalW;
+
   void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vTip = clamp(uv.y, 0.0, 1.0);
+    vWarmth = aGrassSeed.z;
+    vec3 p = position;
+    vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+    // Natural wind-swaying dry twilight breeze weighted quadratically toward arching blade tips
+    float gust = sin(uTime * 1.75 + wp.x * 0.55 + wp.z * 0.38 + aGrassSeed.x * 6.2831853);
+    float flutter = sin(uTime * 3.85 + wp.x * 1.65 - wp.z * 1.15 + aGrassSeed.x * 11.4) * 0.35;
+    float bend = (gust + flutter) * 0.105 * vTip * vTip * (0.75 + 0.5 * aGrassSeed.y);
+    wp.x += bend;
+    wp.z += bend * 0.48;
+    wp.y -= abs(bend) * 0.18 * vTip;
     vWorldPos = wp.xyz;
-    vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `;
 
-const ZANARKAND_SKYLINE_FRAG = /* glsl */ `
-  uniform vec3 uBaseColor;
-  uniform vec3 uRimColor;
-  uniform vec3 uHazeColor;
-  uniform vec3 uSunDir;
+const GRASS_TUFT_FRAG = /* glsl */ `
+  uniform vec3 uFirePos;
+  uniform float uFlicker;
+  varying float vTip;
+  varying float vWarmth;
   varying vec3 vWorldPos;
-  varying vec3 vNormalW;
 
   void main() {
-    vec3 N = normalize(vNormalW);
-    vec3 V = normalize(cameraPosition - vWorldPos);
-    vec3 L = normalize(uSunDir);
+    // Moody twilight olive-umber (#3d3826 base -> #6d5c3b warm firelit tips, linear-calibrated for 16-bit HDR)
+    vec3 rootCol = vec3(0.022, 0.020, 0.015);
+    vec3 midOlive = mix(vec3(0.042, 0.036, 0.020), vec3(0.056, 0.045, 0.024), vWarmth);
+    vec3 tipUmber = mix(vec3(0.112, 0.084, 0.036), vec3(0.152, 0.106, 0.044), vWarmth);
 
-    float elev = clamp((vWorldPos.y + 4.0) / 36.0, 0.0, 1.0);
-    float rim = pow(1.0 - abs(dot(N, V)), 2.2) * (0.35 + 0.65 * elev);
-    float sunCatch = max(dot(N, L), 0.0) * 0.42;
+    vec3 col = mix(rootCol, midOlive, smoothstep(0.06, 0.56, vTip));
+    col = mix(col, tipUmber, smoothstep(0.46, 1.0, vTip));
 
-    vec3 col = mix(uBaseColor, uBaseColor * 1.45, elev * 0.6);
-    col += uRimColor * (rim * 0.48 + sunCatch * 0.36);
+    // Restrained warm campfire rim glow illuminating nearby grass tips without bright straw blowout
+    float dFire = length(vWorldPos.xz - uFirePos.xz);
+    float fireFalloff = 1.0 / (1.0 + dFire * dFire * 0.095);
+    vec3 fireRim = vec3(0.56, 0.30, 0.10) * fireFalloff * (0.28 + 0.72 * vTip) * (0.85 + 0.25 * uFlicker);
 
-    // Warm violet-amber twilight horizon haze pooling at the base of the ruined city
-    float baseHaze = (1.0 - smoothstep(0.0, 0.45, elev)) * 0.62;
-    col = mix(col, uHazeColor, clamp(baseHaze, 0.0, 0.78));
+    // Subtle cool violet-indigo twilight distance fade toward the canyon drop-off
+    float farFade = smoothstep(7.5, 16.5, dFire);
+    vec3 twilightRim = vec3(0.14, 0.11, 0.22) * pow(vTip, 2.0) * 0.24;
+    col = mix(col + fireRim + twilightRim, vec3(0.045, 0.04, 0.07), farFade * 0.58);
+
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -500,13 +582,132 @@ const TWILIGHT_VEIL_FRAG = /* glsl */ `
     float yFade = smoothstep(0.0, 0.28, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
     float n1 = tFbm(vec2(vUv.x * 4.5 + uTime * uSpeed, vUv.y * 2.6));
     float n2 = tFbm(vec2(vUv.x * 8.4 - uTime * uSpeed * 0.6, vUv.y * 4.2 + 1.5));
-    float density = smoothstep(0.26, 0.84, n1 * 0.65 + n2 * 0.35);
+    float density = smoothstep(0.28, 0.84, n1 * 0.65 + n2 * 0.35);
     float alpha = xFade * yFade * density * uOpacity;
     if (alpha < 0.004) discard;
     vec3 col = mix(uColorLow, uColorHigh, smoothstep(0.15, 0.85, vUv.y + (n2 - 0.5) * 0.25));
     gl_FragColor = vec4(col, alpha);
   }
 `;
+
+// ---------------------------------------------------------------------------
+// Procedural 2026 Geometry Builders — Stone Rubble, Fluted Columns, Grass
+// ---------------------------------------------------------------------------
+
+/** Deterministic sculpted stone-rubble block geometry with angular fractures & clean box UVs. */
+function makeChiseledRubbleGeo(): BufferGeometry {
+  const geo = new DodecahedronGeometry(0.46, 1);
+  const pos = geo.getAttribute('position');
+  const uvArr = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const len = Math.max(0.0001, Math.hypot(vx, vy, vz));
+    const nx = vx / len;
+    const ny = vy / len;
+    const nz = vz / len;
+    // Architectural stone fracture planes (subtle blocky chiseling + weathered crags)
+    const blockX = Math.sign(nx) * Math.pow(Math.abs(nx), 0.72);
+    const blockY = Math.sign(ny) * Math.pow(Math.abs(ny), 0.68);
+    const blockZ = Math.sign(nz) * Math.pow(Math.abs(nz), 0.72);
+    const f1 = Math.sin(nx * 5.6 + 1.4) * Math.cos(nz * 4.9 - 2.1);
+    const f2 = Math.cos((ny * 6.2 + nx * 4.4) + 3.2) * 0.5;
+    const disp = 0.86 + f1 * 0.16 + f2 * 0.12;
+    const px = blockX * 0.46 * disp * 1.18;
+    let py = blockY * 0.46 * disp * 0.72;
+    const pz = blockZ * 0.46 * disp * 0.96;
+    if (py < -0.18) py = -0.18 + (py + 0.18) * 0.25;
+    pos.setXYZ(i, px, py, pz);
+    // Planar-triplanar-like UV projection for crisp stone texture detail
+    uvArr[i * 2] = (px + pz * 0.55) * 0.95 + 0.5;
+    uvArr[i * 2 + 1] = (py + pz * 0.35) * 0.95 + 0.5;
+  }
+  geo.setAttribute('uv', new BufferAttribute(uvArr, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Broken fluted Zanarkand marble/stone column drum geometry with jagged snapped crown. */
+function makeFlutedColumnGeo(): BufferGeometry {
+  const geo = new CylinderGeometry(0.32, 0.35, 1.35, 24, 6);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const r = Math.hypot(vx, vz);
+    const ang = Math.atan2(vz, vx);
+    // 12 crisp classical architectural flutes carved vertically around the shaft
+    const flute = r > 0.08 ? 1.0 - Math.max(0, Math.cos(ang * 12.0)) * 0.095 : 1.0;
+    let px = vx * flute;
+    let pz = vz * flute;
+    let py = vy;
+    // Jagged diagonal fracture across the broken upper end of the column
+    if (vy > 0.32) {
+      const topT = (vy - 0.32) / 0.36;
+      const diagBreak = Math.sin(ang * 1.0 + 0.6) * 0.26 + Math.cos(ang * 3.0 - 0.4) * 0.09;
+      py += diagBreak * topT;
+    }
+    pos.setXYZ(i, px, py, pz);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Multi-blade arching dry twilight grass tuft (5 tapered blades, 3 segments each, single draw call via InstancedMesh). */
+function makeGrassTuftGeo(): BufferGeometry {
+  const bladeCount = 5;
+  const segs = 3;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const rng = mulberry32(93088);
+  let vertOffset = 0;
+
+  for (let b = 0; b < bladeCount; b++) {
+    const yaw = (b / bladeCount) * Math.PI * 2 + (rng() - 0.5) * 0.55;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const h = 0.17 + rng() * 0.15;
+    const baseW = 0.020 + rng() * 0.012;
+    const lean = 0.055 + rng() * 0.085;
+    const offsetR = rng() * 0.05;
+    const ox = cosY * offsetR;
+    const oz = sinY * offsetR;
+
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const w = baseW * (1.0 - t * 0.92);
+      const arch = t * t * lean;
+      const cx = ox + cosY * arch;
+      const cz = oz + sinY * arch;
+      const cy = t * h;
+      // Perpendicular width vector
+      const tx = -sinY * w;
+      const tz = cosY * w;
+      positions.push(cx - tx, cy, cz - tz);
+      positions.push(cx + tx, cy, cz + tz);
+      uvs.push(0, t, 1, t);
+    }
+
+    for (let s = 0; s < segs; s++) {
+      const a = vertOffset + s * 2;
+      const b0 = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b0, d, a, d, c);
+    }
+    vertOffset += (segs + 1) * 2;
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 export interface TitleVistaHandle {
   readonly id: 'zanarkand' | 'macalania' | 'fahrenheit';
@@ -560,34 +761,13 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const mixers: AnimationMixer[] = [];
   const heroSlots: CampfireHeroSlot[] = [];
   const coalChunkMats: ShaderMaterial[] = [];
+  const smokeMats: ShaderMaterial[] = [];
   const veilMats: ShaderMaterial[] = [];
-  let stagePivotRef: Object3D | null = null;
   let focusedSubjectId: string | null = null;
   let disposed = false;
 
   const shadows = new SpiraContactShadows();
   group.add(shadows.group);
-
-  const groundRay = new Raycaster();
-  const rayOrigin = new Vector3();
-  const rayDown = new Vector3(0, -1, 0);
-  const sampleGroundY = (x: number, z: number, fallback: number): number => {
-    if (!stagePivotRef) return fallback;
-    stagePivotRef.updateMatrixWorld(true);
-    rayOrigin.set(x, 6.0, z);
-    groundRay.set(rayOrigin, rayDown);
-    const hits = groundRay.intersectObject(stagePivotRef, true);
-    for (const h of hits) {
-      if (h.point.y > -1.5 && h.point.y < 3.5) return h.point.y;
-    }
-    return fallback;
-  };
-  const regroundHeroes = (): void => {
-    for (const h of heroSlots) {
-      const gy = sampleGroundY(h.x, h.z, 0.14);
-      h.wrapper.position.y = gy;
-    }
-  };
 
   const trackGeo = <T extends BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -598,18 +778,49 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     return m;
   };
 
-  // World anchor for the iconic cliffside campfire (aligned directly to real stage-zkrn00 FBXASC057_0Shape!)
+  // World anchor for the iconic cliffside campfire
   const FIRE_X = 2.4;
   const FIRE_Z = -3.6;
 
-  // 1. Deeper Violet-Amber Zanarkand Twilight Sky Dome + Campfire Studio IBL
+  // Authoritative 3D sculpted stone ruin plateau heightfield:
+  // Level central hearth plaza (y = 0.0) beneath all 7 Guardians & 4 leaning weapons,
+  // transitioning into terraced stone-ruin flank ridges and a rear canyon drop-off
+  // overlooking the shattered Zanarkand skyline & collapsed Blitzball dome.
+  const plateauHeightAt = (wx: number, wz: number): number => {
+    const dx = wx - FIRE_X;
+    const dz = wz - FIRE_Z;
+    const r = Math.hypot(dx, dz);
+    if (r <= 4.35) return 0.0;
+
+    // Gentle stepped stone-terrace elevation flanking the left/right amphitheater rim
+    const flankMask = smoothstep(4.35, 11.8, Math.abs(dx)) * (1.0 - smoothstep(-3.8, -9.8, dz));
+    // Keep foreground camera approach clear & low
+    const camKeepLow = 1.0 - smoothstep(2.4, 6.2, dz) * (1.0 - smoothstep(2.5, 8.5, Math.abs(wx + 1.5)));
+    const organic =
+      0.55 +
+      0.28 * Math.sin(wx * 0.34 + 0.8) * Math.cos(wz * 0.31 - 0.5) +
+      0.17 * Math.sin(wx * 0.72 - wz * 0.58);
+    const rawRise = flankMask * camKeepLow * organic * 1.48;
+    // Subtle terraced stone shelf quantization
+    const terraceRise = rawRise * 0.72 + Math.floor(rawRise * 3.0) / 3.0 * 0.28;
+
+    // Rear canyon rim gently drops away behind the Guardians so the painted Zanarkand skyline towers unobstructed
+    const rearDrop = smoothstep(-5.0, -14.2, dz) * 3.45;
+    const outerRimDip = smoothstep(14.5, 22.0, r) * 1.4;
+    return terraceRise - rearDrop - outerRimDip;
+  };
+
+  // 1. Deep Twilight Violet-Indigo Sky Dome + Photorealistic 2026 Zanarkand Panorama Cyclorama + Studio IBL
   const sky = createSpiraSkyDome('zanarkand-twilight', 480);
-  (sky.material.uniforms['uTop']!.value as Color).setHex(0x09071a);
-  (sky.material.uniforms['uMid']!.value as Color).setHex(0x21153a);
-  (sky.material.uniforms['uHorizon']!.value as Color).setHex(0x6e3646);
-  (sky.material.uniforms['uGlow']!.value as Color).setHex(0xdd7a3d);
-  (sky.material.uniforms['uAccent']!.value as Color).setHex(0x5b3c86);
-  sky.material.uniforms['uCloudStrength']!.value = 0.46;
+  (sky.material.uniforms['uTop']!.value as Color).setHex(0x060514);
+  (sky.material.uniforms['uMid']!.value as Color).setHex(0x181130);
+  (sky.material.uniforms['uHorizon']!.value as Color).setHex(0x522a3e);
+  (sky.material.uniforms['uGlow']!.value as Color).setHex(0xd4763c);
+  (sky.material.uniforms['uAccent']!.value as Color).setHex(0x4b3478);
+  sky.material.uniforms['uCloudStrength']!.value = 0.36;
+  sky.material.uniforms['uStarStrength']!.value = 0.86;
+  // Hide the sky dome's default battle-arena panorama (`sky-zanarkand-dome`) so ONLY our iconic campfire skyline displays
+  if (sky.panorama) sky.panorama.mesh.visible = false;
 
   const campfireEnv = new SpiraStudioEnv('campfire');
   const origCampSky = sky.mesh.onBeforeRender;
@@ -619,29 +830,311 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   };
   group.add(sky.mesh);
 
-  // Calibrated twilight moonlight + sunset horizon rim + real-time 2048x2048 PCFSoftShadowMap
-  const moonKey = new DirectionalLight(0xb8d4ff, 1.48);
-  moonKey.position.set(-14, 20, 14);
-  moonKey.target.position.set(FIRE_X, 0.8, FIRE_Z - 1.0);
+  // Real 2026 UE5 shattered Art-Deco glass skyscrapers, collapsed Blitzball dome glowing with cyan Fayth conduits & volumetric sunset shafts!
+  const panorama = createSpiraPanoramaCyclorama('sky-zanarkand-campfire', {
+    radius: 106,
+    height: 46,
+    arcRadians: 1.32,
+    yawOffset: -0.31,
+    yOffset: 6.4,
+    exposure: 1.06,
+    zenithColor: 0x060514,
+    groundColor: 0x090710,
+    topFade: 0.16,
+    bottomFade: 0.10,
+    sideFade: 0.09,
+    shimmer: 0.48,
+  });
+  group.add(panorama.mesh);
+
+  // 1b. Dramatic Chiaroscuro Lighting — Warm Roaring Firelight vs. Deep Indigo Twilight & Cool Violet-Cyan Moonlight Rim
+  const moonKey = new DirectionalLight(0x8eb8ff, 1.36);
+  moonKey.position.set(-14, 19, -15);
+  moonKey.target.position.set(FIRE_X, 0.7, FIRE_Z - 0.8);
   moonKey.castShadow = true;
   moonKey.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
   moonKey.shadow.camera.near = 1;
   moonKey.shadow.camera.far = 52;
-  moonKey.shadow.camera.left = -10;
-  moonKey.shadow.camera.right = 10;
-  moonKey.shadow.camera.top = 10;
-  moonKey.shadow.camera.bottom = -10;
+  moonKey.shadow.camera.left = -11;
+  moonKey.shadow.camera.right = 11;
+  moonKey.shadow.camera.top = 11;
+  moonKey.shadow.camera.bottom = -11;
   moonKey.shadow.bias = -0.0005;
   moonKey.shadow.normalBias = 0.03;
 
-  const horizonRim = new DirectionalLight(0xff9c50, 1.55);
-  horizonRim.position.set(16, 11, -24);
-  const hemi = new HemisphereLight(0x768ad0, 0x362238, 0.90);
+  // Sunset twilight rim echoing the golden-violet shafts piercing the ruined Zanarkand towers
+  const horizonRim = new DirectionalLight(0xf28e4b, 1.12);
+  horizonRim.position.set(17, 10, -24);
+  // Restrained hemisphere fill preserves deep indigo chiaroscuro shadows on the unlit sides of Guardians & stone blocks
+  const hemi = new HemisphereLight(0x46588e, 0x160f1c, 0.42);
   group.add(moonKey, moonKey.target, horizonRim, hemi);
 
-  // 2. Glowing 3D Coal Ember Bed, Charred Cracked Logs, Weathered Hearth Stones & 9-Ribbon Volumetric Flames
+  // 2. Sculpted 3D Contoured Stone Ruin Plateau with Real 1024x1024 `pbr-zanarkand-stone` PBR Pack + Radial Charred Soot
+  const plateauPbr = trackMat(
+    createSpiraPbrMaterial('zanarkand-stone', {
+      repeatX: 8,
+      repeatY: 6,
+      normalScale: 1.35,
+      roughness: 0.96,
+      metalness: 0.06,
+      envMapIntensity: 0.30,
+    }),
+  );
+  plateauPbr.material.vertexColors = true;
+
+  const plateauGeo = trackGeo(new PlaneGeometry(46, 36, 96, 72));
+  plateauGeo.rotateX(-Math.PI / 2);
+  const pPos = plateauGeo.getAttribute('position');
+  const pCols = new Float32Array(pPos.count * 3);
+  const plateauCenterX = FIRE_X;
+  const plateauCenterZ = FIRE_Z - 2.0;
+
+  for (let i = 0; i < pPos.count; i++) {
+    const lx = pPos.getX(i);
+    const lz = pPos.getZ(i);
+    const wx = lx + plateauCenterX;
+    const wz = lz + plateauCenterZ;
+    const y = plateauHeightAt(wx, wz);
+    pPos.setY(i, y);
+
+    const distFire = Math.hypot(wx - FIRE_X, wz - FIRE_Z);
+    // Radial charred ash & soot darkening right under the campfire hearth
+    const sootFade = smoothstep(0.65, 2.55, distFire);
+    // Subtle weathering mottling across the chiseled flagstones
+    const mottle = 0.92 + 0.08 * Math.sin(wx * 1.15 + wz * 0.85) * Math.cos(wx * 0.62 - wz * 1.32);
+    // Canyon rim perimeter darkening melts the 3D stone plateau cleanly into the dark canyon foreground of the panorama
+    const rimDark = 1.0 - smoothstep(10.5, 20.5, distFire) * 0.68 - smoothstep(-6.0, -14.5, wz - FIRE_Z) * 0.42;
+    const shade = Math.max(0.18, rimDark) * mottle;
+
+    const rCol = (0.14 + 0.86 * sootFade) * shade;
+    const gCol = (0.11 + 0.89 * sootFade) * shade;
+    const bCol = (0.10 + 0.90 * sootFade) * (shade * (1.0 + (1.0 - Math.min(1, rimDark)) * 0.14));
+    pCols[i * 3] = Math.min(1, rCol);
+    pCols[i * 3 + 1] = Math.min(1, gCol);
+    pCols[i * 3 + 2] = Math.min(1, bCol);
+  }
+  plateauGeo.setAttribute('color', new BufferAttribute(pCols, 3));
+  plateauGeo.computeVertexNormals();
+
+  const stonePlateau = new Mesh(plateauGeo, plateauPbr.material);
+  stonePlateau.name = 'zanarkand:stone-plateau';
+  stonePlateau.position.set(plateauCenterX, 0, plateauCenterZ);
+  stonePlateau.receiveShadow = true;
+  stonePlateau.castShadow = false;
+  group.add(stonePlateau);
+
+  // 2a. High-Density 3D InstancedMesh Set Dressing — 160 Ruined Stone Rubble Chunks & Broken Fluted Columns
+  const rubblePbr = trackMat(
+    createSpiraPbrMaterial('zanarkand-stone', {
+      repeatX: 2,
+      repeatY: 2,
+      normalScale: 1.4,
+      roughness: 0.94,
+      metalness: 0.05,
+      envMapIntensity: 0.28,
+    }),
+  );
+
+  // Known Guardian positions & camera sightline guard so rubble & grass never clip feet or block the vista
+  const guardianClearSpots: ReadonlyArray<readonly [number, number, number]> = [
+    [FIRE_X - 1.48, FIRE_Z - 1.05, 1.10], // Auron
+    [FIRE_X + 0.12, FIRE_Z - 1.58, 1.05], // Yuna
+    [FIRE_X + 1.62, FIRE_Z - 0.72, 1.05], // Tidus
+    [FIRE_X - 2.18, FIRE_Z - 1.72, 1.10], // Wakka
+    [FIRE_X - 0.68, FIRE_Z - 2.28, 1.08], // Lulu
+    [FIRE_X + 1.92, FIRE_Z - 1.92, 1.02], // Rikku
+    [FIRE_X + 2.86, FIRE_Z - 1.15, 1.20], // Kimahri
+    [FIRE_X + 0.94, FIRE_Z + 0.48, 0.75], // Brotherhood
+    [FIRE_X - 1.10, FIRE_Z + 0.04, 0.75], // Katana
+    [FIRE_X - 0.78, FIRE_Z + 0.86, 0.65], // Blitzball
+    [FIRE_X + 0.42, FIRE_Z - 0.48, 0.65], // Yuna Staff
+  ];
+
+  const isInCamCorridor = (wx: number, wz: number, margin: number): boolean => {
+    // Keep clear view from baseCam (-2.15, 3.65) toward fire (2.4, -3.6) and flanking Guardians
+    if (wz > FIRE_Z + 0.6 && wz < 4.5 && wx > -3.8 && wx < 4.6) {
+      const t = Math.max(0, Math.min(1, ((wx + 2.15) * 4.55 + (wz - 3.65) * -7.25) / (4.55 * 4.55 + 7.25 * 7.25)));
+      const px = -2.15 + t * 4.55;
+      const pz = 3.65 - t * 7.25;
+      if (Math.hypot(wx - px, wz - pz) < margin) return true;
+    }
+    return false;
+  };
+
+  const isClearOfGuardians = (wx: number, wz: number, extraPad = 0): boolean => {
+    for (const [gx, gz, rad] of guardianClearSpots) {
+      if (Math.hypot(wx - gx, wz - gz) < rad + extraPad) return false;
+    }
+    return true;
+  };
+
+  const rubbleGeo = trackGeo(makeChiseledRubbleGeo());
+  const columnGeo = trackGeo(makeFlutedColumnGeo());
+  const rubbleCount = lowEffects ? 52 : 116;
+  const columnCount = lowEffects ? 20 : 44; // 116 + 44 = 160 instanced stone pieces!
+
+  const rubbleInst = new InstancedMesh(rubbleGeo, rubblePbr.material, rubbleCount);
+  rubbleInst.name = 'zanarkand:instanced-stone-rubble';
+  rubbleInst.castShadow = true;
+  rubbleInst.receiveShadow = true;
+
+  const columnInst = new InstancedMesh(columnGeo, rubblePbr.material, columnCount);
+  columnInst.name = 'zanarkand:instanced-fluted-columns';
+  columnInst.castShadow = true;
+  columnInst.receiveShadow = true;
+
+  const dressingRng = mulberry32(93026);
+  const tmpMat4 = new Matrix4();
+  const tmpPos = new Vector3();
+  const tmpQuat = new Quaternion();
+  const tmpScale = new Vector3();
+  const tmpColor = new Color();
+  const upAxis = new Vector3(0, 1, 0);
+  const tiltAxis = new Vector3(1, 0, 0);
+  const qYaw = new Quaternion();
+  const qTilt = new Quaternion();
+
+  // Populate 116 chiseled ruined stone rubble chunks framing the plateau rim & campfire flanks
+  let placedRubble = 0;
+  let attempts = 0;
+  while (placedRubble < rubbleCount && attempts < 2400) {
+    attempts++;
+    const ringBias = dressingRng();
+    const ang = dressingRng() * Math.PI * 2;
+    const rad = ringBias < 0.25 ? 3.55 + dressingRng() * 2.4 : 5.4 + Math.pow(dressingRng(), 0.78) * 10.6;
+    const wx = FIRE_X + Math.cos(ang) * rad * 1.18;
+    const wz = FIRE_Z + Math.sin(ang) * rad * 0.92;
+    if (Math.abs(wx - plateauCenterX) > 20.5 || Math.abs(wz - plateauCenterZ) > 15.5) continue;
+    if (isInCamCorridor(wx, wz, 2.35)) continue;
+    if (!isClearOfGuardians(wx, wz, 0.22)) continue;
+
+    const gy = plateauHeightAt(wx, wz);
+    const rearCenter = Math.abs(wx - FIRE_X) < 5.5 && wz < FIRE_Z - 4.0;
+    const baseSc = (ringBias < 0.25 ? 0.45 + dressingRng() * 0.55 : 0.65 + dressingRng() * 1.45) * (rearCenter ? 0.55 : 1.0);
+    const sx = baseSc * (0.75 + dressingRng() * 0.75);
+    const sy = baseSc * (0.48 + dressingRng() * 0.62);
+    const sz = baseSc * (0.72 + dressingRng() * 0.68);
+
+    tmpPos.set(wx, gy + sy * 0.16, wz);
+    qYaw.setFromAxisAngle(upAxis, dressingRng() * Math.PI * 2);
+    tiltAxis.set(dressingRng() - 0.5, 0, dressingRng() - 0.5).normalize();
+    qTilt.setFromAxisAngle(tiltAxis, (dressingRng() - 0.5) * 0.48);
+    tmpQuat.multiplyQuaternions(qYaw, qTilt);
+    tmpScale.set(sx, sy, sz);
+    tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+    rubbleInst.setMatrixAt(placedRubble, tmpMat4);
+
+    const tint = 0.62 + dressingRng() * 0.38;
+    tmpColor.setRGB(tint * 1.02, tint * 0.97, tint * 0.94);
+    rubbleInst.setColorAt(placedRubble, tmpColor);
+    placedRubble++;
+  }
+  rubbleInst.count = placedRubble;
+  rubbleInst.instanceMatrix.needsUpdate = true;
+  if (rubbleInst.instanceColor) rubbleInst.instanceColor.needsUpdate = true;
+  group.add(rubbleInst);
+
+  // Populate 44 broken fluted marble/stone column drums & toppled shafts framing the amphitheater flanks
+  let placedColumns = 0;
+  attempts = 0;
+  while (placedColumns < columnCount && attempts < 1800) {
+    attempts++;
+    // Favor left & right amphitheater flanks + mid-far ruins, keeping center skyline open
+    const side = placedColumns % 2 === 0 ? -1 : 1;
+    const wx = FIRE_X + side * (4.6 + dressingRng() * 12.2) + (dressingRng() - 0.5) * 2.2;
+    const wz = FIRE_Z - 7.8 + dressingRng() * 11.5;
+    const distFire = Math.hypot(wx - FIRE_X, wz - FIRE_Z);
+    if (distFire < 4.5 || distFire > 17.5) continue;
+    if (isInCamCorridor(wx, wz, 2.7)) continue;
+    if (!isClearOfGuardians(wx, wz, 0.45)) continue;
+
+    const gy = plateauHeightAt(wx, wz);
+    const toppled = dressingRng() < 0.54;
+    const radScale = 0.68 + dressingRng() * 0.82;
+    const heightScale = toppled ? 0.85 + dressingRng() * 1.05 : 0.65 + dressingRng() * 1.45;
+
+    if (toppled) {
+      tmpPos.set(wx, gy + radScale * 0.24, wz);
+      qYaw.setFromAxisAngle(upAxis, dressingRng() * Math.PI * 2);
+      qTilt.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * 0.47 + (dressingRng() - 0.5) * 0.16);
+      tmpQuat.multiplyQuaternions(qYaw, qTilt);
+    } else {
+      tmpPos.set(wx, gy + heightScale * 0.52, wz);
+      qYaw.setFromAxisAngle(upAxis, dressingRng() * Math.PI * 2);
+      tiltAxis.set(dressingRng() - 0.5, 0, dressingRng() - 0.5).normalize();
+      qTilt.setFromAxisAngle(tiltAxis, (dressingRng() - 0.5) * 0.22);
+      tmpQuat.multiplyQuaternions(qYaw, qTilt);
+    }
+    tmpScale.set(radScale, heightScale, radScale);
+    tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+    columnInst.setMatrixAt(placedColumns, tmpMat4);
+
+    const tint = 0.68 + dressingRng() * 0.34;
+    tmpColor.setRGB(tint * 1.04, tint * 0.99, tint * 0.96);
+    columnInst.setColorAt(placedColumns, tmpColor);
+    placedColumns++;
+  }
+  columnInst.count = placedColumns;
+  columnInst.instanceMatrix.needsUpdate = true;
+  if (columnInst.instanceColor) columnInst.instanceColor.needsUpdate = true;
+  group.add(columnInst);
+
+  // 2b. 420 Instanced Wind-Swaying Dry Twilight Grass Tufts Sprouting from Stone Cracks
+  const grassCount = lowEffects ? 180 : 420;
+  const grassGeo = trackGeo(makeGrassTuftGeo());
+  const grassSeeds = new Float32Array(grassCount * 3);
+  const grassMat = trackMat(
+    new ShaderMaterial({
+      vertexShader: GRASS_TUFT_VERT,
+      fragmentShader: GRASS_TUFT_FRAG,
+      side: DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uFirePos: { value: new Vector3(FIRE_X, 0, FIRE_Z) },
+        uFlicker: { value: 1.0 },
+      },
+    }),
+  );
+  const grassInst = new InstancedMesh(grassGeo, grassMat, grassCount);
+  grassInst.name = 'zanarkand:instanced-twilight-grass';
+  grassInst.frustumCulled = false;
+
+  const grassRng = mulberry32(93099);
+  let placedGrass = 0;
+  attempts = 0;
+  while (placedGrass < grassCount && attempts < 5500) {
+    attempts++;
+    const ang = grassRng() * Math.PI * 2;
+    const rad = 3.15 + Math.pow(grassRng(), 0.72) * 10.8;
+    const wx = FIRE_X + Math.cos(ang) * rad * 1.15;
+    const wz = FIRE_Z + Math.sin(ang) * rad * 0.92;
+    if (wz > 2.4 || wz < FIRE_Z - 9.8) continue;
+    // Keep foreground left menu zone completely free of grass so the 1K Zanarkand flagstones & menu read razor-clean
+    if (wx <= -0.85 && wz > FIRE_Z - 3.6) continue;
+    if (!isClearOfGuardians(wx, wz, -0.25)) continue;
+    if (Math.hypot(wx + 2.15, wz - 3.65) < 2.2) continue;
+
+    const gy = plateauHeightAt(wx, wz);
+    const sc = 0.68 + grassRng() * 0.78;
+    const hSc = sc * (0.72 + grassRng() * 0.42);
+    tmpPos.set(wx, gy - 0.015, wz);
+    tmpQuat.setFromAxisAngle(upAxis, grassRng() * Math.PI * 2);
+    tmpScale.set(sc, hSc, sc);
+    tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+    grassInst.setMatrixAt(placedGrass, tmpMat4);
+
+    grassSeeds[placedGrass * 3] = grassRng();
+    grassSeeds[placedGrass * 3 + 1] = grassRng();
+    grassSeeds[placedGrass * 3 + 2] = grassRng();
+    placedGrass++;
+  }
+  grassGeo.setAttribute('aGrassSeed', new InstancedBufferAttribute(grassSeeds, 3));
+  grassInst.count = placedGrass;
+  grassInst.instanceMatrix.needsUpdate = true;
+  group.add(grassInst);
+
+  // 3. Glowing 3D Coal Ember Bed, Charred Cracked Logs, Craggy Soot-Charred Hearth Stones, Volumetric Flames & Smoke Wisps
   const emberBedGeo = trackGeo(new PlaneGeometry(1.36, 1.36, 18, 18));
-  // Gently mound the coal ember bed upward in the center so it has real 3D charcoal mass
   const ebPos = emberBedGeo.getAttribute('position');
   for (let i = 0; i < ebPos.count; i++) {
     const lx = ebPos.getX(i);
@@ -666,7 +1159,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const coalBed = new Mesh(emberBedGeo, emberBedMat);
   coalBed.name = 'campfire:ember-bed';
   coalBed.rotation.x = -Math.PI / 2;
-  coalBed.position.set(FIRE_X, 0.02, FIRE_Z);
+  coalBed.position.set(FIRE_X, 0.012, FIRE_Z);
   group.add(coalBed);
 
   // 3D Pulsing Crimson-Orange Coal Chunks nestled inside the glowing ember mound
@@ -690,7 +1183,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     const chunk = new Mesh(coalChunkGeo, cm);
     chunk.position.set(
       FIRE_X + Math.cos(ang) * rad,
-      0.06 + (1.0 - rad / 0.48) * 0.09,
+      0.05 + (1.0 - rad / 0.48) * 0.09,
       FIRE_Z + Math.sin(ang) * rad,
     );
     chunk.rotation.set(coalRng() * 3.1, coalRng() * 3.1, coalRng() * 3.1);
@@ -698,19 +1191,18 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     group.add(chunk);
   }
 
-  // Sculpted Crossed Charred Cracked Firelogs (cast & receive real firelight shadows + glowing ember cracks!)
+  // Sculpted Crossed Charred Cracked Firelogs
   const charredLogMat = trackMat(
     new MeshStandardMaterial({
       map: charredTex.map,
       emissive: new Color(0xff6b1c),
       emissiveMap: charredTex.emissiveMap,
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.5,
       roughness: 0.92,
       metalness: 0.04,
     }),
   );
   const logGeo = trackGeo(new CylinderGeometry(0.056, 0.072, 0.92, 9, 5));
-  // Add organic gnarled bark surface displacement to the log geometry
   const lPos = logGeo.getAttribute('position');
   for (let i = 0; i < lPos.count; i++) {
     const vx = lPos.getX(i);
@@ -722,12 +1214,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   logGeo.computeVertexNormals();
 
   const logPlacements: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-    [0.0, 0.22, 0.14, 0.92, 0.24, 0.42],
-    [1.08, 0.24, 0.12, 0.88, 0.28, -0.36],
-    [2.15, 0.20, 0.15, 0.96, 0.22, 0.34],
-    [3.22, 0.25, 0.13, 0.86, 0.30, -0.38],
-    [4.28, 0.21, 0.16, 0.94, 0.24, 0.36],
-    [5.35, 0.23, 0.12, 0.90, 0.26, -0.32],
+    [0.0, 0.22, 0.13, 0.92, 0.24, 0.42],
+    [1.08, 0.24, 0.11, 0.88, 0.28, -0.36],
+    [2.15, 0.20, 0.14, 0.96, 0.22, 0.34],
+    [3.22, 0.25, 0.12, 0.86, 0.30, -0.38],
+    [4.28, 0.21, 0.15, 0.94, 0.24, 0.36],
+    [5.35, 0.23, 0.11, 0.90, 0.26, -0.32],
   ];
   for (let i = 0; i < logPlacements.length; i++) {
     const [ang, dist, y, lenScale, tiltIn, roll] = logPlacements[i]!;
@@ -741,10 +1233,11 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     group.add(log);
   }
 
-  // Ring of Craggy Weathered Volcanic Zanarkand Hearth Rocks around the firepit (cast radial firelight shadows!)
+  // Ring of Craggy Soot-Charred Hearth Cairn Stones textured with real `pbr-zanarkand-stone`
   const makeCraggyRockGeometry = (seed: number, radius: number): BufferGeometry => {
     const geo = new DodecahedronGeometry(radius, 1);
     const pos = geo.getAttribute('position');
+    const uvs = new Float32Array(pos.count * 2);
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
@@ -753,47 +1246,47 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       const nx = vx / len;
       const ny = vy / len;
       const nz = vz / len;
-      // Deterministic angular fracture displacement for irregular chiseled volcanic rock facets
       const f1 = Math.sin(nx * 5.2 + seed * 3.1) * Math.cos(nz * 4.7 - seed * 2.3);
-      const f2 = Math.sin((ny * 6.8 + nx * 4.3) + seed * 5.7) * 0.55;
+      const f2 = Math.sin(ny * 6.8 + nx * 4.3 + seed * 5.7) * 0.55;
       const f3 = Math.cos(nz * 9.1 - ny * 7.4 + seed * 1.9) * 0.28;
       const disp = 0.82 + (f1 * 0.24 + f2 * 0.18 + f3 * 0.14);
-      let px = vx * disp;
+      const px = vx * disp;
       let py = vy * disp;
-      let pz = vz * disp;
-      // Flatten underside so each rock embeds naturally into Zanarkand soil
+      const pz = vz * disp;
       if (py < -radius * 0.22) {
         py = -radius * 0.22 + (py + radius * 0.22) * 0.25;
       }
       pos.setXYZ(i, px, py, pz);
+      uvs[i * 2] = Math.atan2(nz, nx) / (Math.PI * 2) + 0.5;
+      uvs[i * 2 + 1] = ny * 0.5 + 0.5;
     }
+    geo.setAttribute('uv', new BufferAttribute(uvs, 2));
     geo.computeVertexNormals();
     return geo;
   };
 
-  const hearthRockColors = [0x26201f, 0x2e2725, 0x201b1b, 0x342c29];
-  const hearthRockMats = hearthRockColors.map((hex) =>
-    trackMat(
-      new MeshStandardMaterial({
-        color: hex,
-        roughness: 0.96,
-        metalness: 0.0,
-        flatShading: true,
-        envMapIntensity: 0.15,
-      }),
-    ),
+  const hearthStonePbr = trackMat(
+    createSpiraPbrMaterial('zanarkand-stone', {
+      repeatX: 1.4,
+      repeatY: 1.4,
+      normalScale: 1.55,
+      roughness: 0.97,
+      metalness: 0.02,
+      color: 0x4c403c,
+      envMapIntensity: 0.16,
+    }),
   );
   const stoneRng = mulberry32(92055);
-  const stoneCount = 11;
+  const stoneCount = 12;
   for (let i = 0; i < stoneCount; i++) {
-    const ang = (i / stoneCount) * Math.PI * 2 + (stoneRng() - 0.5) * 0.18;
+    const ang = (i / stoneCount) * Math.PI * 2 + (stoneRng() - 0.5) * 0.16;
     const rad = 0.64 + stoneRng() * 0.11;
-    const rockGeo = trackGeo(makeCraggyRockGeometry(i * 1.73 + 0.5, 0.13 + stoneRng() * 0.035));
-    const stone = new Mesh(rockGeo, hearthRockMats[i % hearthRockMats.length]!);
+    const rockGeo = trackGeo(makeCraggyRockGeometry(i * 1.73 + 0.5, 0.135 + stoneRng() * 0.038));
+    const stone = new Mesh(rockGeo, hearthStonePbr.material);
     stone.name = `campfire:hearth-stone-${i}`;
-    stone.position.set(FIRE_X + Math.cos(ang) * rad, 0.055 + stoneRng() * 0.025, FIRE_Z + Math.sin(ang) * rad);
+    stone.position.set(FIRE_X + Math.cos(ang) * rad, 0.05 + stoneRng() * 0.024, FIRE_Z + Math.sin(ang) * rad);
     stone.rotation.set((stoneRng() - 0.5) * 0.55, ang + stoneRng() * 1.2, (stoneRng() - 0.5) * 0.55);
-    stone.scale.set(0.92 + stoneRng() * 0.42, 0.62 + stoneRng() * 0.34, 0.84 + stoneRng() * 0.38);
+    stone.scale.set(0.95 + stoneRng() * 0.44, 0.64 + stoneRng() * 0.36, 0.86 + stoneRng() * 0.38);
     stone.castShadow = true;
     stone.receiveShadow = true;
     group.add(stone);
@@ -803,32 +1296,29 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     new MeshBasicMaterial({
       map: fireGlowTex,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.52,
       blending: AdditiveBlending,
       depthWrite: false,
     }),
   );
-  const glowPool = new Mesh(trackGeo(new PlaneGeometry(4.8, 4.8)), glowPoolMat);
+  const glowPool = new Mesh(trackGeo(new PlaneGeometry(4.6, 4.6)), glowPoolMat);
   glowPool.rotation.x = -Math.PI / 2;
-  glowPool.position.set(FIRE_X, -0.04, FIRE_Z);
+  glowPool.position.set(FIRE_X, 0.008, FIRE_Z);
   group.add(glowPool);
 
   // Volumetric 9-Ribbon Multi-Layered Procedural Turbulent GLSL Flame Tongues (ZERO HDR whiteout!)
   const flameGeo = trackGeo(new PlaneGeometry(1.02, 1.62, 8, 18));
   const flameMats: ShaderMaterial[] = [];
   const flameSpecs: ReadonlyArray<{ kind: 0 | 1 | 2; radius: number; y: number; yaw: number; scale: number; curl: number; phase: number }> = [
-    // Layer 0: Outer smoky-crimson normal-blended flame veil (3 wide tongues)
-    { kind: 0, radius: 0.16, y: 0.64, yaw: 0.2, scale: 1.06, curl: 0.24, phase: 0.4 },
-    { kind: 0, radius: 0.16, y: 0.60, yaw: 1.25, scale: 1.00, curl: -0.22, phase: 2.3 },
-    { kind: 0, radius: 0.16, y: 0.62, yaw: 2.30, scale: 1.02, curl: 0.20, phase: 4.1 },
-    // Layer 1: Mid primary tangerine-gold curling flame tongues (4 ribbons)
-    { kind: 1, radius: 0.11, y: 0.62, yaw: 0.0, scale: 0.96, curl: 0.32, phase: 1.1 },
-    { kind: 1, radius: 0.12, y: 0.58, yaw: 0.78, scale: 0.88, curl: -0.28, phase: 2.9 },
-    { kind: 1, radius: 0.11, y: 0.60, yaw: 1.57, scale: 0.92, curl: 0.30, phase: 4.7 },
-    { kind: 1, radius: 0.12, y: 0.56, yaw: 2.35, scale: 0.86, curl: -0.34, phase: 6.2 },
-    // Layer 2: Compact inner warm white-gold flame core (2 crossed tongues)
-    { kind: 2, radius: 0.03, y: 0.52, yaw: 0.45, scale: 0.72, curl: 0.18, phase: 0.8 },
-    { kind: 2, radius: 0.03, y: 0.50, yaw: 2.02, scale: 0.68, curl: -0.18, phase: 3.5 },
+    { kind: 0, radius: 0.16, y: 0.63, yaw: 0.2, scale: 1.06, curl: 0.24, phase: 0.4 },
+    { kind: 0, radius: 0.16, y: 0.59, yaw: 1.25, scale: 1.00, curl: -0.22, phase: 2.3 },
+    { kind: 0, radius: 0.16, y: 0.61, yaw: 2.30, scale: 1.02, curl: 0.20, phase: 4.1 },
+    { kind: 1, radius: 0.11, y: 0.61, yaw: 0.0, scale: 0.96, curl: 0.32, phase: 1.1 },
+    { kind: 1, radius: 0.12, y: 0.57, yaw: 0.78, scale: 0.88, curl: -0.28, phase: 2.9 },
+    { kind: 1, radius: 0.11, y: 0.59, yaw: 1.57, scale: 0.92, curl: 0.30, phase: 4.7 },
+    { kind: 1, radius: 0.12, y: 0.55, yaw: 2.35, scale: 0.86, curl: -0.34, phase: 6.2 },
+    { kind: 2, radius: 0.03, y: 0.51, yaw: 0.45, scale: 0.72, curl: 0.18, phase: 0.8 },
+    { kind: 2, radius: 0.03, y: 0.49, yaw: 2.02, scale: 0.68, curl: -0.18, phase: 3.5 },
   ];
   const activeFlameSpecs = lowEffects ? flameSpecs.filter((_, idx) => idx !== 2 && idx !== 6) : flameSpecs;
   for (let i = 0; i < activeFlameSpecs.length; i++) {
@@ -859,6 +1349,33 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     group.add(flame);
   }
 
+  // Soft Rising Volumetric Hearth Smoke Wisps curling gently aloft into the Zanarkand twilight
+  const smokeGeo = trackGeo(new PlaneGeometry(1.48, 3.25, 6, 16));
+  const smokeCount = lowEffects ? 2 : 3;
+  for (let i = 0; i < smokeCount; i++) {
+    const sm = trackMat(
+      new ShaderMaterial({
+        vertexShader: SMOKE_WISP_VERT,
+        fragmentShader: SMOKE_WISP_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: NormalBlending,
+        side: DoubleSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uPhase: { value: i * 2.15 + 0.6 },
+        },
+      }),
+    );
+    smokeMats.push(sm);
+    const smoke = new Mesh(smokeGeo, sm);
+    smoke.name = `campfire:volumetric-smoke-${i}`;
+    smoke.position.set(FIRE_X, 2.38, FIRE_Z);
+    smoke.rotation.y = (i / smokeCount) * Math.PI + 0.22;
+    smoke.renderOrder = 4;
+    group.add(smoke);
+  }
+
   // Rising convective campfire heat-haze shimmer wisps directly above the flames
   const heatMat = trackMat(
     new ShaderMaterial({
@@ -874,28 +1391,28 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   const heatGeo = trackGeo(new PlaneGeometry(1.18, 1.95, 4, 12));
   for (let i = 0; i < 2; i++) {
     const heat = new Mesh(heatGeo, heatMat);
-    heat.position.set(FIRE_X, 1.58, FIRE_Z);
+    heat.position.set(FIRE_X, 1.56, FIRE_Z);
     heat.rotation.y = i * (Math.PI * 0.5) + 0.35;
     group.add(heat);
   }
 
-  // Real-Time 2048x2048 PCFSoftShadowMap Flickering Hearth Light
-  const fireLight = new PointLight(0xff842e, 11.4, 24, 1.42);
+  // Real-Time 2048x2048 PCFShadowMap Roaring Hearth Firelight (vivid warm chiaroscuro key!)
+  const fireLight = new PointLight(0xff8b38, 13.2, 24, 1.42);
   fireLight.position.set(FIRE_X, 1.12, FIRE_Z);
   fireLight.castShadow = !lowEffects;
   if (!lowEffects) {
     fireLight.shadow.mapSize.set(2048, 2048);
     fireLight.shadow.camera.near = 0.22;
-    fireLight.shadow.camera.far = 16;
+    fireLight.shadow.camera.far = 18;
     fireLight.shadow.bias = -0.0005;
     fireLight.shadow.normalBias = 0.03;
   }
-  const cliffWarmBounce = new PointLight(0xff9c4c, 3.2, 26, 1.4);
-  cliffWarmBounce.position.set(FIRE_X - 0.8, 2.3, FIRE_Z + 3.6);
-  const brotherhoodGlint = new PointLight(0x6ae6ff, 3.2, 6.2, 1.5);
-  brotherhoodGlint.position.set(FIRE_X + 1.15, 1.05, FIRE_Z + 0.65);
+  const cliffWarmBounce = new PointLight(0xff9644, 1.85, 22, 1.5);
+  cliffWarmBounce.position.set(FIRE_X - 0.8, 2.1, FIRE_Z + 3.4);
+  const brotherhoodGlint = new PointLight(0x6ae6ff, 2.8, 6.2, 1.5);
+  brotherhoodGlint.position.set(FIRE_X + 1.15, 0.95, FIRE_Z + 0.65);
   const focusFireHighlight = new PointLight(0xff9b42, 0, 5.5, 1.45);
-  focusFireHighlight.position.set(FIRE_X, 1.4, FIRE_Z);
+  focusFireHighlight.position.set(FIRE_X, 1.35, FIRE_Z);
   group.add(fireLight, cliffWarmBounce, brotherhoodGlint, focusFireHighlight);
 
   // Invisible low-poly raycast hit proxy material for responsive Guardian & planted weapon selection
@@ -917,7 +1434,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     const a = sparkRng() * Math.PI * 2;
     const r = sparkRng() * 0.36;
     ePos[i * 3] = FIRE_X + Math.cos(a) * r;
-    ePos[i * 3 + 1] = 0.28;
+    ePos[i * 3 + 1] = 0.26;
     ePos[i * 3 + 2] = FIRE_Z + Math.sin(a) * r;
     eSeed[i * 3] = sparkRng();
     eSeed[i * 3 + 1] = sparkRng();
@@ -941,136 +1458,10 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   embers.frustumCulled = false;
   group.add(embers);
 
-  // 2a. Distant Ruined Zanarkand Skyline Silhouettes (Blitz-Stadium Arches, Shattered Spires & Twilight Clouds)
-  const skylineGroup = new Group();
-  skylineGroup.name = 'zanarkand:ruined-skyline';
-  const skylineSunDir = new Vector3(0.42, 0.26, -0.86).normalize();
-  const skylineNearMat = trackMat(
-    new ShaderMaterial({
-      vertexShader: ZANARKAND_SKYLINE_VERT,
-      fragmentShader: ZANARKAND_SKYLINE_FRAG,
-      side: DoubleSide,
-      uniforms: {
-        uBaseColor: { value: new Color(0x161026) },
-        uRimColor: { value: new Color(0xd87948) },
-        uHazeColor: { value: new Color(0x3a2244) },
-        uSunDir: { value: skylineSunDir.clone() },
-      },
-    }),
-  );
-  const skylineFarMat = trackMat(
-    new ShaderMaterial({
-      vertexShader: ZANARKAND_SKYLINE_VERT,
-      fragmentShader: ZANARKAND_SKYLINE_FRAG,
-      side: DoubleSide,
-      uniforms: {
-        uBaseColor: { value: new Color(0x201534) },
-        uRimColor: { value: new Color(0xe48952) },
-        uHazeColor: { value: new Color(0x4b2a4d) },
-        uSunDir: { value: skylineSunDir.clone() },
-      },
-    }),
-  );
-
-  // Iconic Colossal Ruined Zanarkand Blitz-Stadium Arches framing the twilight horizon
-  const buildRuinedBlitzArch = (x: number, y: number, z: number, radius: number, arcRad: number, yaw: number, tiltZ: number, mat: ShaderMaterial): void => {
-    const ag = new Group();
-    ag.position.set(x, y, z);
-    ag.rotation.y = yaw;
-    ag.rotation.z = tiltZ;
-
-    // Shattered primary outer stadium arch ring
-    const outerArch = new Mesh(trackGeo(new TorusGeometry(radius, radius * 0.068, 8, 36, arcRad)), mat);
-    ag.add(outerArch);
-    // Secondary inner broken ring rib
-    const innerArch = new Mesh(trackGeo(new TorusGeometry(radius * 0.84, radius * 0.036, 6, 28, arcRad * 0.82)), mat);
-    innerArch.rotation.z = 0.14;
-    ag.add(innerArch);
-
-    // Radial structural stadium rib struts connecting inner & outer arches
-    const ribCount = 6;
-    const ribGeo = trackGeo(new BoxGeometry(radius * 0.045, radius * 0.22, radius * 0.055));
-    for (let i = 1; i <= ribCount; i++) {
-      const a = (i / (ribCount + 1)) * arcRad * 0.84 + 0.08;
-      const rib = new Mesh(ribGeo, mat);
-      rib.position.set(Math.cos(a) * radius * 0.92, Math.sin(a) * radius * 0.92, 0);
-      rib.rotation.z = a - Math.PI * 0.5;
-      ag.add(rib);
-    }
-
-    // Slanted buttress legs anchoring the shattered stadium into the canyon mist
-    const legGeo = trackGeo(new BoxGeometry(radius * 0.16, radius * 0.72, radius * 0.18));
-    const legL = new Mesh(legGeo, mat);
-    legL.position.set(radius * 0.94, -radius * 0.26, 0);
-    legL.rotation.z = 0.16;
-    const legR = new Mesh(legGeo, mat);
-    legR.position.set(-radius * 0.82, -radius * 0.22, 0);
-    legR.rotation.z = -0.22;
-    ag.add(legL, legR);
-
-    skylineGroup.add(ag);
-  };
-
-  buildRuinedBlitzArch(28, 3.0, -108, 17.5, Math.PI * 0.78, -0.24, -0.06, skylineNearMat);
-  buildRuinedBlitzArch(-24, 1.5, -122, 15.0, Math.PI * 0.68, 0.32, 0.12, skylineFarMat);
-
-  // Shattered Art-Deco / Futuristic Zanarkand Skyscraper Spires spanning the twilight horizon
-  const spireSpecs: ReadonlyArray<readonly [number, number, number, number, number, boolean]> = [
-    // [x, z, width, height, shatterTilt, isFar]
-    [-64, -104, 7.2, 29, 0.08, false],
-    [-52, -112, 6.4, 36, -0.05, true],
-    [-40, -98, 5.8, 25, 0.11, false],
-    [-10, -118, 6.8, 31, -0.07, true],
-    [4, -114, 5.4, 24, 0.09, true],
-    [14, -104, 6.2, 28, -0.04, false],
-    [44, -100, 7.4, 38, 0.06, false],
-    [56, -110, 6.8, 32, -0.10, true],
-    [68, -96, 8.0, 27, 0.08, false],
-    [80, -108, 7.2, 34, -0.06, true],
-    [-76, -116, 8.5, 24, -0.09, true],
-    [-31, -108, 4.8, 22, 0.14, false],
-    [35, -116, 5.6, 30, -0.08, true],
-    [22, -124, 6.4, 35, 0.05, true],
-  ];
-  const unitBoxGeo = trackGeo(new BoxGeometry(1, 1, 1));
-  const spireTipGeo = trackGeo(new CylinderGeometry(0.06, 0.36, 1, 5));
-  for (let i = 0; i < spireSpecs.length; i++) {
-    const [sx, sz, sw, sh, tilt, isFar] = spireSpecs[i]!;
-    const mat = isFar ? skylineFarMat : skylineNearMat;
-    const tower = new Group();
-    tower.position.set(sx, -5.0, sz);
-
-    // Lower monolithic tower base
-    const baseBody = new Mesh(unitBoxGeo, mat);
-    baseBody.scale.set(sw, sh * 0.62, sw * 0.85);
-    baseBody.position.y = sh * 0.31;
-    tower.add(baseBody);
-
-    // Stepped upper setback tier with jagged shattered angle
-    const upperTier = new Mesh(unitBoxGeo, mat);
-    upperTier.scale.set(sw * 0.66, sh * 0.36, sw * 0.62);
-    upperTier.position.set((i % 2 === 0 ? 1 : -1) * sw * 0.10, sh * 0.72, 0);
-    upperTier.rotation.z = tilt;
-    tower.add(upperTier);
-
-    // Broken antenna spire needle rising from the shattered crown
-    const needle = new Mesh(spireTipGeo, mat);
-    needle.scale.set(sw * 0.24, sh * 0.28, sw * 0.24);
-    needle.position.set((i % 2 === 0 ? -1 : 1) * sw * 0.14, sh * 0.96, 0);
-    needle.rotation.z = tilt * 1.4;
-    tower.add(needle);
-
-    skylineGroup.add(tower);
-  }
-
-  // Drifting Twilight Sunset Clouds + Subtle Atmospheric Valley Mist behind the Guardians
+  // Subtle Drifting Atmospheric Valley Mist Veils behind the Guardians bridging the stone rim to the painted Zanarkand skyline
   const veilSpecs: ReadonlyArray<{ x: number; y: number; z: number; w: number; h: number; speed: number; opacity: number; lowHex: number; highHex: number }> = [
-    // Subtle twilight valley mist behind the 7 Guardians
-    { x: FIRE_X + 1.5, y: 1.6, z: FIRE_Z - 7.8, w: 28, h: 4.8, speed: 0.014, opacity: 0.16, lowHex: 0x5c3648, highHex: 0x302246 },
-    { x: FIRE_X + 4.0, y: 2.8, z: FIRE_Z - 16.0, w: 46, h: 7.4, speed: -0.010, opacity: 0.19, lowHex: 0x6e3a46, highHex: 0x2c1d42 },
-    // High-altitude drifting violet-amber twilight clouds framing the ruined Zanarkand skyline
-    { x: 12, y: 22, z: -130, w: 220, h: 28, speed: 0.006, opacity: 0.34, lowHex: 0xd47144, highHex: 0x3b2358 },
-    { x: -16, y: 31, z: -148, w: 260, h: 34, speed: -0.004, opacity: 0.28, lowHex: 0xb45c4c, highHex: 0x261844 },
+    { x: FIRE_X + 1.5, y: 1.3, z: FIRE_Z - 8.4, w: 30, h: 4.4, speed: 0.012, opacity: 0.13, lowHex: 0x46283c, highHex: 0x24193a },
+    { x: FIRE_X + 4.0, y: 2.2, z: FIRE_Z - 16.5, w: 48, h: 6.4, speed: -0.009, opacity: 0.15, lowHex: 0x582e40, highHex: 0x221638 },
   ];
   for (let i = 0; i < veilSpecs.length; i++) {
     const vs = veilSpecs[i]!;
@@ -1095,11 +1486,10 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     veil.name = `zanarkand:twilight-veil-${i}`;
     veil.position.set(vs.x, vs.y, vs.z);
     veil.renderOrder = 3;
-    skylineGroup.add(veil);
+    group.add(veil);
   }
-  group.add(skylineGroup);
 
-  // 2b. Yuna's Iconic Besaid Summoner Staff (sculpted PBR rosewood shaft, hammered gold crescent head & Fayth crystal orb)
+  // 3b. Yuna's Iconic Besaid Summoner Staff (planted firmly into the chiseled Zanarkand flagstones)
   const yunaStaff = new Group();
   yunaStaff.name = 'spira:yuna-summoner-staff';
   const staffWoodMat = trackMat(
@@ -1152,7 +1542,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   addStaffPart(new PlaneGeometry(0.055, 0.34, 2, 6), staffSilkMat, [-0.04, 1.32, 0.015], [0.08, 0.35, 0.24]);
   addStaffPart(new PlaneGeometry(0.042, 0.28, 2, 6), staffSilkMat, [0.035, 1.34, -0.015], [-0.06, -0.25, -0.20]);
 
-  yunaStaff.position.set(FIRE_X + 0.42, 0.14, FIRE_Z - 0.48);
+  yunaStaff.position.set(FIRE_X + 0.42, 0.0, FIRE_Z - 0.48);
   yunaStaff.rotation.set(0.05, -0.45, 0.12);
   yunaStaff.userData['campfireFocusId'] = 'staff';
   const staffHitProxy = new Mesh(trackGeo(new CylinderGeometry(0.15, 0.14, 1.78, 8)), hitProxyMat);
@@ -1162,80 +1552,11 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   yunaStaff.add(staffHitProxy);
   group.add(yunaStaff);
 
-  // 3. Stream Real Square Enix FFX HD Zanarkand Ruins Stage + Weapons + ALL 7 Guardians IN PARALLEL!
+  // 4. Stream Real Square Enix FFX HD Weapons + ALL 7 Guardians IN PARALLEL directly onto our 2026 PBR Stone Plaza!
   const base = spiraBaseUrl();
   void import('three/addons/loaders/GLTFLoader.js').then(async ({ GLTFLoader }) => {
     const loader = new GLTFLoader();
 
-    // 3a. Real FFX HD Zanarkand Ruins Campfire Stage (`stage-zkrn00.glb`)
-    const loadStage = async (): Promise<void> => {
-      const stageBytes = await fetchGlb(`${base}models-exp/spira-stages/stage-zkrn00.glb`);
-      if (!stageBytes || disposed) return;
-      try {
-        const gltf = await loader.parseAsync(stageBytes, '');
-        if (disposed) return;
-        const root = gltf.scene;
-        root.name = 'ffx-hd:stage-zkrn00';
-        root.rotation.x = Math.PI;
-        const ffxSky = root.getObjectByName('sky');
-        if (ffxSky) ffxSky.visible = false;
-
-        root.traverse((o) => {
-          const m = o as Mesh;
-          if (!m.isMesh) return;
-          m.frustumCulled = false;
-          m.receiveShadow = true;
-          // Enable real-time castShadow on ruined stone blocks, pillars & masonry props for dancing firelight shadows!
-          m.castShadow = true;
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          for (const mat of mats) {
-            const std = mat as MeshStandardMaterial;
-            if (std?.isMeshStandardMaterial) {
-              // Keep Zanarkand hillside dirt & ruined masonry authentically matte dusty stone (zero glossy patches!)
-              if (std.normalMap) std.normalMap.anisotropy = 8;
-              std.roughnessMap = null;
-              std.metalnessMap = null;
-              std.roughness = 0.94;
-              std.metalness = 0.02;
-              std.envMapIntensity = 0.22;
-              std.side = DoubleSide;
-              if (std.map) {
-                std.map.anisotropy = 8;
-                std.emissive.setRGB(0.028, 0.024, 0.038);
-                std.emissiveMap = std.map;
-                std.emissiveIntensity = 1.0;
-              }
-              patchSpiraStagePbr(std, 'campfire');
-            }
-          }
-        });
-
-        const pivot = new Group();
-        pivot.name = 'ffx-hd:stage-zkrn00-pivot';
-        const stageScale = 2.6;
-        root.scale.setScalar(stageScale);
-        root.updateMatrixWorld(true);
-        const hearth = root.getObjectByName('FBXASC057_0Shape');
-        if (hearth) {
-          const hb = new Box3().setFromObject(hearth);
-          const hc = hb.getCenter(new Vector3());
-          root.position.set(-hc.x, -hb.max.y + 0.22, -hc.z);
-        } else {
-          root.position.set(-1.43, -0.25, -5.72);
-        }
-        pivot.add(root);
-        pivot.position.set(FIRE_X, 0, FIRE_Z);
-        pivot.rotation.y = -0.98;
-        group.add(pivot);
-        loadedRoots.push(pivot);
-        stagePivotRef = pivot;
-        regroundHeroes();
-      } catch (e) {
-        console.warn('[title] failed to parse stage-zkrn00.glb:', e);
-      }
-    };
-
-    // 3b. Real Square Enix FFX HD Weapons beside the Campfire (Brotherhood, Auron's Katana, Wakka's Blitzball)
     const mountHdWeapon = async (
       weaponId: 'brotherhood' | 'katana' | 'blitzball',
       rel: string,
@@ -1297,7 +1618,6 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       }
     };
 
-    // 3c. Living Zanarkand Campfire Vigil: ALL 7 Square Enix FFX HD Guardians breathing quietly around the fire!
     const mountCampfireHero = async (
       id: 'tidus' | 'yuna' | 'auron' | 'wakka' | 'lulu' | 'kimahri' | 'rikku',
       x: number,
@@ -1378,7 +1698,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
 
         const wrapper = new Group();
         wrapper.name = `campfire-hero:${id}`;
-        wrapper.position.set(x, sampleGroundY(x, z, 0.14), z);
+        wrapper.position.set(x, plateauHeightAt(x, z), z);
         wrapper.rotation.y = yaw;
         wrapper.userData['campfireFocusId'] = id;
         wrapper.add(fit);
@@ -1407,23 +1727,20 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
           materials: heroMaterials,
           focusWeight: 0,
         });
-        regroundHeroes();
       } catch {
         // Non-fatal cosmetic campfire vigil cast
       }
     };
 
-    // Wave 1 (Simultaneous parallel fetch): Stage + Iconic Weapons + Lead Trio (Auron, Yuna, Tidus)
+    // Wave 1 (Simultaneous parallel fetch): Iconic Leaning Weapons + Lead Trio (Auron, Yuna, Tidus)
     await Promise.all([
-      loadStage(),
-      mountHdWeapon('brotherhood', 'models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.92, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
-      mountHdWeapon('katana', 'models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 1.04, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
-      mountHdWeapon('blitzball', 'models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.17, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
+      mountHdWeapon('brotherhood', 'models-exp/spira-hd/tidus-weapon.glb', [FIRE_X + 0.94, 0.80, FIRE_Z + 0.48], [0.06, 0.35, -Math.PI / 2 + 0.14], 0.094),
+      mountHdWeapon('katana', 'models-exp/spira-hd/auron-weapon.glb', [FIRE_X - 1.10, 0.92, FIRE_Z + 0.04], [-0.06, 0.28, -Math.PI / 2 - 0.12], 0.098),
+      mountHdWeapon('blitzball', 'models-exp/spira-hd/wakka-weapon.glb', [FIRE_X - 0.78, 0.14, FIRE_Z + 0.86], [0.24, 0.65, -0.18], 0.118),
       mountCampfireHero('auron', FIRE_X - 1.48, FIRE_Z - 1.05, 0.58, 1.80, 0.58, 1.5),
       mountCampfireHero('yuna', FIRE_X + 0.12, FIRE_Z - 1.58, 0.04, 1.58, 0.62, 0.8),
       mountCampfireHero('tidus', FIRE_X + 1.62, FIRE_Z - 0.72, -0.68, 1.72, 0.60, 0.0),
     ]);
-    regroundHeroes();
 
     // Wave 2 (Seamless background arrival): Complete the Full 7-Guardian Amphitheater Semicircle
     if (!disposed && !lowEffects) {
@@ -1433,11 +1750,10 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         mountCampfireHero('rikku', FIRE_X + 1.92, FIRE_Z - 1.92, -0.52, 1.54, 0.64, 1.9),
         mountCampfireHero('kimahri', FIRE_X + 2.86, FIRE_Z - 1.15, -0.92, 2.06, 0.54, 0.6),
       ]);
-      regroundHeroes();
     }
   });
 
-  // 4. Rising Golden & Cyan Spira Pyreflies + Soft Twilight Horizon Shafts
+  // 5. Rising Golden & Cyan Spira Pyreflies + Soft Twilight Horizon Shafts
   const pyreflies = new SpiraPyreflies({
     theme: 'title',
     count: lowEffects ? 100 : 255,
@@ -1449,8 +1765,8 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
   });
   group.add(pyreflies.points);
 
-  const shafts = createVolumetricShafts(0xffc07a, [
-    { pos: [18, -4, -74], radius: 7.5, height: 36, tiltZ: -0.25, opacity: 0.065 },
+  const shafts = createVolumetricShafts(0xffba70, [
+    { pos: [14, -4, -74], radius: 7.2, height: 34, tiltZ: -0.24, opacity: 0.055 },
   ]);
   const livingWorld = new SpiraLivingWorld({ theme: 'campfire', lowEffects });
   group.add(shafts.group, livingWorld.group);
@@ -1473,12 +1789,12 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
     id: 'zanarkand',
     label: 'Zanarkand Ruins · Campfire',
     group,
-    fogColor: 0x221734,
-    fogNear: 58,
-    fogFar: 330,
-    baseCam: new Vector3(-2.15, 2.08, 3.65),
-    baseLook: new Vector3(1.85, 1.05, -8.5),
-    orbitPivot: new Vector3(FIRE_X, 0.95, FIRE_Z - 0.5),
+    fogColor: 0x161026,
+    fogNear: 52,
+    fogFar: 280,
+    baseCam: new Vector3(-2.15, 2.02, 3.65),
+    baseLook: new Vector3(1.85, 1.02, -8.5),
+    orbitPivot: new Vector3(FIRE_X, 0.90, FIRE_Z - 0.5),
     setPointer(nx: number, ny: number): void {
       vortexTargetX = FIRE_X + nx * 4.2;
       vortexTargetY = 1.65 - ny * 1.45;
@@ -1490,6 +1806,7 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       updateSpiraStageTime(clock);
       updateBrotherhoodWater(clock);
       sky.update(clock);
+      panorama.update(clock);
       if (vortexEnergy > 0.005) {
         vortexEnergy = Math.max(0, vortexEnergy - dt * 0.45);
       }
@@ -1500,14 +1817,17 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       heatMat.uniforms['uTime']!.value = clock;
       emberMat.uniforms['uTime']!.value = clock;
       emberBedMat.uniforms['uTime']!.value = clock;
+      grassMat.uniforms['uTime']!.value = clock;
       for (const fm of flameMats) fm.uniforms['uTime']!.value = clock;
+      for (const sm of smokeMats) sm.uniforms['uTime']!.value = clock;
       for (const cm of coalChunkMats) cm.uniforms['uTime']!.value = clock;
       for (const vm of veilMats) vm.uniforms['uTime']!.value = clock;
       for (const mx of mixers) mx.update(dt);
 
       const flicker = 0.84 + Math.sin(clock * 8.4) * 0.12 + Math.cos(clock * 13.7) * 0.07 + Math.sin(clock * 21.3) * 0.04;
       emberBedMat.uniforms['uFlicker']!.value = flicker;
-      charredLogMat.emissiveIntensity = 1.15 + 0.55 * flicker;
+      grassMat.uniforms['uFlicker']!.value = flicker;
+      charredLogMat.emissiveIntensity = 1.2 + 0.55 * flicker;
 
       const focusFadeStep = 1 - Math.exp(-Math.max(dt, 0) * 5.5);
       let focusedSlot: CampfireHeroSlot | null = null;
@@ -1558,17 +1878,16 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
         const tz = focusedSlot.wrapper.position.z + (dz / len) * 0.82;
         focusFireHighlight.position.lerp(scratchVec.set(tx, ty, tz), focusFadeStep * 1.4);
       }
-      focusFireHighlight.intensity = focusLightStrength * (1.65 + 0.65 * flicker);
+      focusFireHighlight.intensity = focusLightStrength * (1.75 + 0.65 * flicker);
 
-      fireLight.intensity = 11.4 * flicker;
-      // Subtle dancing flame centroid makes sword, staff, stone & guardian shadows breathe dynamically across the ground!
+      fireLight.intensity = 13.2 * flicker;
       fireLight.position.set(
         FIRE_X + Math.sin(clock * 6.3) * 0.085,
         1.10 + Math.cos(clock * 9.1) * 0.065,
         FIRE_Z + Math.cos(clock * 5.7) * 0.075,
       );
-      glowPoolMat.opacity = 0.48 + 0.16 * flicker;
-      brotherhoodGlint.intensity = 2.6 + 0.60 * Math.sin(clock * 2.2);
+      glowPoolMat.opacity = 0.44 + 0.16 * flicker;
+      brotherhoodGlint.intensity = 2.4 + 0.55 * Math.sin(clock * 2.2);
     },
     dispose(): void {
       disposed = true;
@@ -1581,12 +1900,17 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       loadedRoots.length = 0;
       heroSlots.length = 0;
       coalChunkMats.length = 0;
+      smokeMats.length = 0;
       veilMats.length = 0;
+      rubbleInst.dispose();
+      columnInst.dispose();
+      grassInst.dispose();
       shadows.dispose();
       livingWorld.dispose();
       pyreflies.dispose();
       shafts.dispose();
       campfireEnv.dispose();
+      panorama.dispose();
       sky.dispose();
       charredTex.map.dispose();
       charredTex.emissiveMap.dispose();
@@ -1600,8 +1924,8 @@ export function buildZanarkandCampfireVista(lowEffects = false): TitleVistaHandl
       hemi.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
-      delete group.userData['campfireBackdrop'];
       group.removeFromParent();
+      group.clear();
     },
   };
 }

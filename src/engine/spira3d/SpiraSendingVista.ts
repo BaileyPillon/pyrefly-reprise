@@ -1,23 +1,18 @@
 /**
  * Kilika Bay · The Sending — 4th Live 3D Title Screen Vista (`src/engine/spira3d/SpiraSendingVista.ts`).
  *
- * Release 92 10x Hero Environment Overhaul:
- *  - 2026 Gerstner + Dual-Octave FBM Normal-Mapped Moonlit Ocean Shader (`Reflector` + animated
- *    wave-normal planar reflection distortion, broken silver moon-path specular glints, deep
- *    emerald-indigo Fresnel absorption, pier/torii water-contact foam, and crisp turquoise-gold
- *    interactive Sending concentric ripples — ZERO HDR whiteout)
- *  - Multi-layered procedural FBM-displaced jagged volcanic mountain ridge silhouettes (3 depth
- *    layers with craggy peaks, cliff terraces, animated coastal mist bands, and warm twinkling
- *    distant Kilika cliff-village lights along the far shoreline)
- *  - Crafted floating Kilika wooden water-lanterns (lacquered cedar square raft, 4 corner frame
- *    posts, overhanging miniature pagoda roof cap, translucent rice-paper shade with custom GLSL
- *    internal flickering candle-flame gradient, and dancing warm radial water reflection rings)
- *  - Ornate weathered Kilika Shrine Torii Archways (curved upward kasagi eave, secondary shimaki
- *    beam, nuki tie-beam with bronze collar rings & central gakuzuka shrine plaque, tapered
- *    weathered vermilion-umber wood columns, mossy wet piling bases with water-contact rings,
- *    crafted hanging shrine lanterns) & weathered planked wooden jetty with moored rope posts
- *  - Authentic Square Enix FFX HD Yuna (`models-exp/spira-hd/yuna.glb`) + Summoner Staff
- *    (`yuna-weapon.glb`) shaded matte-filmic with cool silver moonlit rim & 2048x2048 shadows
+ * Release 93 — Photorealistic 2026 Spira 10x Breakthrough:
+ *  - Seamless curved 3D UE5-grade Kilika Bay panorama cyclorama (`sky-kilika-bay`: mist-shrouded
+ *    jungle volcanic islands, warm glowing Kilika cliffside stilt-village lights, silver-rimmed
+ *    monsoon clouds & luminous full moon) meeting our real-time 3D Gerstner ocean seamlessly at
+ *    the horizon AND reflecting live across animated ocean ripples via planar `Reflector`
+ *  - Real 1024x1024 `pbr-kilika-wood` (Albedo + Normal + Roughness) applied to the ornate Kilika
+ *    Shrine Torii Gates & planked cedar jetty — weathered peeling vermilion lacquer, aged cedar
+ *    grain, iron nails & mossy coastal seams popping crisply in silver moonlight
+ *  - Wind-swaying dark-crimson shrine banners rippling gently in the nocturnal sea breeze on both
+ *    Torii archways + 140 floating luminous Sending petals / spirit motes skimming across the bay
+ *  - Crafted floating Kilika wooden water-lanterns, authentic matte-filmic FFX HD Yuna + Summoner
+ *    Staff, interactive water-click / `Space` Sending pulse (ZERO whiteout) & 2048px `PCFShadowMap`
  */
 
 import {
@@ -65,6 +60,7 @@ import { disposeSkeletonsUnder } from '../skeletons.ts';
 import { computePosedBox } from './Spira3dStage.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { patchSpiraPbr, SpiraStudioEnv } from './SpiraCharacterLook.ts';
+import { createSpiraPanoramaCyclorama, createSpiraPbrMaterial } from './SpiraPbrTextures.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
 import { createSpiraSkyDome } from './SpiraSkyDomes.ts';
 import type { TitleVistaHandle } from './ZanarkandCampfireBackdrop.ts';
@@ -292,90 +288,120 @@ const KILIKA_WATER_FRAG = /* glsl */ `
     vec3 footTint = mix(cyanCol, goldCol, 0.28 + 0.18 * sin(uTime * 1.4 - dy * 1.8));
     vec3 pulseTint = mix(cyanCol, goldCol, clamp(0.45 + 0.35 * sin(uTime * 3.2 - dy * 2.2), 0.0, 1.0));
 
-    float edgeFade = 1.0 - smoothstep(0.72, 1.0, normR);
-    vec3 col = mix(waterBody, refl * 0.68 + waterBody * 0.14, fresnel * (0.38 + 0.62 * edgeFade));
-    col += moonPath * 0.72;
+    float edgeFade = 1.0 - smoothstep(0.76, 1.0, normR);
+    vec3 col = mix(waterBody, refl * 0.78 + waterBody * 0.12, fresnel * (0.44 + 0.56 * edgeFade));
+    col += moonPath * 0.76;
     col += foamCol;
     col += footTint * footShimmer * 0.42;
     col += pulseTint * clamp(pulseGlow, 0.0, 0.85) * 0.48;
 
-    // Smooth atmospheric blend into the dark night bay horizon fog
-    col = mix(horizonMist * 0.44, col, 0.24 + 0.76 * edgeFade);
+    // Smooth atmospheric blend into the dark night bay horizon meeting the Kilika panorama seamlessly
+    col = mix(horizonMist * 0.36, col, 0.22 + 0.78 * edgeFade);
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-const VOLCANIC_RIDGE_VERT = /* glsl */ `
-  varying vec3 vWorldPos;
-  varying vec3 vNormalW;
-  varying float vElev;
-  varying float vU;
-  attribute float aElev;
+const SHRINE_BANNER_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  varying vec2 vUv;
+  varying float vFold;
+
   void main() {
-    vElev = aElev;
-    vU = uv.x;
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldPos = wp.xyz;
-    vNormalW = normalize(mat3(modelMatrix) * normal);
-    gl_Position = projectionMatrix * viewMatrix * wp;
+    vUv = uv;
+    vec3 p = position;
+    // Banner pinned along top edge (uv.y = 1.0), fluttering softly in the Kilika sea breeze toward the hem
+    float hang = 1.0 - clamp(uv.y, 0.0, 1.0);
+    float flex = pow(hang, 1.45);
+    float wave1 = sin(uTime * 2.15 - hang * 4.8 + uPhase + p.x * 2.4) * 0.14 * flex;
+    float wave2 = cos(uTime * 3.60 - hang * 8.2 + uPhase * 1.4) * 0.045 * flex;
+    float breezePush = (0.06 + 0.04 * sin(uTime * 0.95 + uPhase)) * flex;
+    p.z += wave1 + wave2 + breezePush;
+    p.x += sin(uTime * 1.65 - hang * 3.2 + uPhase) * 0.045 * flex;
+    vFold = (wave1 + wave2) * 3.8;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
 `;
 
-const VOLCANIC_RIDGE_FRAG = /* glsl */ `
-  uniform vec3 uBaseColor;
-  uniform vec3 uCrestColor;
-  uniform vec3 uMistColor;
-  uniform vec3 uMoonDir;
-  uniform float uDepthFog;
-  varying vec3 vWorldPos;
-  varying vec3 vNormalW;
-  varying float vElev;
-  varying float vU;
-
-  float vHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float vNoise(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(vHash(i), vHash(i + vec2(1.0, 0.0)), u.x),
-      mix(vHash(i + vec2(0.0, 1.0)), vHash(i + vec2(1.0, 1.0)), u.x),
-      u.y
-    );
-  }
-  float vFbm(vec2 p) {
-    float v = 0.0; float a = 0.52;
-    for (int i = 0; i < 4; i++) {
-      v += a * vNoise(p);
-      p = p * 2.12 + vec2(3.1, 1.7);
-      a *= 0.48;
-    }
-    return v;
-  }
+const SHRINE_BANNER_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  varying float vFold;
 
   void main() {
-    // Procedural craggy volcanic basalt strata + forested cliff-ledge micro-detail (no smooth clay shading!)
-    vec2 rockUv = vec2(vWorldPos.x * 0.14, vWorldPos.y * 0.28);
-    float strata = vFbm(vec2(rockUv.x * 1.4, rockUv.y * 3.2));
-    float crag = vFbm(rockUv * 3.8 + vec2(strata * 1.2, 0.0));
-    float cliffRibs = smoothstep(0.32, 0.78, crag * 0.65 + strata * 0.35);
+    // Weathered dark-crimson Kilika shrine silk with subtle woven grain & antique gold border trim
+    float weave = 0.92 + 0.08 * sin(vUv.x * 46.0) * sin(vUv.y * 92.0);
+    float edgeBorder = smoothstep(0.08, 0.03, vUv.x) + smoothstep(0.92, 0.97, vUv.x);
+    float hemBand = smoothstep(0.11, 0.06, vUv.y) * (1.0 - smoothstep(0.05, 0.02, vUv.y));
+    float topBand = smoothstep(0.93, 0.97, vUv.y);
+    float crestRing = smoothstep(0.038, 0.012, abs(length((vUv - vec2(0.5, 0.56)) * vec2(1.0, 2.2)) - 0.18));
+    float goldTrim = clamp(edgeBorder * 0.45 + hemBand * 0.90 + topBand * 0.65 + crestRing * 0.72, 0.0, 1.0);
 
-    vec3 N = normalize(vNormalW + vec3((crag - 0.5) * 0.42, (strata - 0.5) * 0.28, 0.0));
-    vec3 L = normalize(uMoonDir);
-    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 crimsonDark = vec3(0.16, 0.025, 0.035);
+    vec3 crimsonMid = vec3(0.38, 0.055, 0.072);
+    vec3 goldSilk = vec3(0.66, 0.50, 0.24);
 
-    float ndotl = max(dot(N, L), 0.0);
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8) * smoothstep(0.45, 1.0, vElev);
-    float crestMoon = smoothstep(0.62, 1.0, vElev) * (0.25 + 0.75 * ndotl) * (0.65 + 0.35 * cliffRibs);
+    float shade = clamp(0.68 + vFold * 0.55 + (1.0 - vUv.y) * 0.12, 0.35, 1.15);
+    vec3 baseCol = mix(crimsonDark, crimsonMid, clamp(0.45 + vUv.y * 0.45, 0.0, 1.0));
+    vec3 col = mix(baseCol, goldSilk, goldTrim * 0.78) * weave * shade;
+    // Cool silver moonlit sheen along outer cloth folds
+    col += vec3(0.12, 0.20, 0.30) * max(0.0, vFold) * 0.35;
 
-    vec3 col = mix(uBaseColor * (0.72 + 0.45 * cliffRibs), uCrestColor, clamp(vElev * 0.48 + ndotl * 0.26, 0.0, 1.0));
-    col += vec3(0.20, 0.42, 0.68) * (rim * 0.22 + crestMoon * 0.20);
+    // Tapered swallowtail notch at the very bottom hem for authentic ceremonial shrine banner silhouette
+    float notch = step(0.035, vUv.y + abs(vUv.x - 0.5) * 0.16);
+    if (notch < 0.5) discard;
+    gl_FragColor = vec4(col, 0.96);
+  }
+`;
 
-    // Coastal base mist hugging the shoreline + atmospheric depth perspective
-    float baseMist = (1.0 - smoothstep(0.0, 0.36, vElev)) * 0.52;
-    float edgeSoft = smoothstep(0.0, 0.08, vU) * (1.0 - smoothstep(0.92, 1.0, vU));
-    col = mix(col, uMistColor, clamp(baseMist + uDepthFog * 0.54, 0.0, 0.84));
-    float alpha = clamp(edgeSoft * 1.15, 0.0, 1.0);
-    if (alpha < 0.02) discard;
-    gl_FragColor = vec4(col, alpha);
+const SKIM_PETAL_VERT = /* glsl */ `
+  uniform float uTime;
+  attribute vec3 aSeed;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vSpin;
+
+  void main() {
+    vec3 p = position;
+    // Soft sea-breeze drift skimming gracefully across the moonlit bay water surface
+    float driftAng = aSeed.x * 6.2831853 + uTime * (0.045 + aSeed.y * 0.035);
+    float sway = 0.55 + aSeed.z * 0.85;
+    p.x += sin(uTime * (0.28 + aSeed.y * 0.22) + aSeed.x * 19.0) * sway + cos(driftAng) * 0.45;
+    p.z += cos(uTime * (0.24 + aSeed.z * 0.20) + aSeed.y * 17.0) * sway;
+    // Gentle hover skimming 0.06m..0.46m above the Gerstner bay ripples
+    p.y = 0.08 + aSeed.z * 0.34 + sin(uTime * (1.25 + aSeed.x * 1.1) + aSeed.y * 28.0) * 0.065;
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float dist = max(2.0, -mv.z);
+    gl_PointSize = clamp((10.0 + aSeed.x * 11.0) * (10.5 / dist), 2.4, 15.0);
+    float twinkle = 0.58 + 0.42 * sin(uTime * (1.8 + aSeed.z * 2.4) + aSeed.x * 36.0);
+    vAlpha = twinkle * (1.0 - smoothstep(28.0, 52.0, dist)) * 0.84;
+    vColor = aColor;
+    vSpin = aSeed.x * 6.2831 + uTime * (0.65 + aSeed.y * 0.7);
+  }
+`;
+
+const SKIM_PETAL_FRAG = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vSpin;
+
+  void main() {
+    vec2 uv = gl_PointCoord - vec2(0.5);
+    float c = cos(vSpin);
+    float s = sin(vSpin);
+    vec2 ruv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
+    // Elongated luminous Sending petal silhouette + soft ethereal spirit aura
+    vec2 petalUv = vec2(ruv.x * 1.65, ruv.y * 0.95);
+    float dPetal = length(petalUv) * 2.0;
+    float dAura = length(uv) * 2.0;
+    if (dAura > 1.0) discard;
+    float petalCore = smoothstep(0.95, 0.12, dPetal) * 0.78;
+    float softGlow = exp(-dAura * dAura * 4.2) * 0.44;
+    float lum = petalCore + softGlow;
+    vec3 col = mix(vColor, vec3(0.95, 0.94, 0.86), clamp(petalCore * 0.38, 0.0, 0.38));
+    gl_FragColor = vec4(col * 0.88, clamp(lum * vAlpha, 0.0, 0.76));
   }
 `;
 
@@ -735,27 +761,8 @@ const LOTUS_HALO_FRAG = /* glsl */ `
   }
 `;
 
-const MOON_DISC_FRAG = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    float r = length(vUv);
-    if (r > 1.0) discard;
-    float disc = smoothstep(0.38, 0.32, r);
-    // Subtle lunar mare shading inside the moon disc
-    float mare = sin(vUv.x * 11.0 + 1.2) * cos(vUv.y * 9.0 - 0.6) * 0.06;
-    float innerHalo = exp(-r * r * 6.5) * 0.34;
-    float outerHalo = exp(-r * r * 2.2) * 0.12;
-    vec3 coreCol = vec3(0.90, 0.95, 1.0) * (1.0 - mare * disc);
-    vec3 haloCol = vec3(0.32, 0.66, 0.92);
-    vec3 col = mix(haloCol, coreCol, clamp(disc + innerHalo * 0.45, 0.0, 1.0));
-    float alpha = clamp(disc * 0.90 + innerHalo + outerHalo, 0.0, 0.86);
-    if (alpha < 0.008) discard;
-    gl_FragColor = vec4(col * 0.88, alpha);
-  }
-`;
-
 // ---------------------------------------------------------------------------
-// Procedural Geometry Builders (Volcanic Ridges, Curved Torii Beams, Ribbons)
+// Procedural Geometry Builders (Curved Torii Beams, Helix Ribbons)
 // ---------------------------------------------------------------------------
 
 function mulberry32(seed: number): () => number {
@@ -766,129 +773,6 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function hash1d(n: number): number {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
-
-function noise1d(x: number): number {
-  const i = Math.floor(x);
-  const f = x - i;
-  const u = f * f * (3 - 2 * f);
-  return hash1d(i) * (1 - u) + hash1d(i + 1) * u;
-}
-
-/** Multi-octave ridged FBM noise with craggy volcanic peaks and cliff terraces. */
-function ridgedVolcanicFbm(x: number, seed: number): number {
-  let sum = 0;
-  let amp = 0.54;
-  let freq = 1.0;
-  let weight = 1.0;
-  for (let o = 0; o < 5; o++) {
-    const n = noise1d(x * freq + seed * 17.3 + o * 11.7);
-    let ridge = 1.0 - Math.abs(n * 2.0 - 1.0);
-    ridge = ridge * ridge * weight;
-    weight = Math.min(1.0, Math.max(0.25, ridge * 1.45));
-    sum += ridge * amp;
-    freq *= 2.18;
-    amp *= 0.48;
-  }
-  return sum;
-}
-
-interface VolcanicRidgeOpts {
-  readonly xStart: number;
-  readonly xEnd: number;
-  readonly zBase: number;
-  readonly zArc: number;
-  readonly maxHeight: number;
-  readonly depthThickness: number;
-  readonly seed: number;
-  readonly segsX: number;
-  readonly segsY: number;
-  readonly channelDipX?: number;
-  readonly channelDipWidth?: number;
-  readonly terraceSteps?: number;
-}
-
-/**
- * Builds a procedural 3D FBM-displaced jagged volcanic mountain ridge silhouette mesh
- * with stepped coastal cliff terraces, forward crag buttresses, and vertex elevation weights.
- */
-function buildVolcanicRidgeGeometry(opts: VolcanicRidgeOpts): BufferGeometry {
-  const { segsX, segsY, xStart, xEnd, zBase, zArc, maxHeight, depthThickness, seed } = opts;
-  const cols = segsX + 1;
-  const rows = segsY + 1;
-  const positions = new Float32Array(cols * rows * 3);
-  const uvs = new Float32Array(cols * rows * 2);
-  const elevAttr = new Float32Array(cols * rows);
-  const indices: number[] = [];
-
-  const terraceSteps = opts.terraceSteps ?? 4.5;
-
-  for (let ix = 0; ix < cols; ix++) {
-    const u = ix / segsX;
-    const x = xStart + (xEnd - xStart) * u;
-    const env = Math.sin(u * Math.PI);
-    const endTaper = Math.pow(Math.max(0, env), 0.55);
-
-    // Optional open-bay channel dip so the moon & reflection stay dramatically framed
-    let channelMask = 1.0;
-    if (opts.channelDipX !== undefined && opts.channelDipWidth !== undefined) {
-      const dx = (x - opts.channelDipX) / opts.channelDipWidth;
-      channelMask = 1.0 - 0.78 * Math.exp(-dx * dx);
-    }
-
-    const crag = ridgedVolcanicFbm(u * 4.6, seed);
-    const shoulder = noise1d(u * 3.1 + seed * 4.2) * 0.36;
-    const secondaryCrag = ridgedVolcanicFbm(u * 8.4 + 2.3, seed + 7) * 0.22;
-    // Soft-clamp upper peaks smoothly so volcanic caldera ridges never poke into needle-sharp pyramid spikes
-    const shaped = Math.min(1.04, 0.16 + crag * 0.68 + shoulder + secondaryCrag);
-    const rawH = shaped * endTaper * channelMask * maxHeight;
-
-    // Gentle stepped volcanic cliff terrace profile
-    const terraced = rawH * 0.78 + (Math.floor(rawH * terraceSteps / Math.max(1, maxHeight)) / terraceSteps) * maxHeight * 0.22;
-    const ridgeTopY = Math.max(0.25, terraced);
-    const arcZ = zBase + Math.pow((u - 0.5) * 2.0, 2.0) * zArc;
-
-    for (let iy = 0; iy < rows; iy++) {
-      const v = iy / segsY;
-      const idx = iy * cols + ix;
-      // Forward cliff-face crag protrusion + coastal talus foot extending toward the bay
-      const faceNoise = (noise1d(u * 19.0 + v * 7.3 + seed * 5.1) - 0.5) * 2.0;
-      const buttress = Math.sin(u * 23.0 + seed * 3.0) * (1.0 - v) * 0.55;
-      const cliffStep = Math.sin(v * Math.PI * terraceSteps) * 0.24 * (1.0 - v * 0.5);
-      const z = arcZ + (1.0 - v) * depthThickness + (faceNoise * 0.9 + buttress + cliffStep) * (depthThickness * 0.28);
-      const y = -0.35 + v * (ridgeTopY + 0.35);
-
-      positions[idx * 3] = x;
-      positions[idx * 3 + 1] = y;
-      positions[idx * 3 + 2] = z;
-      uvs[idx * 2] = u;
-      uvs[idx * 2 + 1] = v;
-      elevAttr[idx] = v;
-    }
-  }
-
-  for (let iy = 0; iy < segsY; iy++) {
-    for (let ix = 0; ix < segsX; ix++) {
-      const a = iy * cols + ix;
-      const b = a + 1;
-      const c = a + cols;
-      const d = c + 1;
-      indices.push(a, b, d, a, d, c);
-    }
-  }
-
-  const geo = new BufferGeometry();
-  geo.setAttribute('position', new BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new BufferAttribute(uvs, 2));
-  geo.setAttribute('aElev', new BufferAttribute(elevAttr, 1));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
 }
 
 /** Builds a gracefully upward-curved Shinto/Kilika Torii kasagi or shimaki crossbeam. */
@@ -969,6 +853,7 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   const mistMats: ShaderMaterial[] = [];
   const pilingRingMats: ShaderMaterial[] = [];
   const shrineLanternPaperMats: ShaderMaterial[] = [];
+  const bannerMats: ShaderMaterial[] = [];
 
   const trackGeo = <T extends BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -988,19 +873,20 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   const yunaBaseYaw = -0.34;
   let castReturnTimer = 0;
 
-  const moonDirection = new Vector3(0.18, 0.32, -0.93).normalize();
+  // Aligned directly with the painted full moon in `sky-kilika-bay` so real-time ocean moon-path glints lead straight to it
+  const moonDirection = new Vector3(0.03, 0.22, -0.97).normalize();
 
-  // 1. Deep Indigo-Navy Starry Moonlit Kilika Night Sky Dome + Macalania Studio IBL
+  // 1. Deep Indigo-Navy Starry Moonlit Kilika Night Sky Dome + 2026 UE5 Kilika Bay Panorama Cyclorama + Studio IBL
   const sky = createSpiraSkyDome('macalania-aurora', 400);
   (sky.material.uniforms['uTop']!.value as Color).setHex(0x010410);
   (sky.material.uniforms['uMid']!.value as Color).setHex(0x050e28);
-  (sky.material.uniforms['uHorizon']!.value as Color).setHex(0x0d2648);
-  (sky.material.uniforms['uGlow']!.value as Color).setHex(0x286284);
+  (sky.material.uniforms['uHorizon']!.value as Color).setHex(0x0c2240);
+  (sky.material.uniforms['uGlow']!.value as Color).setHex(0x265c7e);
   (sky.material.uniforms['uAccent']!.value as Color).setHex(0x8fd6f2);
   (sky.material.uniforms['uSunDir']!.value as Vector3).copy(moonDirection);
   sky.material.uniforms['uStarStrength']!.value = 0.94;
   sky.material.uniforms['uSwirlStrength']!.value = 0.08;
-  sky.material.uniforms['uCloudStrength']!.value = 0.22;
+  sky.material.uniforms['uCloudStrength']!.value = 0.18;
 
   const studioEnv = new SpiraStudioEnv('macalania');
   const origSkyBefore = sky.mesh.onBeforeRender;
@@ -1011,26 +897,28 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   };
   group.add(sky.mesh);
 
-  // Crisp Luminous Spiran Moon elevated in the dark starry Kilika night sky
-  const moonMat = trackMat(
-    new ShaderMaterial({
-      vertexShader: LOTUS_HALO_VERT,
-      fragmentShader: MOON_DISC_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      side: DoubleSide,
-    }),
-  );
-  const moonMesh = new Mesh(trackGeo(new PlaneGeometry(8.8, 8.8)), moonMat);
-  moonMesh.name = 'kilika:moon';
-  moonMesh.position.set(14.5, 20.5, -62);
-  moonMesh.lookAt(-2.6, 1.85, 7.6);
-  group.add(moonMesh);
+  // Real 2026 UE5 mist-shrouded jungle volcanic islands, warm glowing Kilika cliffside stilt-village lights,
+  // silver-rimmed monsoon clouds & luminous full moon — meets the Gerstner bay water seamlessly at y = 0
+  // and reflects live across the animated ocean ripples via our planar Reflector!
+  const panorama = createSpiraPanoramaCyclorama('sky-kilika-bay', {
+    radius: 82,
+    height: 44,
+    arcRadians: 1.38,
+    yawOffset: -0.29,
+    yOffset: 4.9,
+    exposure: 1.08,
+    zenithColor: 0x010410,
+    groundColor: 0x030b1a,
+    topFade: 0.15,
+    bottomFade: 0.06,
+    sideFade: 0.09,
+    shimmer: 0.44,
+  });
+  group.add(panorama.mesh);
 
-  // 2. Calibrated Moonlit Night Bay Lighting + Real-Time 2048x2048 Shadows & Cool Silver Rim
-  const moonKey = new DirectionalLight(0xa4d8ff, 1.48);
-  moonKey.position.set(12, 22, -20);
+  // 2. Calibrated Moonlit Night Bay Lighting + Real-Time 2048x2048 PCFShadowMap Shadows & Cool Silver Rim
+  const moonKey = new DirectionalLight(0xa4d8ff, 1.52);
+  moonKey.position.set(6, 22, -22);
   moonKey.target.position.set(YUNA_X, 0.5, YUNA_Z - 4.0);
   moonKey.castShadow = true;
   moonKey.shadow.mapSize.set(lowEffects ? 1024 : 2048, lowEffects ? 1024 : 2048);
@@ -1044,15 +932,15 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   moonKey.shadow.normalBias = 0.03;
 
   // Delicate cool silver moonlit rim light sculpting Yuna's silhouette against the dark sparkling ocean
-  const moonRim = new DirectionalLight(0xc2e6ff, 1.28);
-  moonRim.position.set(7.5, 9.5, -13.5);
+  const moonRim = new DirectionalLight(0xc2e6ff, 1.32);
+  moonRim.position.set(4.5, 9.5, -14.5);
   moonRim.target.position.set(YUNA_X, 1.0, YUNA_Z);
 
-  const frontFill = new DirectionalLight(0xc8e4ff, 0.78);
+  const frontFill = new DirectionalLight(0xc4e2ff, 0.72);
   frontFill.position.set(-10, 8.5, 14);
-  const lanternRim = new DirectionalLight(0xffae56, 0.76);
+  const lanternRim = new DirectionalLight(0xffae56, 0.82);
   lanternRim.position.set(9, 4.2, 6.5);
-  const hemi = new HemisphereLight(0x4f7db4, 0x0a1c36, 0.58);
+  const hemi = new HemisphereLight(0x4670a6, 0x08162c, 0.46);
   const yunaGlowLight = new PointLight(0x58daff, 0.90, 7.5, 1.6);
   yunaGlowLight.position.set(YUNA_X, 1.35, YUNA_Z + 0.45);
   const sendingBurstLight = new PointLight(0xf6cf78, 0, 11, 1.6);
@@ -1144,113 +1032,13 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   footHalo.renderOrder = 3;
   group.add(footHalo);
 
-  // 4. Multi-Layered Procedural FBM-Displaced Jagged Volcanic Mountain Ridges + Coastal Mist + Cliff Village Lights
-  const mountainGroup = new Group();
-  mountainGroup.name = 'kilika:volcanic-archipelago';
+  // 4. Layered Animated Coastal Mist Bands & Subtle Twinkling Distant Cove Village Lights in front of the Panorama
+  const coastalAtmosphere = new Group();
+  coastalAtmosphere.name = 'kilika:coastal-atmosphere';
 
-  const makeRidgeMat = (baseHex: number, crestHex: number, mistHex: number, depthFog: number): ShaderMaterial =>
-    trackMat(
-      new ShaderMaterial({
-        vertexShader: VOLCANIC_RIDGE_VERT,
-        fragmentShader: VOLCANIC_RIDGE_FRAG,
-        transparent: true,
-        depthWrite: true,
-        side: DoubleSide,
-        uniforms: {
-          uBaseColor: { value: new Color(baseHex) },
-          uCrestColor: { value: new Color(crestHex) },
-          uMistColor: { value: new Color(mistHex) },
-          uMoonDir: { value: moonDirection.clone() },
-          uDepthFog: { value: depthFog },
-        },
-      }),
-    );
-
-  // Layer 1 (Near Flanking Volcanic Headlands — left & right sea-cliff arms framing the bay mouth)
-  const nearRidgeMat = makeRidgeMat(0x061022, 0x122a4d, 0x0d2444, 0.16);
-  const leftHeadlandGeo = trackGeo(
-    buildVolcanicRidgeGeometry({
-      xStart: -78,
-      xEnd: -5.5,
-      zBase: -49,
-      zArc: 11,
-      maxHeight: 14.5,
-      depthThickness: 7.5,
-      seed: 13.7,
-      segsX: lowEffects ? 56 : 92,
-      segsY: 14,
-      terraceSteps: 5,
-    }),
-  );
-  const rightHeadlandGeo = trackGeo(
-    buildVolcanicRidgeGeometry({
-      xStart: 16.5,
-      xEnd: 82,
-      zBase: -47,
-      zArc: 12,
-      maxHeight: 13.4,
-      depthThickness: 8.0,
-      seed: 31.8,
-      segsX: lowEffects ? 56 : 92,
-      segsY: 14,
-      terraceSteps: 5,
-    }),
-  );
-  const leftHeadland = new Mesh(leftHeadlandGeo, nearRidgeMat);
-  leftHeadland.name = 'kilika:volcanic-headland-left';
-  const rightHeadland = new Mesh(rightHeadlandGeo, nearRidgeMat);
-  rightHeadland.name = 'kilika:volcanic-headland-right';
-  mountainGroup.add(leftHeadland, rightHeadland);
-
-  // Layer 2 (Mid Kilika Volcanic Mountain Spine with dramatic crags & open central moon channel)
-  const midRidgeMat = makeRidgeMat(0x091834, 0x1a3a64, 0x122c52, 0.42);
-  const midRangeGeo = trackGeo(
-    buildVolcanicRidgeGeometry({
-      xStart: -88,
-      xEnd: 92,
-      zBase: -64,
-      zArc: 14,
-      maxHeight: 19.5,
-      depthThickness: 9.0,
-      seed: 47.9,
-      segsX: lowEffects ? 68 : 112,
-      segsY: 14,
-      channelDipX: 11.5,
-      channelDipWidth: 16.5,
-      terraceSteps: 4,
-    }),
-  );
-  const midRange = new Mesh(midRangeGeo, midRidgeMat);
-  midRange.name = 'kilika:volcanic-ridge-mid';
-  mountainGroup.add(midRange);
-
-  // Layer 3 (Far Distant Misty Volcanic Caldera Horizon Range)
-  const farRidgeMat = makeRidgeMat(0x0d2144, 0x224672, 0x15345c, 0.68);
-  const farRangeGeo = trackGeo(
-    buildVolcanicRidgeGeometry({
-      xStart: -110,
-      xEnd: 115,
-      zBase: -82,
-      zArc: 16,
-      maxHeight: 22.0,
-      depthThickness: 10.0,
-      seed: 83.2,
-      segsX: lowEffects ? 64 : 104,
-      segsY: 12,
-      channelDipX: 13.5,
-      channelDipWidth: 20.0,
-      terraceSteps: 3.5,
-    }),
-  );
-  const farRange = new Mesh(farRangeGeo, farRidgeMat);
-  farRange.name = 'kilika:volcanic-ridge-far';
-  mountainGroup.add(farRange);
-
-  // Layered Animated Coastal Mist Bands drifting gently between the 3 volcanic mountain layers
   const mistLayers: ReadonlyArray<{ z: number; y: number; w: number; h: number; speed: number; opacity: number; color: number }> = [
-    { z: -43.5, y: 2.8, w: 128, h: 6.2, speed: 0.014, opacity: 0.16, color: 0x1d426c },
-    { z: -56.5, y: 4.4, w: 158, h: 9.5, speed: -0.011, opacity: 0.22, color: 0x214a76 },
-    { z: -72.0, y: 6.2, w: 186, h: 12.0, speed: 0.008, opacity: 0.24, color: 0x255280 },
+    { z: -45.0, y: 2.3, w: 124, h: 5.4, speed: 0.012, opacity: 0.11, color: 0x1a3d66 },
+    { z: -62.0, y: 3.6, w: 154, h: 8.0, speed: -0.009, opacity: 0.14, color: 0x1e4470 },
   ];
   for (let i = 0; i < mistLayers.length; i++) {
     const ml = mistLayers[i]!;
@@ -1272,33 +1060,26 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
     mistMats.push(mm);
     const mistMesh = new Mesh(trackGeo(new PlaneGeometry(ml.w, ml.h)), mm);
     mistMesh.name = `kilika:coastal-mist-${i}`;
-    mistMesh.position.set(2.0, ml.y, ml.z);
+    mistMesh.position.set(4.0, ml.y, ml.z);
     mistMesh.renderOrder = 4;
-    mountainGroup.add(mistMesh);
+    coastalAtmosphere.add(mistMesh);
   }
 
-  // Tiny warm twinkling distant Kilika cliff-village lights along the far terraced shoreline (placed cleanly forward of cliff face)
+  // Subtle animated twinkling shimmer points aligned with the painted Kilika cove stilt-village lights
   const villageRng = mulberry32(2026092);
-  const villageCount = lowEffects ? 52 : 96;
+  const villageCount = lowEffects ? 24 : 44;
   const vPos = new Float32Array(villageCount * 3);
   const vSeed = new Float32Array(villageCount * 3);
-  // 4 believable coastal Kilika stilt-village settlements framing both sides of the bay mouth
   const villageClusters: ReadonlyArray<readonly [number, number, number, number]> = [
-    [-19.0, 12.5, -40.5, 0.35], // Left inner harbor village
-    [-38.0, 14.0, -42.0, 0.50], // Far-left cliff hamlet
-    [22.5, 11.5, -38.5, 0.35],  // Right inner Kilika port village
-    [39.5, 14.5, -40.0, 0.55],  // Far-right terraced cliff homes
+    [14.0, 7.5, -56.0, 0.35],
+    [22.0, 6.5, -54.0, 0.55],
   ];
   for (let i = 0; i < villageCount; i++) {
     const cl = villageClusters[i % villageClusters.length]!;
     const spread = (villageRng() - 0.5) * 2.0;
-    const vx = cl[0] + spread * cl[1];
-    const vz = cl[2] + (villageRng() - 0.5) * 3.8;
-    // Cluster near shoreline stilts + ascending cliff terraces
-    const terraceBand = villageRng() < 0.68 ? cl[3] + villageRng() * 1.15 : cl[3] + 1.2 + villageRng() * 2.2;
-    vPos[i * 3] = vx;
-    vPos[i * 3 + 1] = terraceBand;
-    vPos[i * 3 + 2] = vz;
+    vPos[i * 3] = cl[0] + spread * cl[1];
+    vPos[i * 3 + 1] = cl[3] + villageRng() * 1.45;
+    vPos[i * 3 + 2] = cl[2] + (villageRng() - 0.5) * 2.6;
     vSeed[i * 3] = villageRng();
     vSeed[i * 3 + 1] = villageRng();
     vSeed[i * 3 + 2] = villageRng();
@@ -1319,31 +1100,37 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   const villageLights = new Points(villageGeo, villageMat);
   villageLights.name = 'kilika:cliff-village-lights';
   villageLights.frustumCulled = false;
-  mountainGroup.add(villageLights);
-  group.add(mountainGroup);
+  coastalAtmosphere.add(villageLights);
+  group.add(coastalAtmosphere);
 
-  // 5. Ornate Weathered Kilika Shrine Torii Archways & Planked Wooden Jetty
-  const toriiVermilionMat = trackMat(
-    new MeshStandardMaterial({
-      color: 0x52211b,
-      roughness: 0.74,
-      metalness: 0.06,
-      emissive: 0x0b0405,
-      emissiveIntensity: 0.4,
+  // 5. Ornate Weathered Kilika Shrine Torii Archways & Planked Cedar Jetty (Real 1024x1024 `pbr-kilika-wood` PBR!)
+  const toriiWoodPbr = trackMat(
+    createSpiraPbrMaterial('kilika-wood', {
+      repeatX: 1.8,
+      repeatY: 3.6,
+      normalScale: 1.38,
+      roughness: 0.88,
+      metalness: 0.04,
+      color: 0xe2b6ac,
+      envMapIntensity: 0.42,
     }),
   );
+  const toriiVermilionMat = toriiWoodPbr.material;
+  toriiVermilionMat.emissive.setHex(0x0c0404);
+  toriiVermilionMat.emissiveIntensity = 0.35;
+
   const toriiEaveDarkMat = trackMat(
     new MeshStandardMaterial({
-      color: 0x191d2a,
-      roughness: 0.58,
+      color: 0x161a26,
+      roughness: 0.56,
       metalness: 0.24,
     }),
   );
   const toriiBronzeMat = trackMat(
     new MeshStandardMaterial({
-      color: 0x6a5738,
-      roughness: 0.38,
-      metalness: 0.82,
+      color: 0x74603e,
+      roughness: 0.36,
+      metalness: 0.84,
       emissive: 0x140d04,
       emissiveIntensity: 0.35,
     }),
@@ -1359,17 +1146,35 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   );
   const mossyBaseMat = trackMat(
     new MeshStandardMaterial({
-      color: 0x152725,
+      color: 0x142622,
       roughness: 0.42,
       metalness: 0.08,
     }),
   );
-  const pierPlankMatA = trackMat(
-    new MeshStandardMaterial({ color: 0x2e231e, roughness: 0.82, metalness: 0.05 }),
+  const pierWoodPbrA = trackMat(
+    createSpiraPbrMaterial('kilika-wood', {
+      repeatX: 2.2,
+      repeatY: 1.0,
+      normalScale: 1.32,
+      roughness: 0.90,
+      metalness: 0.04,
+      color: 0xa68a7e,
+      envMapIntensity: 0.36,
+    }),
   );
-  const pierPlankMatB = trackMat(
-    new MeshStandardMaterial({ color: 0x251d1a, roughness: 0.86, metalness: 0.04 }),
+  const pierWoodPbrB = trackMat(
+    createSpiraPbrMaterial('kilika-wood', {
+      repeatX: 1.2,
+      repeatY: 2.4,
+      normalScale: 1.28,
+      roughness: 0.92,
+      metalness: 0.04,
+      color: 0x7e685e,
+      envMapIntensity: 0.32,
+    }),
   );
+  const pierPlankMatA = pierWoodPbrA.material;
+  const pierPlankMatB = pierWoodPbrB.material;
   const ropeMat = trackMat(
     new MeshStandardMaterial({ color: 0x5d4b34, roughness: 0.94, metalness: 0.02 }),
   );
@@ -1596,6 +1401,36 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
       housing.scale.setScalar(0.95);
       shrineLanternPaperMats.push(paperMat);
       g.add(housing);
+    }
+
+    // Swaying dark-crimson ceremonial Kilika shrine banners rippling gently in the nocturnal sea breeze
+    const bannerGeo = trackGeo(new PlaneGeometry(0.44, 1.92, 4, 14));
+    const bannerRodGeo = trackGeo(new CylinderGeometry(0.022, 0.022, 0.56, 8));
+    for (const side of [-1, 1]) {
+      const bx = side * 2.38;
+      const rod = new Mesh(bannerRodGeo, toriiBronzeMat);
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(bx, 3.30, 0.06);
+      g.add(rod);
+
+      const bm = trackMat(
+        new ShaderMaterial({
+          vertexShader: SHRINE_BANNER_VERT,
+          fragmentShader: SHRINE_BANNER_FRAG,
+          transparent: true,
+          depthWrite: true,
+          side: DoubleSide,
+          uniforms: {
+            uTime: { value: 0 },
+            uPhase: { value: seedPhase * 1.4 + side * 1.15 },
+          },
+        }),
+      );
+      bannerMats.push(bm);
+      const banner = new Mesh(bannerGeo, bm);
+      banner.name = `kilika:shrine-banner-${seedPhase}-${side > 0 ? 'r' : 'l'}`;
+      banner.position.set(bx, 2.34, 0.06);
+      g.add(banner);
     }
 
     group.add(g);
@@ -1854,6 +1689,53 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
   });
   ambientColumn.points.name = 'kilika:ascending-sending-motes';
   group.add(ambientColumn.points);
+
+  // 140 floating luminous Sending petals / spirit motes skimming softly across the moonlit bay water
+  const skimCount = lowEffects ? 76 : 140;
+  const skimPos = new Float32Array(skimCount * 3);
+  const skimSeed = new Float32Array(skimCount * 3);
+  const skimCol = new Float32Array(skimCount * 3);
+  const skimRng = mulberry32(2026093);
+  const pCyan = new Color(0x6eeeff);
+  const pGold = new Color(0xffdc82);
+  const pIvory = new Color(0xf6f3e4);
+  const pTmp = new Color();
+  for (let i = 0; i < skimCount; i++) {
+    const ang = skimRng() * Math.PI * 2;
+    const rad = 1.6 + Math.pow(skimRng(), 0.72) * 23.5;
+    skimPos[i * 3] = YUNA_X + Math.cos(ang) * rad * 1.15;
+    skimPos[i * 3 + 1] = 0.14;
+    skimPos[i * 3 + 2] = -6.5 + Math.sin(ang) * rad * 0.88;
+    skimSeed[i * 3] = skimRng();
+    skimSeed[i * 3 + 1] = skimRng();
+    skimSeed[i * 3 + 2] = skimRng();
+    const roll = skimRng();
+    if (roll < 0.44) pTmp.copy(pCyan).lerp(pIvory, skimRng() * 0.28);
+    else if (roll < 0.80) pTmp.copy(pGold).lerp(pIvory, skimRng() * 0.25);
+    else pTmp.copy(pIvory);
+    skimCol[i * 3] = pTmp.r;
+    skimCol[i * 3 + 1] = pTmp.g;
+    skimCol[i * 3 + 2] = pTmp.b;
+  }
+  const skimGeo = trackGeo(new BufferGeometry());
+  skimGeo.setAttribute('position', new BufferAttribute(skimPos, 3));
+  skimGeo.setAttribute('aSeed', new BufferAttribute(skimSeed, 3));
+  skimGeo.setAttribute('aColor', new BufferAttribute(skimCol, 3));
+  const skimPetalMat = trackMat(
+    new ShaderMaterial({
+      vertexShader: SKIM_PETAL_VERT,
+      fragmentShader: SKIM_PETAL_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: { uTime: { value: 0 } },
+    }),
+  );
+  const skimPetals = new Points(skimGeo, skimPetalMat);
+  skimPetals.name = 'kilika:floating-sending-petals';
+  skimPetals.frustumCulled = false;
+  skimPetals.renderOrder = 18;
+  group.add(skimPetals);
 
   // 8. Interactive Sending PulseFX: Twin Ascending Golden-Turquoise Spiral Ribbons + ~140 Embers
   const ribbonGroup = new Group();
@@ -2131,13 +2013,16 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
     triggerSendingPulse,
     update(t: number, dt: number): void {
       sky.update(t);
+      panorama.update(t);
       waterMat.uniforms['uTime']!.value = t;
       footHaloMat.uniforms['uTime']!.value = t;
       ambientColumn.mat.uniforms['uTime']!.value = t;
+      skimPetalMat.uniforms['uTime']!.value = t;
       villageMat.uniforms['uTime']!.value = t;
       for (const mm of mistMats) mm.uniforms['uTime']!.value = t;
       for (const rm of pilingRingMats) rm.uniforms['uTime']!.value = t;
       for (const pm of shrineLanternPaperMats) pm.uniforms['uTime']!.value = t;
+      for (const bm of bannerMats) bm.uniforms['uTime']!.value = t;
 
       // Advance Yuna's calm Sending stance & graceful sway atop the bay water
       if (yunaMixer) {
@@ -2250,6 +2135,7 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
       mistMats.length = 0;
       pilingRingMats.length = 0;
       shrineLanternPaperMats.length = 0;
+      bannerMats.length = 0;
       lanterns.length = 0;
       pyreflies.dispose();
       water.dispose();
@@ -2261,6 +2147,7 @@ export function buildKilikaSendingVista(lowEffects = false): SendingVistaHandle 
       for (const l of lights) l.dispose();
       lights.length = 0;
       studioEnv.dispose();
+      panorama.dispose();
       sky.dispose();
       group.removeFromParent();
       group.clear();

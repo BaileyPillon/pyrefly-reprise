@@ -24,6 +24,7 @@ import {
   PerspectiveCamera,
   PointLight,
   Scene,
+  SpotLight,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -44,7 +45,15 @@ import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
 import { updateSpiraStageTime, type SpiraStageBiome } from './SpiraStageLook.ts';
-import { computePosedBox, enableStageShadowFlags, prepareFfxHdStage, type FfxStagePrepOptions } from './Spira3dStage.ts';
+import {
+  computePosedBox,
+  createSpiraPbrArenaPlatform,
+  enableStageShadowFlags,
+  prepareFfxHdStage,
+  SPIRA_CHIAROSCURO_FOG,
+  type FfxStagePrepOptions,
+  type SpiraPbrArenaPlatformHandle,
+} from './Spira3dStage.ts';
 
 interface CutsceneStageGlbSpec extends FfxStagePrepOptions {
   readonly file: string;
@@ -69,7 +78,7 @@ const LAKE_CUTSCENE_CONFIG: CutsceneChapterConfig = {
   arena: 'lake-macalania',
   sky: 'macalania-aurora',
   theme: 'macalania',
-  fogColor: 0x10283d,
+  fogColor: 0x0c1f33,
   party: ['tidus', 'yuna', 'auron'],
   bossId: 'wendigo',
   bossHeight: 2.75,
@@ -85,7 +94,7 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
     stageGlb: { file: 'models-exp/spira-stages/stage-gagazet.glb', scale: 0.78, offset: [0, 0, -1.5], yaw: -Math.PI * 0.5, flipX: true, autoGroundFloor: true, emissiveLift: 0.04 },
     sky: 'gagazet-squall',
     theme: 'gagazet',
-    fogColor: 0x18314f,
+    fogColor: 0x0f2138,
     party: ['tidus', 'yuna', 'kimahri'],
     bossId: 'seymour-flux',
     bossHeight: 4.1,
@@ -98,7 +107,7 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
     stageGlb: { file: 'models-exp/spira-stages/stage-fahrenheit.glb', scale: 0.62, offset: [-1.8, -3.02, -3.8], yaw: Math.PI * 0.65, flipX: true, isFahrenheitDeck: false, autoGroundFloor: false, hiddenMeshes: [/^FBXASC0490_/, /^FBXASC055_0Shape/], emissiveLift: 0.04 },
     sky: 'fahrenheit-daylight',
     theme: 'fahrenheit',
-    fogColor: 0x5c96cc,
+    fogColor: 0x4882bc,
     party: ['tidus', 'wakka', 'rikku'],
     bossId: 'evrae',
     bossHeight: 4.5,
@@ -109,10 +118,10 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
   },
   yunalesca: {
     arena: 'zanarkand-dome',
-    stageGlb: { file: 'models-exp/spira-stages/stage-dome.glb', scale: 0.56, offset: [0, 0, -2.0], yaw: Math.PI * 0.85, flipX: true, autoGroundFloor: true, emissiveLift: 0.05 },
+    stageGlb: { file: 'models-exp/spira-stages/stage-dome.glb', scale: 0.56, offset: [0, 0, -2.0], yaw: Math.PI * 1.18, flipX: true, autoGroundFloor: true, emissiveLift: 0.05 },
     sky: 'zanarkand-twilight',
     theme: 'zanarkand',
-    fogColor: 0x211838,
+    fogColor: 0x160e2b,
     party: ['tidus', 'yuna', 'auron'],
     bossId: 'yunalesca',
     bossHeight: 4.5,
@@ -126,7 +135,7 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
     stageGlb: { file: 'models-exp/spira-stages/stage-dreams-end.glb', scale: 0.54, offset: [0, 0, -1.0], flipX: true, autoGroundFloor: true, hiddenMeshes: [/^FBXASC050_Shape1/, /^FBXASC051_Shape0/, /^FBXASC056_0Shape/, /^FBXASC048_Shape0/, /^FBXASC056_Shape1/, /^FBXASC056_Shape2/], emissiveLift: 0.05 },
     sky: 'dreams-end-sin',
     theme: 'dreams-end',
-    fogColor: 0x3b1312,
+    fogColor: 0x22090d,
     party: ['tidus', 'yuna', 'auron'],
     bossId: 'braskas-final-aeon',
     bossHeight: 4.5,
@@ -138,7 +147,7 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
     arena: 'bevelle-3d',
     sky: 'bevelle-vault',
     theme: 'bevelle',
-    fogColor: 0x181336,
+    fogColor: 0x120d2b,
     party: ['yuna', 'rikku'],
     bossId: 'bahamut',
     bossHeight: 4.2,
@@ -174,6 +183,9 @@ export class Spira3dCutsceneStage {
   private readonly sky: SpiraSkyDomeHandle | null = null;
   private modular: ModularArenaBuild | null = null;
   private stageRoot: Object3D | null = null;
+  private readonly pbrPlatform: SpiraPbrArenaPlatformHandle | null = null;
+  private readonly heroRimSpot: SpotLight | null = null;
+  private readonly baseHeroRimSpotIntensity: number = 11.5;
   private readonly lakeStage: LakeStage | null = null;
   private readonly bevelleFloor: SpiraReflectiveFloor | null = null;
   private readonly bevelleShafts: VolumetricShaftsHandle | null = null;
@@ -203,8 +215,20 @@ export class Spira3dCutsceneStage {
 
   constructor(chapterId: string, lowEffects = false) {
     this.cfg = CUTSCENE_CONFIGS[chapterId] ?? CUTSCENE_CONFIGS['seymour-flux']!;
-    this.scene.background = new Color(this.cfg.fogColor);
-    this.scene.fog = new Fog(this.cfg.fogColor, 26, 125);
+    const stageBiome: SpiraStageBiome | undefined =
+      this.cfg.arena === 'fahrenheit' ||
+      this.cfg.arena === 'gagazet' ||
+      this.cfg.arena === 'dreams-end'
+        ? this.cfg.arena
+        : this.cfg.arena === 'zanarkand-dome'
+          ? 'zanarkand'
+          : undefined;
+    const fogCfg = stageBiome ? SPIRA_CHIAROSCURO_FOG[stageBiome] : null;
+    const fogColor = fogCfg?.color ?? this.cfg.fogColor;
+    const fogNear = fogCfg?.near ?? 34;
+    const fogFar = fogCfg?.far ?? 136;
+    this.scene.background = new Color(fogColor);
+    this.scene.fog = new Fog(fogColor, fogNear, fogFar);
 
     const quality = lowEffects ? 'low' : 'high';
     if (this.cfg.arena === 'lake-macalania') {
@@ -298,8 +322,8 @@ export class Spira3dCutsceneStage {
       };
     }
 
-    // Calibrated 3-point filmic cutscene lighting (UE5/FFVII Rebirth directional contrast) + Real 2048x2048 PCF Soft Shadows
-    const key = new DirectionalLight(this.cfg.keyColor, 3.15);
+    // Dramatic 2026 chiaroscuro 3-point cutscene lighting + 2048x2048 PCFShadowMap + Cinema Hero Rim Spotlight
+    const key = new DirectionalLight(this.cfg.keyColor, 3.45);
     key.position.set(-10.5, 19.5, 13.5);
     key.target.position.set(0.3, 0, -0.8);
     key.castShadow = true;
@@ -312,16 +336,29 @@ export class Spira3dCutsceneStage {
     key.shadow.camera.top = 13;
     key.shadow.camera.bottom = -13;
     key.shadow.camera.updateProjectionMatrix();
-    key.shadow.bias = -0.0005;
-    key.shadow.normalBias = 0.032;
-    key.shadow.radius = 2.6;
-    const rim = new DirectionalLight(this.cfg.rimColor, 2.25);
+    key.shadow.bias = -0.00045;
+    key.shadow.normalBias = 0.028;
+    key.shadow.radius = 2.2;
+    const rim = new DirectionalLight(this.cfg.rimColor, 2.55);
     rim.position.set(14, 12, -14);
-    const fill = new DirectionalLight(0xb0d6ff, 0.64);
+    const fill = new DirectionalLight(0xb0d6ff, 0.48);
     fill.position.set(4, 8, 14);
-    const hemi = new HemisphereLight(this.cfg.keyColor, 0x242840, 0.72);
-    this.scene.add(key, key.target, rim, fill, hemi);
-    this.lights.push(key, rim, fill, hemi);
+    const hemi = new HemisphereLight(this.cfg.keyColor, 0x1b1e34, 0.50);
+    this.baseHeroRimSpotIntensity = stageBiome === 'fahrenheit' ? 8.5 : 11.5;
+    const heroRimSpot = new SpotLight(this.cfg.rimColor, this.baseHeroRimSpotIntensity, 28, Math.PI * 0.30, 0.78, 1.35);
+    heroRimSpot.position.set(6.5, 7.6, -8.2);
+    heroRimSpot.target.position.set(-0.2, 1.35, -0.4);
+    heroRimSpot.castShadow = false;
+    this.heroRimSpot = heroRimSpot;
+    this.scene.add(key, key.target, rim, fill, hemi, heroRimSpot, heroRimSpot.target);
+    this.lights.push(key, rim, fill, hemi, heroRimSpot);
+
+    if (stageBiome) {
+      this.pbrPlatform = createSpiraPbrArenaPlatform(stageBiome);
+      if (this.pbrPlatform) {
+        this.scene.add(this.pbrPlatform.group);
+      }
+    }
 
     this.pyreflies = new SpiraPyreflies({
       theme: this.cfg.theme,
@@ -658,6 +695,9 @@ export class Spira3dCutsceneStage {
     this.livingWorld.update(this.clock, step);
     this.pyreflies.update(this.clock);
     this.glyphs.update(step);
+    if (this.heroRimSpot) {
+      this.heroRimSpot.intensity = this.baseHeroRimSpotIntensity * (1 + (reducedMotion ? 0 : 0.07 * Math.sin(this.clock * 1.15)));
+    }
 
     for (const m of this.hdPartyModels) {
       m.update(step, reducedMotion);
@@ -689,6 +729,7 @@ export class Spira3dCutsceneStage {
     this.hdPartyModels.length = 0;
     this.stageRoot?.removeFromParent();
     this.stageRoot = null;
+    this.pbrPlatform?.dispose();
     this.lakeProps?.dispose();
     this.lakeProps = null;
     this.modular?.dispose();

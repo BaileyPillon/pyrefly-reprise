@@ -75,6 +75,16 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '93',
+    date: '2026-12-01',
+    lines: [
+      { tag: 'Both', text: 'Upgraded Zanarkand, Kilika Bay, Mt. Gagazet, Zanarkand Dome, Fahrenheit, and Dream\'s End with curved 2K painted panoramic horizons blended into 3D parallax skies and volumetric god-rays.' },
+      { tag: 'Both', text: 'Upgraded arena floors with 1K seamless PBR stone, Gagazet snow, Dome marble, Kilika cedar, Fahrenheit titanium, and Dream\'s End molten-gold obsidian albedo, normal, and roughness maps.' },
+      { tag: 'Both', text: 'Added hundreds of instanced 3D ruins, swaying twilight grass, Fayth fire braziers, shrine banners, floating Sending petals, and glacial boulders with deep chiaroscuro contrast at locked 60 FPS.' },
+      { tag: 'Both', text: 'Replaced flat 2D battle spell overlays with soft 3D volumetric plasma ribbons, real-time impact lights illuminating PBR floors, and wet-cornea eye catchlights while keeping skin and cloth matte.' },
+    ],
+  },
+  {
     release: '92',
     date: '2026-12-01',
     lines: [
