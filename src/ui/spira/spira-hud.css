@@ -464,6 +464,314 @@ body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--enemy {
   background: rgba(42, 10, 18, 0.94) !important;
 }
 
+/* ============= Spira 3D Flagship FFX Layout Parity (Chapter 1 Lake Macalania) */
+/* Ensures Chapter 1 (`wendigo-lake`, tagged `.screen--spira3d`) matches Chapters 2-5's
+   2026 Clear-Stage Crystal Glass layout (horizontal top-right CTB strip, crisp lower-right
+   party triad, compact lower-left crystal command deck) on desktop without touching phone
+   layouts, classic HUD (`?hud=classic`), or FFX-2 HUDs (`.ffx2hud`). */
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) {
+  --ig-font-numeral: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --ig-font-text: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --ig-font-display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --spira-f1-floor: 7px;
+}
+
+/* Top-right horizontal 6-slot CTB strip */
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb {
+  right: auto;
+  left: 465px;
+  top: 22px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 2px;
+  --ig-ctb-step: 0px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb::before {
+  content: 'Turn order';
+  position: absolute;
+  left: 2px;
+  top: -14px;
+  white-space: nowrap;
+  font: 700 var(--spira-f1-floor)/1 var(--ig-font-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--spira-gold);
+  text-shadow: 0 0.5px 2px rgba(0, 0, 20, 0.9);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row:nth-child(n + 7) {
+  display: none;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row {
+  position: relative;
+  width: 26px;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  transform: none !important;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row:nth-child(n + 2)::before {
+  content: '';
+  position: absolute;
+  left: -2.2px;
+  top: 10px;
+  width: 0;
+  height: 0;
+  border-left: 3px solid var(--spira-gold);
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  opacity: 0.85;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row .ig-ctb__name {
+  font: italic 700 7px/1 var(--ig-font-serif) !important;
+  letter-spacing: 0;
+  background: none;
+  border: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  max-width: 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--spira-ivory);
+  text-shadow: 0 0.5px 2.5px rgba(0, 0, 20, 0.95), 0 0 0.75px rgba(0, 0, 20, 0.8);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row:first-child .ig-ctb__name {
+  color: var(--spira-gold);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__tile {
+  width: 19.5px;
+  height: 19.5px;
+  margin-top: 2.25px;
+  border-radius: 2px;
+  background: rgba(6, 16, 36, 0.94);
+  border: 1px solid rgba(140, 224, 255, 0.65);
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.65);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__tile--now {
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+  border-width: 1.1px;
+  border-color: var(--spira-gold);
+  box-shadow: 0 0 10px rgba(240, 201, 108, 0.55);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__tile--enemy {
+  border-color: rgba(255, 108, 120, 0.85);
+  background: rgba(42, 10, 18, 0.94);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__row:first-child::after {
+  content: 'NOW';
+  position: absolute;
+  left: 50%;
+  top: -5.5px;
+  z-index: 2;
+  transform: translateX(-50%);
+  background: var(--spira-gold);
+  color: #14110a;
+  padding: 1.25px 3px 1px;
+  border-radius: 0.75px;
+  font: 700 var(--spira-f1-floor)/1 var(--ig-font-display);
+  letter-spacing: 0.14em;
+  box-shadow: 0 0.75px 2px rgba(0, 0, 12, 0.4);
+}
+
+/* Crisp lower-right crystal-glass party triad */
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat-list {
+  right: auto;
+  left: 415px;
+  bottom: 18px;
+  gap: 3.5px;
+  align-items: flex-start;
+  --ig-stat-step: 0px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat {
+  width: 200px;
+  height: 28px;
+  padding: 0 7.5px 0 0;
+  gap: 0 4px;
+  display: grid;
+  grid-template-columns: 30px 43px 66px 1fr;
+  grid-template-rows: 15.5px 8px;
+  align-content: center;
+  align-items: baseline;
+  justify-items: start;
+  border-radius: 1.5px;
+  border: 0.65px solid var(--spira-border);
+  border-left: 2.2px solid rgba(126, 232, 255, 0.85);
+  border-right-width: 0;
+  background: var(--spira-glass);
+  box-shadow: var(--spira-shadow);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat--acting {
+  margin-left: -7px;
+  width: 207px;
+  background: var(--spira-glass-acting);
+  border-color: var(--spira-border-strong);
+  border-left: 2.2px solid var(--spira-gold);
+  box-shadow: var(--spira-shadow), 0 0 14px rgba(126, 232, 255, 0.24);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__face {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 22.5px;
+  height: 22.5px;
+  margin-left: 7.5px;
+  border-radius: 2px;
+  background: rgba(6, 16, 36, 0.94);
+  border: 1px solid rgba(140, 224, 255, 0.65);
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.65);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat--acting .ig-stat__face {
+  border-color: var(--spira-gold);
+  box-shadow: 0 0 10px rgba(240, 201, 108, 0.55);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__name {
+  grid-column: 2;
+  grid-row: 1;
+  width: 43px;
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: visible;
+  margin-left: 1px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__value {
+  grid-column: 3;
+  grid-row: 1;
+  font: 700 16px/1 var(--ig-font-numeral);
+  color: #ffffff;
+  white-space: nowrap;
+  gap: 1.25px;
+  justify-self: start;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__value small {
+  font: 500 7.5px/1 var(--ig-font-numeral);
+  color: rgba(244, 241, 232, 0.66);
+  margin-left: 1.25px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__value--mp {
+  grid-column: 4;
+  justify-self: end;
+  font-size: 11px;
+  color: var(--ig-spira-sky);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__value--mp small {
+  font-size: var(--spira-f1-floor);
+  color: rgba(127, 198, 232, 0.72);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__od {
+  grid-column: 3 / 5;
+  grid-row: 2;
+  align-self: center;
+  justify-self: stretch;
+  width: auto;
+  margin: 0;
+  height: 3px;
+  border-radius: 1.5px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-stat__od em {
+  right: auto;
+  left: -11.5px;
+  bottom: -2.5px;
+  font: 700 var(--spira-f1-floor)/1 var(--ig-font-display);
+  letter-spacing: 0.14em;
+  color: rgba(244, 241, 232, 0.66);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-stat__od--ready em {
+  color: var(--spira-gold);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat:has(.sti-row) .ig-stat__od {
+  margin-right: 52px;
+}
+
+/* Compact lower-left crystal-glass command deck */
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-cmd-area {
+  left: 28px;
+  bottom: 22px;
+  width: 170px;
+  gap: 3.5px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-cmd-area .ig-cmd-stack {
+  gap: 3.5px;
+  --ig-cascade-step: 4px;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-cmd {
+  width: 162.5px;
+  height: 22px;
+  gap: 3.5px;
+  padding: 0 7.5px 0 10px;
+  border-radius: 1.5px;
+  font: 700 12px/1 var(--ig-font-display);
+  letter-spacing: 0.06em;
+  background: linear-gradient(144deg, rgba(8, 28, 64, 0.70) 0%, rgba(4, 13, 32, 0.82) 100%);
+  border: 0.65px solid rgba(142, 230, 255, 0.42);
+  border-left: 2.2px solid rgba(126, 232, 255, 0.82);
+  color: #f4f9ff;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-cmd--selected {
+  background: linear-gradient(112deg, rgba(246, 214, 124, 0.96) 0%, rgba(164, 238, 255, 0.94) 100%);
+  color: #061224;
+  border-color: rgba(255, 252, 236, 0.96);
+  border-left-color: #ffffff;
+  box-shadow: 0 0 14px rgba(126, 232, 255, 0.55), inset 0 0.75px 0 rgba(255, 255, 255, 0.85);
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-cmd__cursor,
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-cmd__chev {
+  display: none;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-cmd__label {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: inherit;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-cmd:nth-child(5):not(.ig-cmd--selected) {
+  height: 15px;
+  opacity: 0.55;
+}
+
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ffx-cmd-defend {
+  background: var(--spira-glass-pill);
+  border: 0.6px solid var(--spira-border);
+  border-left: 2px solid var(--spira-cyan);
+  color: var(--spira-ivory);
+}
+
 /* =================================== In-Battle Dialogue Box Spira Crystal Glass */
 
 body:not([data-hud='classic']) .dbox__slab {

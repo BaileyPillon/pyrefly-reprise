@@ -89,6 +89,7 @@ const LAKE_CUTSCENE_CONFIG: CutsceneChapterConfig = {
   party: ['tidus', 'yuna', 'rikku'],
   bossId: 'wendigo',
   bossHeight: 2.75,
+  bossYaw: -0.92,
   keyColor: 0xd4ecff,
   rimColor: 0x8ef2de,
 };
@@ -102,6 +103,7 @@ const BEVELLE_CUTSCENE_CONFIG: CutsceneChapterConfig = {
   party: ['yuna', 'rikku', 'paine'],
   bossId: 'bahamut',
   bossHeight: 4.2,
+  bossYaw: -0.95,
   keyColor: 0xf4e4ff,
   rimColor: 0x8be8ff,
 };
@@ -172,16 +174,70 @@ export function has3dCutsceneStage(chapterId: string | undefined): boolean {
 }
 
 const PARTY_SPOTS: readonly [number, number, number][] = [
-  [-2.35, 0, 1.35],
-  [-1.35, 0, 0.25],
-  [-3.05, 0, -0.55],
+  [-2.25, 0, 1.45],
+  [-1.25, 0, 0.15],
+  [-3.25, 0, -0.4],
 ];
 const BOSS_SPOT: readonly [number, number, number] = [2.45, 0, -2.25];
+
+const MATERIAL_TEX_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'specularMap',
+  'lightMap',
+  'displacementMap',
+] as const;
+
+/** Dispose every geometry, material, and material texture inside a parsed GLB hierarchy so zero GPU memory leaks on cutscene exit. */
+function disposeObjectTree(root: Object3D | null): void {
+  if (!root) return;
+  const disposedGeos = new Set<BufferGeometry>();
+  const disposedMats = new Set<unknown>();
+  const disposedTexs = new Set<unknown>();
+  root.traverse((obj) => {
+    const mesh = obj as Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+      disposedGeos.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat || disposedMats.has(mat)) continue;
+      disposedMats.add(mat);
+      const rec = mat as unknown as Record<string, { dispose?: () => void } | null | undefined>;
+      for (const k of MATERIAL_TEX_KEYS) {
+        const tex = rec[k];
+        if (tex && !disposedTexs.has(tex) && typeof tex.dispose === 'function') {
+          disposedTexs.add(tex);
+          tex.dispose();
+        }
+      }
+      if (typeof mat.dispose === 'function') mat.dispose();
+    }
+  });
+  root.removeFromParent();
+}
+
+/** Keep every cutscene camera strictly inside the open spectator front hemisphere (clear of arena walls/pillars & never behind a speaker). */
+function clampSafeFrontHemisphere(pos: Vector3): Vector3 {
+  pos.x = Math.max(-5.2, Math.min(5.2, pos.x));
+  pos.y = Math.max(1.25, Math.min(4.6, pos.y));
+  pos.z = Math.max(2.35, Math.min(10.6, pos.z));
+  return pos;
+}
 
 interface ActorFocus {
   readonly pos: Vector3;
   readonly height: number;
   readonly side: 'party' | 'boss';
+  readonly slotIndex?: number;
 }
 
 export class Spira3dCutsceneStage {
@@ -217,10 +273,14 @@ export class Spira3dCutsceneStage {
   private readonly hdPartyModels: SpiraHdActorModel[] = [];
   private bossRoot: Object3D | null = null;
 
-  private readonly camPos = new Vector3(-3.8, 2.55, 8.8);
-  private readonly camLook = new Vector3(0.3, 1.32, -1.0);
-  private readonly targetPos = new Vector3(-3.8, 2.55, 8.8);
-  private readonly targetLook = new Vector3(0.3, 1.32, -1.0);
+  private readonly camPos = new Vector3(-1.45, 2.65, 9.85);
+  private readonly camLook = new Vector3(0.15, 1.55, -1.05);
+  private readonly fromPos = new Vector3(-1.45, 2.65, 9.85);
+  private readonly fromLook = new Vector3(0.15, 1.55, -1.05);
+  private readonly targetPos = new Vector3(-1.45, 2.65, 9.85);
+  private readonly targetLook = new Vector3(0.15, 1.55, -1.05);
+  private cutElapsed = 1;
+  private cutDuration = 0.85;
   private clock = 0;
   private disposed = false;
 
@@ -479,7 +539,7 @@ export class Spira3dCutsceneStage {
     this.shadows.beginFrame();
     this.cfg.party.forEach((id, i) => {
       const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
-      this.focusMap.set(id, { pos: new Vector3(...sp), height: id === 'paine' ? 1.78 : 1.72, side: 'party' });
+      this.focusMap.set(id, { pos: new Vector3(...sp), height: id === 'paine' ? 1.78 : 1.72, side: 'party', slotIndex: i });
       this.shadows.sync(`party:${id}`, sp[0], sp[1], sp[2], 0.68, 1);
     });
     this.focusMap.set(this.cfg.bossId, { pos: new Vector3(...BOSS_SPOT), height: this.cfg.bossHeight, side: 'boss' });
@@ -514,7 +574,10 @@ export class Spira3dCutsceneStage {
             if (!bytes || this.disposed) return;
             try {
               const gltf = await loader.parseAsync(bytes, '');
-              if (this.disposed) return;
+              if (this.disposed) {
+                disposeObjectTree(gltf.scene);
+                return;
+              }
               const root = gltf.scene;
               const stageBiome: SpiraStageBiome | undefined =
                 this.cfg.arena === 'fahrenheit' ||
@@ -545,12 +608,15 @@ export class Spira3dCutsceneStage {
         { id: 'paine', file: 'models-exp/yrp/paine-anims.glb', spot: PARTY_SPOTS[2]!, height: 1.78 },
       ];
       await Promise.all(
-        yrpCast.map(async (member) => {
+        yrpCast.map(async (member, slotIdx) => {
           const bytes = await fetchGlb(`${base}${member.file}`);
           if (!bytes || this.disposed) return;
           try {
             const gltf = await loader.parseAsync(bytes, '');
-            if (this.disposed) return;
+            if (this.disposed) {
+              disposeObjectTree(gltf.scene);
+              return;
+            }
             const root = gltf.scene;
             root.traverse((o) => {
               const m = o as Mesh;
@@ -585,7 +651,7 @@ export class Spira3dCutsceneStage {
             }
             fit.add(root);
             fit.position.set(member.spot[0], member.spot[1], member.spot[2]);
-            fit.rotation.y = Math.PI / 2 - 0.45;
+            fit.rotation.y = slotIdx === 2 ? Math.PI / 2 - 0.68 : Math.PI / 2 - 0.45;
             this.scene.add(fit);
             this.extraPartyRoots.push(fit);
           } catch {
@@ -613,6 +679,7 @@ export class Spira3dCutsceneStage {
       const loadedHeroes = await Promise.all(
         ffxParty.map(async (id, i) => ({
           id,
+          slotIdx: i,
           spot: PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!,
           model: await loadSpiraHdActor(id, base, this.lookBiome, loader),
         })),
@@ -623,7 +690,7 @@ export class Spira3dCutsceneStage {
       }
       for (const h of loadedHeroes) {
         if (!h.model) continue;
-        h.model.setYaw(Math.PI / 2 - 0.52);
+        h.model.setYaw(h.slotIdx === 2 ? Math.PI / 2 - 0.68 : Math.PI / 2 - 0.52);
         h.model.fitTo(SPIRA_HD_HEIGHT[h.id]);
         h.model.root.position.set(h.spot[0], h.spot[1], h.spot[2]);
         this.scene.add(h.model.root);
@@ -656,7 +723,10 @@ export class Spira3dCutsceneStage {
       if (!bytes || this.disposed) continue;
       try {
         const gltf = await loader.parseAsync(bytes, '');
-        if (this.disposed) return;
+        if (this.disposed) {
+          disposeObjectTree(gltf.scene);
+          return;
+        }
         const root = gltf.scene;
         root.traverse((o) => {
           const mesh = o as Mesh;
@@ -710,42 +780,72 @@ export class Spira3dCutsceneStage {
     await stagePromise;
   }
 
-  /** Smoothly frame the active speaking character in cinematic 3/4 view (or wide establishing shot for narration). */
+  /** Commit a smooth eased camera move inside the arena-safe front hemisphere. */
+  private setCameraTarget(px: number, py: number, pz: number, lx: number, ly: number, lz: number, duration = 0.85): void {
+    this.fromPos.copy(this.camPos);
+    this.fromLook.copy(this.camLook);
+    this.targetPos.set(px, py, pz);
+    clampSafeFrontHemisphere(this.targetPos);
+    this.targetLook.set(lx, ly, lz);
+    this.cutDuration = Math.max(0.2, duration);
+    this.cutElapsed = 0;
+  }
+
+  /** Smoothly frame the active speaking character in unobstructed 3/4 front view (or balanced two-shot for narration). */
   focusSpeaker(who: string): void {
     const clean = who.replace(/-x2$/, '').replace(/-(macalania|omnis|natus)$/, '');
     const f = this.focusMap.get(clean) ?? this.focusMap.get(who);
     if (!f) {
-      // Wide dramatic two-shot framed cleanly above the lower dialogue box
-      this.targetPos.set(-3.4, 2.55, 9.2);
-      this.targetLook.set(0.35, 1.38, -1.2);
+      // Wide balanced establishing two-shot centered in the open spectator front hemisphere
+      this.setCameraTarget(-1.45, 2.65, 9.85, 0.15, 1.55, -1.05, 0.9);
       return;
     }
 
     if (f.side === 'party') {
-      // Intimate 3/4 hero close-medium framing lifting heroes above the lower dialogue box
-      this.targetPos.set(f.pos.x + 1.85, f.pos.y + 1.38, f.pos.z + 3.35);
-      this.targetLook.set(f.pos.x - 0.15, f.pos.y + 1.02, f.pos.z);
+      // Per-slot unobstructed 3/4 front portrait framing lifting each hero cleanly above the lower dialogue box
+      if (f.slotIndex === 2) {
+        // Back-left slot (Kimahri/Auron/Rikku/Paine): front-left 3/4 angle clears Slot 0 completely
+        this.setCameraTarget(f.pos.x - 0.2, f.pos.y + 1.48, f.pos.z + 3.65, f.pos.x + 0.1, f.pos.y + 1.12, f.pos.z, 0.8);
+      } else if (f.slotIndex === 1) {
+        this.setCameraTarget(f.pos.x + 1.8, f.pos.y + 1.42, f.pos.z + 3.4, f.pos.x - 0.12, f.pos.y + 1.08, f.pos.z, 0.8);
+      } else {
+        this.setCameraTarget(f.pos.x + 1.65, f.pos.y + 1.42, f.pos.z + 3.45, f.pos.x - 0.1, f.pos.y + 1.08, f.pos.z, 0.8);
+      }
     } else {
-      // Imposing low-angle 3/4 boss framing emphasizing monumental scale above dialogue
+      // Imposing low-angle 3/4 front boss framing in the open center-left corridor (clear of all party heroes & arena pillars)
       const lookY = f.pos.y + Math.min(2.2, f.height * 0.46);
-      this.targetPos.set(f.pos.x - 3.65, f.pos.y + 1.85, f.pos.z + 5.65);
-      this.targetLook.set(f.pos.x, lookY, f.pos.z);
+      this.setCameraTarget(f.pos.x - 3.35, f.pos.y + 1.85, f.pos.z + 5.75, f.pos.x, lookY, f.pos.z, 0.9);
     }
   }
 
-  /** Handle DSL `camera(rig)` cues with matching 3D cinematography presets. */
+  /** Handle DSL `camera(rig)` cues with arena-safe front-hemisphere cinematography & seamless pre-shatter standoff framing. */
   focusCameraCue(cueName: string): void {
     const low = cueName.toLowerCase();
-    if (low.includes('boss') || low.includes('enemy') || low.includes('seymour') || low.includes('yunalesca') || low.includes('evrae') || low.includes('bahamut')) {
+    if (
+      low.includes('boss') ||
+      low.includes('enemy') ||
+      low.includes('wendigo') ||
+      low.includes('seymour') ||
+      low.includes('yunalesca') ||
+      low.includes('evrae') ||
+      low.includes('jecht') ||
+      low.includes('bahamut')
+    ) {
       this.focusSpeaker(this.cfg.bossId);
-    } else if (low.includes('party') || low.includes('tidus') || low.includes('yuna')) {
-      this.focusSpeaker(this.cfg.party[0] ?? 'tidus');
+    } else if (low.includes('action') || low.includes('standoff') || low.includes('battle')) {
+      // Dramatic hero-vs-boss standoff framing right before 3D Glass-Shatter triggers into battle!
+      this.setCameraTarget(-0.45, 2.25, 8.65, 0.25, 1.65, -1.05, 0.85);
+    } else if (low.includes('victory')) {
+      // Warm front-hemisphere hero triad victory framing
+      this.setCameraTarget(-0.85, 1.95, 5.85, -2.25, 1.25, 0.35, 0.9);
+    } else if (low.includes('party') || low.includes('tidus') || low.includes('yuna') || low.includes('rikku') || low.includes('paine')) {
+      const matched = this.cfg.party.find((id) => low.includes(id));
+      this.focusSpeaker(matched ?? this.cfg.party[0] ?? 'tidus');
     } else if (low.includes('low')) {
-      this.targetPos.set(-1.6, 1.45, 7.6);
-      this.targetLook.set(0.75, 2.05, -1.6);
+      this.setCameraTarget(-1.15, 1.45, 7.85, 0.55, 1.95, -1.35, 0.85);
     } else {
-      this.targetPos.set(-3.6, 2.7, 9.4);
-      this.targetLook.set(0.3, 1.75, -1.2);
+      // Balanced wide front-hemisphere establishing two-shot (`idle` / default)
+      this.setCameraTarget(-1.45, 2.65, 9.85, 0.15, 1.55, -1.05, 0.95);
     }
   }
 
@@ -793,13 +893,26 @@ export class Spira3dCutsceneStage {
       for (const m of this.mixers) m.update(step);
     }
 
-    const blend = reducedMotion ? 1 : 1 - Math.exp(-step * 3.6);
-    this.camPos.lerp(this.targetPos, blend);
-    this.camLook.lerp(this.targetLook, blend);
+    if (reducedMotion) {
+      this.cutElapsed = this.cutDuration;
+      this.camPos.copy(this.targetPos);
+      this.camLook.copy(this.targetLook);
+    } else if (this.cutElapsed < this.cutDuration) {
+      this.cutElapsed = Math.min(this.cutDuration, this.cutElapsed + step);
+      const t = this.cutElapsed / this.cutDuration;
+      // C2-continuous quintic smootherstep for silky cinema camera glides between speaker lines
+      const ease = t * t * t * (t * (t * 6 - 15) + 10);
+      this.camPos.lerpVectors(this.fromPos, this.targetPos, ease);
+      this.camLook.lerpVectors(this.fromLook, this.targetLook, ease);
+    } else {
+      this.camPos.copy(this.targetPos);
+      this.camLook.copy(this.targetLook);
+    }
 
-    const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.42) * 0.12;
-    const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.34) * 0.05;
+    const driftX = reducedMotion ? 0 : Math.sin(this.clock * 0.42) * 0.1;
+    const driftY = reducedMotion ? 0 : Math.cos(this.clock * 0.34) * 0.045;
     this.camera.position.set(this.camPos.x + driftX, this.camPos.y + driftY, this.camPos.z);
+    clampSafeFrontHemisphere(this.camera.position);
     this.camera.lookAt(this.camLook);
   }
 
@@ -808,13 +921,13 @@ export class Spira3dCutsceneStage {
     this.disposed = true;
     for (const m of this.mixers) m.stopAllAction();
     this.mixers.length = 0;
-    this.bossRoot?.removeFromParent();
+    disposeObjectTree(this.bossRoot);
     this.bossRoot = null;
-    for (const r of this.extraPartyRoots) r.removeFromParent();
+    for (const r of this.extraPartyRoots) disposeObjectTree(r);
     this.extraPartyRoots.length = 0;
     for (const m of this.hdPartyModels) m.dispose();
     this.hdPartyModels.length = 0;
-    this.stageRoot?.removeFromParent();
+    disposeObjectTree(this.stageRoot);
     this.stageRoot = null;
     this.pbrPlatform?.dispose();
     this.lakeProps?.dispose();
@@ -825,7 +938,9 @@ export class Spira3dCutsceneStage {
     this.bevelleShafts?.dispose();
     this.bevelleVaultGroup?.removeFromParent();
     for (const g of this.bevelleVaultGeos) g.dispose();
+    this.bevelleVaultGeos.length = 0;
     for (const m of this.bevelleVaultMats) m.dispose();
+    this.bevelleVaultMats.length = 0;
     this.studioEnv?.dispose();
     this.sky?.dispose();
     this.livingWorld.dispose();

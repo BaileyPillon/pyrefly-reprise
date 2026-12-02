@@ -75,6 +75,16 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '95',
+    date: '2026-12-02',
+    lines: [
+      { tag: 'Both', text: 'Hovering any of the 6 Flagship chapters in the 3D Atlas now swaps live 2K panoramic horizons behind the Astrolabe, crossfades chapter ambience live, and showcases fresh 2026 chapter plates.' },
+      { tag: 'Both', text: 'Upgraded Lake Macalania with the 2026 Crystal Glass HUD, real-time ice shadows, and 3D status auras, boosted Bevelle Gullwings contrast, and smoothed all 6 Flagship 3D cutscene cameras.' },
+      { tag: 'Both', text: 'Expanded FFX Turn Order to 6 slots with live turn-shift arrows, fixed active command truncation, added 3-tier FFX-2 ATB Chain escalation, and introduced theatrical Boss Phase-Shift Banners.' },
+      { tag: 'Both', text: 'Fixed FFX-2 Gunner Yuna, Thief Rikku, and Seymour dialogue portraits, added Auron Reserve Counsel whispers at Lake Macalania, and refreshed Defeat screens with era-accurate glass and boss tips.' },
+    ],
+  },
+  {
     release: '94',
     date: '2026-12-01',
     lines: [

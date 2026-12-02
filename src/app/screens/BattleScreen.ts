@@ -40,8 +40,11 @@ import { SpiraCameraDirector } from '../../engine/spira3d/SpiraCameraDirector.ts
 import {
   bindSpiraIntroPreview,
   createOverkillWatcher,
+  createPhaseShiftWatcher,
   showBossIntroCard,
   showOverkillStamp,
+  showPhaseShiftBanner,
+  type PhaseShiftTone,
   type SpiraBossIntroCard,
 } from '../../ui/spira/SpiraBossIntroCard.ts';
 import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
@@ -58,7 +61,9 @@ export class BattleScreen extends BattleScreenEncounter {
 
   private bossIntroCard: SpiraBossIntroCard | null = null;
   private overkillCleanup: (() => void) | null = null;
+  private phaseShiftCleanup: (() => void) | null = null;
   private readonly overkillWatcher = createOverkillWatcher();
+  private readonly phaseShiftWatcher = createPhaseShiftWatcher();
   private unbindIntroPreview: (() => void) | null = null;
 
   override async enter(): Promise<void> {
@@ -78,12 +83,20 @@ export class BattleScreen extends BattleScreenEncounter {
           reducedMotion: this.app.save?.settings?.reduceMotion === true,
         });
       },
+      showPhaseShift: (title: string, subtitle?: string, tone?: PhaseShiftTone) => {
+        this.phaseShiftCleanup?.();
+        this.phaseShiftCleanup = showPhaseShiftBanner(this.root, {
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          ...(tone ? { tone } : {}),
+          reducedMotion: this.app.save?.settings?.reduceMotion === true,
+        });
+      },
       playSweep: () => this.playIntroCameraSweep(),
       clear: () => {
-        this.bossIntroCard?.dispose();
-        this.bossIntroCard = null;
-        this.overkillCleanup?.();
-        this.overkillCleanup = null;
+        this.bossIntroCard?.dispose(); this.bossIntroCard = null;
+        this.overkillCleanup?.(); this.overkillCleanup = null;
+        this.phaseShiftCleanup?.(); this.phaseShiftCleanup = null;
       },
     });
     await super.enter();
@@ -169,14 +182,20 @@ export class BattleScreen extends BattleScreenEncounter {
       this.scene.scene.userData['spiraBossCrisis'] = crisis;
       audio.setBattleIntensity?.(crisis);
       if (!this.preview && this.opts.speed !== 'skip' && this.opts.chapter.game !== 'ff7') {
+        const reducedMotion = this.app.save?.settings?.reduceMotion === true;
         const hit = this.overkillWatcher.scan(liveState, this.group?.bossId, enemyHp);
         if (hit) {
           this.overkillCleanup?.();
           this.overkillCleanup = showOverkillStamp(this.root, {
             ...(hit.damage !== undefined ? { damage: hit.damage } : {}),
             ...(hit.bossName ? { bossName: hit.bossName } : {}),
-            reducedMotion: this.app.save?.settings?.reduceMotion === true,
+            reducedMotion,
           });
+        }
+        const phase = this.phaseShiftWatcher.scan(liveState, this.opts.chapter.game === 'ffx2' ? 'ffx2' : 'ffx');
+        if (phase) {
+          this.phaseShiftCleanup?.();
+          this.phaseShiftCleanup = showPhaseShiftBanner(this.root, { ...phase, reducedMotion });
         }
       }
     }
@@ -314,13 +333,12 @@ export class BattleScreen extends BattleScreenEncounter {
     // sees `exited` and does not start the fight.
     this.battleStartBanner?.dismiss();
     this.battleStartBanner = null;
-    this.bossIntroCard?.dispose();
-    this.bossIntroCard = null;
-    this.overkillCleanup?.();
-    this.overkillCleanup = null;
+    this.bossIntroCard?.dispose(); this.bossIntroCard = null;
+    this.overkillCleanup?.(); this.overkillCleanup = null;
     this.overkillWatcher.reset();
-    this.unbindIntroPreview?.();
-    this.unbindIntroPreview = null;
+    this.phaseShiftCleanup?.(); this.phaseShiftCleanup = null;
+    this.phaseShiftWatcher.reset();
+    this.unbindIntroPreview?.(); this.unbindIntroPreview = null;
     this.pauseChip?.remove();
     this.pauseChip = null;
     // A screen torn down with the pause still up must not leave the HUD's own

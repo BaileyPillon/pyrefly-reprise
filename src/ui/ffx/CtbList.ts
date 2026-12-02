@@ -1,3 +1,4 @@
+import '../spira/spira-battle-juice.css';
 import type { AnyCombatant, CombatantId, TurnPreview } from '../../battle/common/types.ts';
 import { aeonChipHtml, portraitChipHtml, resolvePortraitKey, tintFor, wirePortraitFallbacks } from './portraits.ts';
 import { ffxCtbIconsHtml } from '../common/statusRows.ts';
@@ -5,6 +6,95 @@ import { ctbSlideOn, measureRows, slideRows } from './CtbSlide.ts'; // MF-13: `?
 
 /** Ink & Gold spec: "CTB queue ... Six rows visible" (presentation-ink-and-gold.md "Components"). */
 const VISIBLE_ROWS = 6;
+
+export type CtbShiftDirection = 'up' | 'down';
+
+export interface CtbRowShift {
+  readonly direction: CtbShiftDirection;
+  readonly delta: number;
+}
+
+/**
+ * Compare a previewed CTB turn order against the active turn's baseline forecast.
+ * Slot 0 (currently acting unit) never carries a shift badge; later rows report
+ * `'up'` (accelerated / earlier rank or faster recovery) or `'down'` (delayed).
+ */
+export function computeCtbShifts(
+  baseline: readonly TurnPreview[],
+  current: readonly TurnPreview[],
+  visibleRows = VISIBLE_ROWS,
+): Array<CtbRowShift | null> {
+  if (baseline.length === 0 || current.length === 0) {
+    return current.slice(0, visibleRows).map(() => null);
+  }
+  const baseByKey = new Map<string, { index: number; tickValue: number }>();
+  const baseSeen = new Map<string, number>();
+  for (let i = 0; i < baseline.length; i++) {
+    const row = baseline[i]!;
+    const occ = baseSeen.get(row.actorId) ?? 0;
+    baseSeen.set(row.actorId, occ + 1);
+    baseByKey.set(`${row.actorId}#${occ}`, { index: i, tickValue: row.tickValue });
+  }
+
+  const curSeen = new Map<string, number>();
+  return current.slice(0, visibleRows).map((row, i) => {
+    const occ = curSeen.get(row.actorId) ?? 0;
+    curSeen.set(row.actorId, occ + 1);
+    if (i === 0) return null;
+    const base = baseByKey.get(`${row.actorId}#${occ}`);
+    if (!base) {
+      return { direction: 'up', delta: Math.max(1, baseline.length - i) };
+    }
+    const rankDelta = base.index - i;
+    if (rankDelta > 0) return { direction: 'up', delta: rankDelta };
+    if (rankDelta < 0) return { direction: 'down', delta: rankDelta };
+    const tickDelta = base.tickValue - row.tickValue;
+    if (tickDelta > 0) return { direction: 'up', delta: 0 };
+    if (tickDelta < 0) return { direction: 'down', delta: 0 };
+    return null;
+  });
+}
+
+/**
+ * True when `current` is a command-hover preview for the same turn as `baseline`
+ * rather than a fresh turn advance (even when the same unit acts twice in a row).
+ */
+function isSameTurnPreview(baseline: readonly TurnPreview[], current: readonly TurnPreview[]): boolean {
+  if (baseline.length === 0 || current.length === 0) return false;
+  const actorId = current[0]!.actorId;
+  if (baseline[0]!.actorId !== actorId) return false;
+  if (baseline[0]!.tickValue !== current[0]!.tickValue) return false;
+
+  const baseOther = new Map<string, number>();
+  for (const row of baseline) {
+    if (row.actorId !== actorId && !baseOther.has(row.actorId)) baseOther.set(row.actorId, row.tickValue);
+  }
+  const curOther = new Map<string, number>();
+  for (const row of current) {
+    if (row.actorId !== actorId && !curOther.has(row.actorId)) curOther.set(row.actorId, row.tickValue);
+  }
+
+  let shared = 0;
+  let uniformDrop: number | null = null;
+  let allDroppedUniformly = true;
+  for (const [id, curTick] of curOther) {
+    const baseTick = baseOther.get(id);
+    if (baseTick === undefined) continue;
+    shared++;
+    const drop = baseTick - curTick;
+    if (drop <= 0) {
+      allDroppedUniformly = false;
+      break;
+    }
+    if (uniformDrop === null) uniformDrop = drop;
+    else if (drop !== uniformDrop) {
+      allDroppedUniformly = false;
+      break;
+    }
+  }
+  if (shared > 0 && allDroppedUniformly) return false;
+  return true;
+}
 
 /**
  * Font sizes `fitNames` may give a queue name plate, largest first, in the
@@ -56,6 +146,8 @@ export class CtbList {
    * battle (a new `CtbList`) measures afresh.
    */
   private readonly fittedSizes = new Map<string, number>();
+  /** Baseline forecast captured when a new turn opens; command-hover previews diff against this. */
+  private baseline: readonly TurnPreview[] = [];
 
   constructor() {
     this.el = document.createElement('div');
@@ -64,7 +156,16 @@ export class CtbList {
   }
 
   render(preview: TurnPreview[], combatants: Record<CombatantId, AnyCombatant>): void {
-    const rows = preview.slice(0, VISIBLE_ROWS).map((row, i, all) => this.rowHtml(row, i, combatants, all.findIndex((r) => r.actorId === row.actorId) === i));
+    const sameTurn = isSameTurnPreview(this.baseline, preview);
+    const shifts = sameTurn ? computeCtbShifts(this.baseline, preview, VISIBLE_ROWS) : [];
+    if (!sameTurn) {
+      this.baseline = preview.slice();
+    }
+    const rows = preview
+      .slice(0, VISIBLE_ROWS)
+      .map((row, i, all) =>
+        this.rowHtml(row, i, combatants, all.findIndex((r) => r.actorId === row.actorId) === i, shifts[i] ?? null),
+      );
     const slide = ctbSlideOn() && this.el.isConnected;
     const before = slide ? measureRows(this.el) : null; // MF-13: where every row is drawn now (First)
     this.el.innerHTML = rows.join('');
@@ -108,12 +209,31 @@ export class CtbList {
     }
   }
 
-  private rowHtml(row: TurnPreview, i: number, combatants: Record<CombatantId, AnyCombatant>, first: boolean): string {
+  private rowHtml(
+    row: TurnPreview,
+    i: number,
+    combatants: Record<CombatantId, AnyCombatant>,
+    first: boolean,
+    shift: CtbRowShift | null,
+  ): string {
     const current = i === 0;
     const combatant = combatants[row.actorId];
     const name = combatant?.name ?? row.actorId;
     const side = row.isParty ? 'party' : 'enemy';
-    const tileCls = ['ig-ctb__tile', !row.isParty ? 'ig-ctb__tile--enemy' : '', current ? 'ig-ctb__tile--now' : ''].filter(Boolean).join(' ');
+    const rowCls = [
+      'ig-ctb__row',
+      shift ? `ig-ctb__row--shift-${shift.direction}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const tileCls = [
+      'ig-ctb__tile',
+      !row.isParty ? 'ig-ctb__tile--enemy' : '',
+      current ? 'ig-ctb__tile--now' : '',
+      shift ? `ig-ctb__tile--shift-${shift.direction}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     // Enemy `TurnPreview` rows never carry `portraitKey` (`EnemyDef` has no
     // such field) — the letter tag was the only identity the tile showed.
     // Resolve one here: try the dedicated `portraits/<id>.png` first
@@ -139,12 +259,18 @@ export class CtbList {
     const charge = row.chargeStage
       ? `<span class="ffx-ctb-charge" style="background:${CHARGE_DOT[row.chargeStage]}" title="Charging"></span>`
       : '';
+    const shiftBadge = shift
+      ? `<span class="ffx-ctb-shift ffx-ctb-shift--${shift.direction}" aria-label="${shift.direction === 'up' ? 'Earlier turn' : 'Later turn'}" title="${shift.direction === 'up' ? 'Earlier turn' : 'Later turn'}">${shift.direction === 'up' ? '▲' : '▼'}</span>`
+      : '';
+    const shiftAttrs = shift
+      ? ` data-shift="${shift.direction}"${shift.delta !== 0 ? ` data-shift-delta="${shift.delta > 0 ? '+' : ''}${shift.delta}"` : ''}`
+      : '';
     // Status display O2 (2026-09-29): medallions beside the name, on each unit's first row only
     // (the approved mockup; the old single-colour dots are replaced). `ui/common/statusRows.ts`.
     const statusHtml = first ? ffxCtbIconsHtml(combatant) : '';
-    return `<div class="ig-ctb__row" style="transform:translateX(calc(var(--ig-ctb-step) * ${i}))" data-actor="${escapeHtml(row.actorId)}">
+    return `<div class="${rowCls}" style="transform:translateX(calc(var(--ig-ctb-step) * ${i}))" data-actor="${escapeHtml(row.actorId)}"${shiftAttrs}>
       ${statusHtml}<span class="ig-ctb__name">${escapeHtml(name)}</span>
-      <span class="${tileCls}">${face}${tag}${od}${charge}</span>
+      <span class="${tileCls}">${face}${tag}${od}${charge}${shiftBadge}</span>
     </div>`;
   }
 }

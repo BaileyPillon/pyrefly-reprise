@@ -1,4 +1,4 @@
-import { DirectionalLight, Group, Vector3 } from 'three';
+import { CircleGeometry, DirectionalLight, FrontSide, Group, Mesh, PCFShadowMap, ShadowMaterial, Vector3 } from 'three';
 import { Backdrop } from '../engine/Backdrop.ts';
 import type { BattleCamera, CameraRig } from '../engine/BattleCamera.ts';
 import { LightRig } from '../engine/Lighting.ts';
@@ -9,7 +9,7 @@ import { SpiraContactShadows } from '../engine/spira3d/SpiraContactShadows.ts';
 import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
-import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
+import { classifyAbilityVfx, Spira3dVfx, type SpiraStatusAuraKind } from '../engine/spira3d/Spira3dVfx.ts';
 import type { SceneBuild, SceneBuildOptions, SceneFactory } from './types.ts';
 import type { SceneEntry, SceneSlots, Spot } from './index.ts';
 import { buildDemoScene } from './demo.ts';
@@ -157,7 +157,7 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
 
   mark('backdrop');
   const stage = buildLakeStage({ ...(opts.quality ? { quality: opts.quality } : {}) });
-  // Enable real-time dynamic 2048x2048 PCFSoftShadowMap shadows on Lake Macalania's moon key light
+  // Enable real-time dynamic 2048x2048 PCFShadowMap shadows on Lake Macalania's moon key light
   stage.key.castShadow = true;
   stage.key.shadow.mapSize.set(opts.quality === 'low' ? 1024 : 2048, opts.quality === 'low' ? 1024 : 2048);
   stage.key.shadow.camera.near = 2;
@@ -168,7 +168,43 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   stage.key.shadow.camera.bottom = -12;
   stage.key.shadow.bias = -0.0005;
   stage.key.shadow.normalBias = 0.025;
-  group.add(stage.group);
+  stage.key.shadow.radius = 2.2;
+  stage.key.shadow.camera.updateProjectionMatrix();
+  // Enforce PCFShadowMap (never PCFSoftShadowMap) cohesively with Chapters 2-6
+  const lakeSkyMesh = stage.sky.mesh;
+  const origLakeSkyRender = lakeSkyMesh.onBeforeRender;
+  lakeSkyMesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    origLakeSkyRender.call(lakeSkyMesh, renderer, scene, camera, geometry, material, batch);
+    if (renderer?.shadowMap && (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap)) {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = PCFShadowMap;
+    }
+  };
+  // Transparent real-time PCFShadowMap receiver layered cleanly over MirrorIce (hidden during mirror reflection pass & ice-break)
+  const iceShadowGeo = new CircleGeometry(16, 48);
+  const iceShadowMat = new ShadowMaterial({
+    color: 0x05142c,
+    opacity: 0.28,
+    transparent: true,
+    depthWrite: false,
+    side: FrontSide,
+  });
+  const iceShadowCatcher = new Mesh(iceShadowGeo, iceShadowMat);
+  iceShadowCatcher.name = 'lake-macalania-shadow-catcher';
+  iceShadowCatcher.rotation.x = -Math.PI / 2;
+  iceShadowCatcher.position.set(0, 0.006, -1.5);
+  iceShadowCatcher.receiveShadow = true;
+  iceShadowCatcher.castShadow = false;
+  iceShadowCatcher.renderOrder = 2;
+  const iceMesh = stage.ice.mesh;
+  const origIceBefore = iceMesh.onBeforeRender;
+  iceMesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+    const prevVis = iceShadowCatcher.visible;
+    iceShadowCatcher.visible = false;
+    origIceBefore.call(iceMesh, renderer, scene, camera, geometry, material, batch);
+    iceShadowCatcher.visible = prevVis;
+  };
+  group.add(stage.group, iceShadowCatcher);
   // Path A Spira 3D polish: luminous aurora pyreflies, world-space 3D battle VFX, and gentle matte front hero fill
   const heroFill = new DirectionalLight(0xcbe8ff, 0.55);
   heroFill.position.set(5, 9, 15);
@@ -178,6 +214,10 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   const shadows = new SpiraContactShadows(0.014, 0.36);
   const livingWorld = new SpiraLivingWorld({ theme: 'macalania', lowEffects: opts.quality === 'low' });
   group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group, livingWorld.group);
+
+  let markedBattleRoot: HTMLElement | null =
+    typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.screen.battle-screen') : null;
+  markedBattleRoot?.classList.add('screen--spira3d');
 
   const useMeshy = new URLSearchParams(search).get('lake') === 'meshy';
   const [{ SpiraHdPartySkin }, props] = await Promise.all([
@@ -237,9 +277,12 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
     if (!eyeCandy.reduceMotion) cam?.shake(n === 0 ? 0.16 : 0.3, n === 0 ? 700 : 950);
   });
   const windupFor = new Set<string>(['wendigo', LAKE_GUARDIAN_A_ID, LAKE_GUARDIAN_B_ID, ...LAKE_AEONS]);
+  const pendingVfxTimers = new Set<number>();
+  let disposed = false;
   const vfxListener = {
     open: (actorId: string, kind: string, lead: number, abilityId?: string) => {
       skin.listener.open?.(actorId, kind, lead, abilityId);
+      if (disposed) return;
       const pos = where(actorId);
       if (pos) {
         vfx.setActiveAnchor(pos);
@@ -255,7 +298,11 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
           vfx.spawnProjectile(vKind, pos, targetPos, 0.32, 1.0);
         }
         if (vKind !== 'blitzball') {
-          window.setTimeout(() => vfx.spawn(vKind, targetPos, kind === 'overdrive' ? 1.4 : 1.05), 240);
+          const tid = window.setTimeout(() => {
+            pendingVfxTimers.delete(tid);
+            if (!disposed) vfx.spawn(vKind, targetPos, kind === 'overdrive' ? 1.4 : 1.05);
+          }, 240);
+          pendingVfxTimers.add(tid);
         }
       }
     },
@@ -286,6 +333,17 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
 
   let clock = 0;
   let crisisBlend = 0;
+  const statusPriority: readonly SpiraStatusAuraKind[] = [
+    'zombie',
+    'darkness',
+    'poison',
+    'silence',
+    'haste',
+    'protect',
+    'shell',
+    'regen',
+  ];
+  const tmpPos = new Vector3();
   const build: SceneBuild = {
     group,
     backdrop,
@@ -318,6 +376,10 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       c?.snapTo('opening'); // the battle camera is made on `idle`; the scene opens on the fly-in's first key, so no frame of the fight shows from the wrong place before the flight starts
     },
     update(dt: number): void {
+      if (!markedBattleRoot && typeof document !== 'undefined') {
+        markedBattleRoot = document.querySelector<HTMLElement>('.screen.battle-screen');
+        markedBattleRoot?.classList.add('screen--spira3d');
+      }
       clock += dt;
       updateBrotherhoodWater(clock);
       lights.update(dt);
@@ -336,22 +398,47 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
         breakDone = null;
       }
       layersNow = frame.ice.layers;
+      iceShadowCatcher.visible = layersNow.length === 0;
       stage.epilogue(frame);
       skin.update(dt);
       shadows.beginFrame();
       const parentScene = group.parent;
-      if (parentScene && layersNow.length === 0) {
-        const tmpPos = new Vector3();
+      if (parentScene) {
+        const liveStatuses = parentScene.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
         for (const child of parentScene.children) {
-          if (!(child instanceof PaintedActor) || !child.visible || child.lifeState === 'down' || child.alpha < 0.05) continue;
+          if (!(child instanceof PaintedActor)) continue;
+          const active = child.visible && child.lifeState !== 'down' && child.alpha >= 0.05 && layersNow.length === 0;
+          if (!active) {
+            vfx.syncStatusAura(child.name, null, null);
+            continue;
+          }
           child.getWorldPosition(tmpPos);
           const r = child.name === WENDIGO_ID ? 1.25 : child.name === LAKE_GUARDIAN_A_ID || child.name === LAKE_GUARDIAN_B_ID ? 0.8 : 0.66;
           shadows.sync(child.name, tmpPos.x, tmpPos.y, tmpPos.z, r, child.alpha);
+
+          const actorStatuses = liveStatuses?.[child.name];
+          const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
+          let found: SpiraStatusAuraKind | null = null;
+          if (actorStatuses && actorStatuses.length > 0) {
+            found =
+              statusPriority.find((st) => actorStatuses.includes(st) || (st === 'darkness' && actorStatuses.includes('blind'))) ??
+              null;
+          } else if (checker) {
+            found =
+              statusPriority.find((st) => checker.call(child, st) || (st === 'darkness' && checker.call(child, 'blind'))) ??
+              null;
+          }
+          vfx.syncStatusAura(child.name, found ? [tmpPos.x, tmpPos.y, tmpPos.z] : null, found);
         }
       }
       shadows.endFrame();
     },
     dispose(): void {
+      disposed = true;
+      for (const tid of pendingVfxTimers) window.clearTimeout(tid);
+      pendingVfxTimers.clear();
+      markedBattleRoot?.classList.remove('screen--spira3d');
+      markedBattleRoot = null;
       const g = globalThis as { __lake3d?: { skin?: unknown } };
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
@@ -362,6 +449,9 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       vfx.dispose();
       pyreflies.dispose();
       heroFill.dispose();
+      iceShadowCatcher.removeFromParent();
+      iceShadowGeo.dispose();
+      iceShadowMat.dispose();
       props.dispose();
       stage.dispose();
       lights.dispose();

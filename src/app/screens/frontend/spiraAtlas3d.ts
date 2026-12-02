@@ -3,7 +3,8 @@
  * so the board screen stays well under the repo's 400-line house rule.
  */
 
-import { Atlas3dBackdrop } from '../../../engine/spira3d/Atlas3dBackdrop.ts';
+import { audio } from '../../../audio/index.ts';
+import { Atlas3dBackdrop, biomeForAtlasChapter } from '../../../engine/spira3d/Atlas3dBackdrop.ts';
 import { specimenIdForChapter } from '../../../engine/spira3d/SpiraBestiaryBackdrop.ts';
 import { vault2dEnabled } from '../../../engine/spira3d/SpiraPbrManifest.ts';
 import { classic2dForced } from '../../../scenes/spira-flagship-scenes.ts';
@@ -80,10 +81,16 @@ export function openSpiraBestiary(app: App, selectedChapterId?: string | null, k
   const push = (app as { pushOverlay?: App['pushOverlay']; overlayActive?: boolean } | undefined)?.pushOverlay;
   if (typeof push !== 'function' || app.overlayActive) return false;
   activeAtlasMusicSphere?.close();
+  const restoreBiome = selectedChapterId ? biomeForAtlasChapter(selectedChapterId) : audio.spiraAmbience;
   void app.pushOverlay(
     new SpiraBestiaryScreen({
       initialSpecimenId: specimenIdForChapter(selectedChapterId),
-      onClose: () => applyAtlas3dPalette(app),
+      onClose: () => {
+        applyAtlas3dPalette(app);
+        if (restoreBiome && restoreBiome !== 'silent') {
+          audio.setSpiraAmbience?.(restoreBiome);
+        }
+      },
     }),
   );
   return true;
@@ -108,6 +115,7 @@ export function mountAtlasBackdrop(
   activeAtlasApp = app;
   const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
   if (!hasRenderer || typeof document === 'undefined' || hasCustomTiles) return null;
+  const previousBiome = audio.spiraAmbience;
   try {
     const backdrop = new Atlas3dBackdrop(firstId, readSetting('lowEffects') === true);
     backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
@@ -117,7 +125,11 @@ export function mountAtlasBackdrop(
     backdrop.dispose = () => {
       disposeActiveAtlasMusicSphere();
       if (activeAtlasApp === app) activeAtlasApp = null;
+      const ownedBiome = backdrop.biome;
       origDispose();
+      if (audio.spiraAmbience === ownedBiome) {
+        audio.setSpiraAmbience?.(previousBiome);
+      }
     };
     return backdrop;
   } catch {
@@ -135,6 +147,7 @@ export function mountPrep3dBackdrop(
   if (!hasRenderer || typeof document === 'undefined' || !FLAGSHIP_3D_SET.has(chapterId) || classic2dForced()) {
     return null;
   }
+  const previousBiome = audio.spiraAmbience;
   try {
     const backdrop = new Atlas3dBackdrop(chapterId, readSetting('lowEffects') === true);
     backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
@@ -154,6 +167,14 @@ export function mountPrep3dBackdrop(
       anamorphicTint: [0.78, 0.94, 1.0],
     });
     window.addEventListener('resize', onResize, { passive: true });
+    const origDispose = backdrop.dispose.bind(backdrop);
+    backdrop.dispose = () => {
+      const ownedBiome = backdrop.biome;
+      origDispose();
+      if (audio.spiraAmbience === ownedBiome) {
+        audio.setSpiraAmbience?.(previousBiome);
+      }
+    };
     return backdrop;
   } catch {
     return null;

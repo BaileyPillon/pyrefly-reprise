@@ -1,6 +1,9 @@
 /*
- * THE DEFEAT CARD THAT KEEPS THE SCENE (lane "pro-staging"; `app/screens/ProDefeatScreen.ts`). A glass card at the bottom right over the dimmed scene, nothing else covered: the cause, the turn, the attempt and the time,
- * and the two choices with TRY AGAIN focused. FFX is blue glass and gold, FFX-2 plum glass and pink (`.ig--ffx2`); the scene and the caption above it are the battle screen's own.
+ * THE DEFEAT CARD THAT KEEPS THE SCENE (lane "pro-staging"; `app/screens/ProDefeatScreen.ts`).
+ * Spira 2026 translucent obsidian-and-gold glass at bottom right over the dimmed 3D scene:
+ * era-accurate fall heading, cause, turn/attempt/time, optional tactical counsel, and 1-press
+ * TRY AGAIN / CHAPTER SELECT (or OTHER FIGHT on the demo path). FFX is obsidian glass & gold;
+ * FFX-2 is obsidian plum glass & rose-pink (`.ig--ffx2`).
  */
 .pdf-screen {
   pointer-events: none;
@@ -9,32 +12,46 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  --pdf-glass: rgba(16, 28, 84, 0.88); /* r63-play fix: 0.78 to 0.88, so the gold reads at 7:1 even over a white scene (4.5:1 is the floor) */
-  --pdf-text: clamp(14px, min(1.1vw, 1.95vh), 40px); /* r63-play fix: 28 px at 2560 x 1440 (the card was 480 x 175 px with 18 px type), 21 px at 1080p, 14 px (CHK-003's floor) on a small screen */
-  --pdf-edge: rgba(241, 205, 122, 0.8);
+  --pdf-glass: rgba(8, 12, 22, 0.90); /* Spira 2026 obsidian glass: >10:1 gold contrast even over a white scene (4.5:1 floor) */
+  --pdf-text: clamp(14px, min(1.1vw, 1.95vh), 40px); /* r63-play fix: 28 px at 2560 x 1440, 21 px at 1080p, 14 px (CHK-003 floor) on small screens */
+  --pdf-edge: rgba(235, 198, 114, 0.56);
   --pdf-accent: #f1cd7a;
-  --pdf-ink: #14214f;
+  --pdf-ink: #0b0e18;
   --pdf-face: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --pdf-serif: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
 }
 .pdf.ig--ffx2 {
-  --pdf-glass: rgba(54, 22, 82, 0.88); /* the rose over a white scene was 4.0:1 at 0.78 and is 5.6:1 now */
-  --pdf-edge: rgba(255, 190, 224, 0.85);
+  --pdf-glass: rgba(22, 10, 34, 0.90); /* Spira 2026 obsidian plum glass: >7.8:1 rose contrast even over a white scene */
+  --pdf-edge: rgba(255, 184, 220, 0.58);
   --pdf-accent: #ff9fd0;
-  --pdf-ink: #3d1850;
+  --pdf-ink: #220c32;
 }
 .pdf__card {
   position: absolute;
   right: clamp(24px, 4.2vw, 140px);
-  bottom: clamp(70px, 14vh, 250px);
-  min-width: clamp(260px, 27vw, 760px);
-  padding: clamp(14px, 1.9vh, 44px) clamp(16px, 1.7vw, 54px);
+  bottom: clamp(64px, 12vh, 230px);
+  min-width: clamp(280px, 28vw, 760px);
+  max-width: min(620px, 88vw);
+  padding: clamp(16px, 2.1vh, 44px) clamp(18px, 1.9vw, 54px);
   background: var(--pdf-glass);
+  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.14));
   border: 1px solid var(--pdf-edge);
-  border-radius: 3px;
-  box-shadow: 0 10px 44px rgba(6, 10, 40, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(10px);
+  border-left: 3px solid var(--pdf-accent);
+  border-radius: 4px;
+  box-shadow: 0 16px 48px rgba(2, 5, 16, 0.72), inset 0 1px 0 rgba(255, 245, 215, 0.14);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
   color: #fff;
   animation: pdf-in 380ms 140ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+.pdf__era {
+  font-family: var(--pdf-serif);
+  font-style: italic;
+  font-weight: 600;
+  font-size: clamp(16px, min(1.3vw, 2.2vh), 44px);
+  letter-spacing: 0.04em;
+  color: rgba(248, 243, 232, 0.94);
+  margin-bottom: 0.25em;
 }
 .pdf__cause {
   font-family: var(--pdf-face);
@@ -45,7 +62,7 @@
   color: var(--pdf-accent);
 }
 .pdf__meta {
-  margin-top: 0.55em;
+  margin-top: 0.5em;
   font-family: var(--pdf-face);
   font-weight: 500;
   text-transform: uppercase;
@@ -58,11 +75,20 @@
   margin: 0 0.7em;
   opacity: 0.6;
 }
+.pdf__tip {
+  margin-top: 0.75em;
+  padding-left: 0.85em;
+  border-left: 2px solid var(--pdf-edge);
+  font-family: var(--ig-font-text, 'Exo 2', 'Segoe UI', sans-serif);
+  font-size: clamp(14px, min(0.95vw, 1.7vh), 30px);
+  line-height: 1.4;
+  color: rgba(238, 234, 224, 0.88);
+}
 .pdf__row {
   display: flex;
   flex-wrap: wrap;
   gap: clamp(8px, 0.9vw, 28px);
-  margin-top: clamp(12px, 1.7vh, 40px);
+  margin-top: clamp(14px, 1.8vh, 40px);
   pointer-events: auto;
 }
 .pdf__btn {
@@ -70,10 +96,10 @@
   display: inline-flex;
   align-items: center;
   gap: 0.7em;
-  padding: 0.55em 1.2em 0.55em 0.8em;
+  padding: 0.55em 1.25em 0.55em 0.9em;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.07);
   color: #fff;
   font-family: var(--pdf-face);
   font-weight: 600;
@@ -81,11 +107,20 @@
   letter-spacing: 0.18em;
   font-size: var(--pdf-text);
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+}
+.pdf__btn:hover {
+  border-color: var(--pdf-accent);
+  background: rgba(255, 255, 255, 0.14);
 }
 .pdf__btn.is-focus {
-  background: #fff;
-  border-color: #fff;
+  background: var(--pdf-accent);
+  border-color: var(--pdf-accent);
   color: var(--pdf-ink);
+  box-shadow: 0 0 22px rgba(241, 205, 122, 0.34);
+}
+.pdf.ig--ffx2 .pdf__btn.is-focus {
+  box-shadow: 0 0 22px rgba(255, 159, 208, 0.36);
 }
 .pdf__btn .pdf__key {
   display: none;
@@ -107,5 +142,8 @@
 @media (prefers-reduced-motion: reduce) {
   .pdf__card {
     animation: none;
+  }
+  .pdf__btn {
+    transition: none;
   }
 }

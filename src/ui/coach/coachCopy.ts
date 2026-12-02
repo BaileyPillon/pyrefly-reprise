@@ -412,3 +412,21 @@ export function markById(id: string): CoachMark | null {
 export function speakerFor(game: GameId): 'Auron' | 'Rikku' {
   return game === 'ffx' ? 'Auron' : 'Rikku';
 }
+
+/** Whether the coach mentor is currently standing on the active front line, waiting in reserve, or offering off-field counsel. */
+export type CoachSpeakerPresence = 'fielded' | 'reserve' | 'counsel';
+
+/**
+ * Subtle context tag shown beside a coach speaker's name when they are not in
+ * the active three-member front line (for example, Lake Macalania opens with
+ * Tidus, Yuna, and Rikku while Auron stands ready in reserve). Returns `null`
+ * when the speaker is fielded or before battle state has synced.
+ */
+export function coachSpeakerContext(
+  speaker: 'Auron' | 'Rikku',
+  presence: CoachSpeakerPresence,
+): string | null {
+  if (presence === 'fielded') return null;
+  if (speaker === 'Auron') return presence === 'reserve' ? 'Reserve Counsel' : 'Guardian Counsel';
+  return 'Gullwings Counsel';
+}

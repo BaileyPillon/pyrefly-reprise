@@ -391,3 +391,235 @@
   backdrop-filter: blur(10px) saturate(1.25);
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
 }
+
+/* =============================== 3. FFX CTB TURN-SHIFT CLARITY INDICATORS */
+
+@keyframes spiraCtbShiftPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ffxhud .ig-ctb__tile--shift-up,
+body:not([data-hud='classic']) .ffxhud .ig-ctb__tile--shift-up,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--shift-up,
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__tile--shift-up {
+  border-color: rgba(118, 238, 255, 0.96) !important;
+  box-shadow:
+    0 0 0 0.85px rgba(118, 238, 255, 0.72),
+    0 0 8px rgba(84, 224, 255, 0.72),
+    inset 0 0 5px rgba(126, 240, 255, 0.36) !important;
+}
+
+.ffxhud .ig-ctb__tile--shift-down,
+body:not([data-hud='classic']) .ffxhud .ig-ctb__tile--shift-down,
+body:not([data-hud='classic']) .hud-f1.f1-finish .ig-ctb__tile--shift-down,
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-ctb__tile--shift-down {
+  border-color: rgba(255, 184, 78, 0.96) !important;
+  box-shadow:
+    0 0 0 0.85px rgba(255, 178, 72, 0.7),
+    0 0 8px rgba(255, 158, 54, 0.68),
+    inset 0 0 5px rgba(255, 190, 88, 0.34) !important;
+}
+
+.ffxhud .ig-ctb__row--shift-up .ig-ctb__name,
+body:not([data-hud='classic']) .ffxhud .ig-ctb__row--shift-up .ig-ctb__name {
+  border-color: rgba(118, 238, 255, 0.72);
+  box-shadow: 0 0 6px rgba(84, 224, 255, 0.32);
+  color: #e6fbff;
+}
+
+.ffxhud .ig-ctb__row--shift-down .ig-ctb__name,
+body:not([data-hud='classic']) .ffxhud .ig-ctb__row--shift-down .ig-ctb__name {
+  border-color: rgba(255, 184, 78, 0.72);
+  box-shadow: 0 0 6px rgba(255, 158, 54, 0.3);
+  color: #fff0d2;
+}
+
+.ffx-ctb-shift {
+  position: absolute;
+  top: 0.6px;
+  right: 0.6px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 1.2px;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-size: 5px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  animation: spiraCtbShiftPop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ffx-ctb-shift--up {
+  background: rgba(5, 34, 58, 0.82);
+  border: 0.55px solid rgba(126, 240, 255, 0.86);
+  color: #8cf4ff;
+  text-shadow: 0 0 4px rgba(102, 236, 255, 0.92);
+  box-shadow: 0 0 5px rgba(84, 224, 255, 0.62);
+}
+
+.ffx-ctb-shift--down {
+  background: rgba(54, 24, 6, 0.84);
+  border: 0.55px solid rgba(255, 190, 88, 0.86);
+  color: #ffc868;
+  text-shadow: 0 0 4px rgba(255, 176, 66, 0.9);
+  box-shadow: 0 0 5px rgba(255, 162, 54, 0.58);
+}
+
+/* =============================== 4. FFX-2 KINETIC ATB CHAIN ESCALATION */
+
+@keyframes ffx2ChainPrismAura {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(146, 240, 255, 0.78),
+      0 0 11px 2px rgba(255, 146, 214, 0.74),
+      0 0 20px 3px rgba(126, 232, 255, 0.44),
+      inset 0 1px 0 rgba(255, 248, 226, 0.42),
+      0 2px 8px rgba(0, 0, 0, 0.58);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(255, 222, 132, 0.88),
+      0 0 14px 3px rgba(126, 236, 255, 0.82),
+      0 0 24px 4px rgba(255, 154, 218, 0.56),
+      inset 0 1px 0 rgba(255, 252, 240, 0.56),
+      0 2px 8px rgba(0, 0, 0, 0.58);
+  }
+}
+
+/* 2-hit: Cerulean-gold Spiran crystal shimmer */
+.ffx2-chain-chip.ffx2chain--spark .ffx2chain__body {
+  background: linear-gradient(155deg, rgba(11, 24, 52, 0.92) 0%, rgba(18, 13, 38, 0.95) 100%);
+  box-shadow:
+    0 0 0 1px rgba(132, 230, 255, 0.66),
+    0 0 9px 1px rgba(116, 224, 255, 0.5),
+    0 0 14px 1px rgba(244, 206, 114, 0.32),
+    inset 0 1px 0 rgba(212, 248, 255, 0.34),
+    0 2px 6px rgba(0, 0, 0, 0.52);
+}
+
+.ffx2-chain-chip.ffx2chain--spark .ffx2chain__n {
+  background: linear-gradient(180deg, #f4feff 0%, #86ecff 52%, #f4cd72 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter:
+    drop-shadow(0 0 calc(2px * var(--ffx2-scale, 1)) #0b1834)
+    drop-shadow(0 0 calc(2.6px * var(--ffx2-scale, 1)) rgba(126, 232, 255, 0.68));
+}
+
+.ffx2-chain-chip.ffx2chain--spark .ffx2chain__label {
+  color: #bceeff;
+}
+
+.ffx2-chain-chip.ffx2chain--spark .ffx2chain__motes i {
+  background: linear-gradient(180deg, #8ef2ff 0%, #f6d476 100%);
+  box-shadow: 0 0 5px rgba(126, 232, 255, 0.8);
+}
+
+/* 3-hit: Vibrant rose-gold Garment Grid flare */
+.ffx2-chain-chip.ffx2chain--flare .ffx2chain__body {
+  background: linear-gradient(148deg, rgba(44, 14, 54, 0.94) 0%, rgba(22, 10, 34, 0.96) 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 174, 222, 0.78),
+    0 0 11px 2px rgba(255, 126, 202, 0.66),
+    0 0 18px 2px rgba(248, 202, 110, 0.38),
+    inset 0 1px 0 rgba(255, 226, 244, 0.42),
+    0 2px 7px rgba(0, 0, 0, 0.55);
+}
+
+.ffx2-chain-chip.ffx2chain--flare .ffx2chain__n {
+  background: linear-gradient(180deg, #fff6fc 0%, #ff9ad8 48%, #f7c762 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter:
+    drop-shadow(0 0 calc(2px * var(--ffx2-scale, 1)) #2c0b22)
+    drop-shadow(0 0 calc(3px * var(--ffx2-scale, 1)) rgba(255, 158, 214, 0.82));
+}
+
+.ffx2-chain-chip.ffx2chain--flare .ffx2chain__label {
+  color: #ffd0eb;
+}
+
+.ffx2-chain-chip.ffx2chain--flare .ffx2chain__motes i {
+  background: linear-gradient(180deg, #ffaad8 0%, #ffe28e 100%);
+  box-shadow: 0 0 6px rgba(255, 152, 212, 0.88);
+}
+
+/* 4+ hit: Radiant prismatic Garment Grid chain aura (composes with --warm 5+ and --hot 10+) */
+.ffx2-chain-chip.ffx2chain--prism .ffx2chain__body {
+  background: linear-gradient(
+    142deg,
+    rgba(16, 26, 58, 0.94) 0%,
+    rgba(42, 14, 56, 0.95) 52%,
+    rgba(24, 16, 40, 0.96) 100%
+  );
+  animation: ffx2ChainPrismAura 1.35s ease-in-out infinite;
+}
+
+.ffx2-chain-chip.ffx2chain--prism.ffx2chain--pop .ffx2chain__body {
+  animation:
+    ffx2-chain-pop 0.18s ease-out,
+    ffx2ChainPrismAura 1.35s ease-in-out infinite;
+}
+
+.ffx2-chain-chip.ffx2chain--prism:not(.ffx2chain--hot) .ffx2chain__n {
+  background: linear-gradient(180deg, #ffffff 0%, #92f2ff 36%, #ffa6dc 70%, #ffe07c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter:
+    drop-shadow(0 0 calc(2px * var(--ffx2-scale, 1)) #260d28)
+    drop-shadow(0 0 calc(3.2px * var(--ffx2-scale, 1)) rgba(146, 240, 255, 0.78));
+}
+
+.ffx2-chain-chip.ffx2chain--prism:not(.ffx2chain--hot) .ffx2chain__label {
+  color: #ffe8b8;
+}
+
+.ffx2-chain-chip.ffx2chain--prism .ffx2chain__motes i {
+  background: linear-gradient(180deg, #96f4ff 0%, #ff9ed8 55%, #ffe68e 100%);
+  box-shadow: 0 0 6px rgba(146, 240, 255, 0.85), 0 0 8px rgba(255, 164, 222, 0.7);
+}
+
+.ffx2-chain-chip.ffx2chain--prism.ffx2chain--warm .ffx2chain__body {
+  box-shadow:
+    0 0 0 1px rgba(255, 222, 122, 0.86),
+    0 0 12px 2px rgba(242, 194, 30, 0.78),
+    0 0 22px 3px rgba(132, 232, 255, 0.44),
+    0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.ffx2-chain-chip.ffx2chain--prism.ffx2chain--hot .ffx2chain__body {
+  box-shadow:
+    0 0 0 1px rgba(255, 224, 146, 0.92),
+    0 0 14px 3px rgba(242, 113, 46, 0.88),
+    0 0 26px 4px rgba(255, 164, 218, 0.54),
+    0 2px 8px rgba(0, 0, 0, 0.58);
+}
+
+.reduce-motion .ffx-ctb-shift,
+.reduce-motion .ffx2-chain-chip.ffx2chain--prism .ffx2chain__body {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ffx-ctb-shift {
+    animation: none !important;
+  }
+  .ffx2-chain-chip.ffx2chain--prism .ffx2chain__body {
+    animation: none !important;
+    box-shadow:
+      0 0 0 1px rgba(146, 240, 255, 0.78),
+      0 0 11px 2px rgba(255, 146, 214, 0.72),
+      0 2px 8px rgba(0, 0, 0, 0.58);
+  }
+}

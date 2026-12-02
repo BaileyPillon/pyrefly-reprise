@@ -38,6 +38,48 @@ export interface ProDefeatOptions {
   onChoice?: (choice: ResultsChoice) => void;
   /** The demo path (`demoDefeatPanel(chapter.id)`): the second slab is OTHER FIGHT, which starts the other fight. Absent or false (the public address): CHAPTER SELECT, which is what that slab does there. */
   otherFight?: boolean | undefined;
+  /** Optional chapter id for tailored boss-specific tactical advice. */
+  chapterId?: string | undefined;
+}
+
+/** Era-accurate fall heading: zero FFX / FFX-2 cross-contamination. */
+export function defeatEraHeading(game: GameId): string {
+  return game === 'ffx2' ? 'The Gullwings Regroup...' : 'The Pilgrimage Fades...';
+}
+
+/** Pure classic FFX / FFX-2 tactical counsel derived from the fallen boss, finishing move, or chapter. */
+export function tacticalTipForDefeat(
+  game: GameId,
+  cause?: string,
+  foe?: string,
+  chapterId?: string,
+): string | null {
+  const hay = `${chapterId ?? ''} ${foe ?? ''} ${cause ?? ''}`.toLowerCase();
+  if (!hay.trim()) return null;
+
+  if (game === 'ffx2') {
+    if (/bahamut|mega\s*flare|impulse/.test(hay)) {
+      return 'Watch the countdown closely — brace with Protect or Sentinel before Mega Flare and chain attacks to press the advantage.';
+    }
+    return 'Shift Dresspheres to patch defenses, keep White Mage heals ready, and weave chained strikes between enemy charges.';
+  }
+
+  if (/wendigo|guado|guardian|berserk|punch/.test(hay)) {
+    return 'Use Power Break and Protect to blunt Wendigo’s blows, or summon an Aeon when its arms rise into counter stance.';
+  }
+  if (/evrae|poison\s*breath|stone\s*gaze|swooping\s*scythe|photon/.test(hay)) {
+    return 'Order Cid to pull the Fahrenheit back when Evrae inhales, and keep Al Bhed Potions ready for Stone Gaze.';
+  }
+  if (/seymour|mortiorchis|total\s*annihilation|lance\s*of\s*atrophy|cross\s*cleave/.test(hay)) {
+    return 'Poison Seymour, brace with Shell or an Aeon before Total Annihilation, and cure Zombie before casting heals.';
+  }
+  if (/yunalesca|mega\s*death|hellbiter|mind\s*blast/.test(hay)) {
+    return 'Leave at least one guardian Zombie-afflicted entering Form III so Mega Death cannot fell the entire party.';
+  }
+  if (/braska|jecht|pagoda|triumphant\s*grasp|ultimate\s*jecht|jecht\s*beam|jecht\s*finger/.test(hay)) {
+    return 'Use Tidus’s Talk to calm his Overdrive gauge, apply Power Break, and layer Cheer or Protect for Form II.';
+  }
+  return 'Watch the turn order ahead, rotate reserve guardians with Switch, and hold an Aeon to absorb heavy telegraphed strikes.';
 }
 
 /** TRY AGAIN and OTHER FIGHT, in cursor order (the demo defeat panel's own two slabs and words): the demo path. */
@@ -76,13 +118,17 @@ export class ProDefeatScreen extends Screen {
     if (this.o.turns !== undefined && this.o.turns > 0) meta.push(`Turn ${this.o.turns}`);
     meta.push(`Attempt ${this.o.attempt}`);
     if (this.o.elapsedMs > 0) meta.push(formatClearTime(this.o.elapsedMs));
+    const eraHeading = defeatEraHeading(this.o.game);
+    const tip = tacticalTipForDefeat(this.o.game, note?.cause, note?.foe, this.o.chapterId);
     const root = this.root;
     root.classList.add('pdf-screen');
     root.innerHTML = `
       <div class="pdf ig${this.o.game === 'ffx2' ? ' ig--ffx2' : ''}" data-role="defeat-card">
         <div class="pdf__card">
+          <div class="pdf__era">${escapeHtml(eraHeading)}</div>
           ${note?.cause ? `<div class="pdf__cause">Felled by ${escapeHtml(note.cause)}</div>` : '<div class="pdf__cause">The party has fallen</div>'}
           <div class="pdf__meta">${meta.map(escapeHtml).join('<i>&middot;</i>')}</div>
+          ${tip ? `<div class="pdf__tip">${escapeHtml(tip)}</div>` : ''}
           <div class="pdf__row">
             ${this.actions.map(
               (a, i) =>

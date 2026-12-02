@@ -33,6 +33,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { audio, biomeForTrack, type SpiraBiome } from '../../audio/index.ts';
 import { WENDIGO_CHAPTER_ID } from '../../data/ffx/wendigo-ids.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
 import { SpiraPyreflies } from './SpiraPyreflies.ts';
@@ -40,20 +41,88 @@ import { createSpiraSkyDome, SPIRA_SKY_THEMES, type SpiraSkyDomeHandle, type Spi
 
 interface AtlasChapterVisual {
   readonly preset: SpiraSkyPreset;
+  readonly biome: SpiraBiome;
   readonly index: number;
   readonly primary: number;
   readonly secondary: number;
   readonly stageGlb: string | null;
+  /** Soft atmospheric panorama exposure keeping glass chapter cards 100% legible. */
+  readonly panoExposure: number;
+  /** Vertical framing offset for the curved 2K UE5 panorama behind the astrolabe. */
+  readonly panoYOffset: number;
 }
 
 const ATLAS_VISUALS: Readonly<Record<string, AtlasChapterVisual>> = {
-  [WENDIGO_CHAPTER_ID]: { preset: 'macalania-aurora', index: 0, primary: 0x5ef2ff, secondary: 0x8effca, stageGlb: null },
-  'wendigo-lake': { preset: 'macalania-aurora', index: 0, primary: 0x5ef2ff, secondary: 0x8effca, stageGlb: null },
-  'evrae-airship': { preset: 'fahrenheit-daylight', index: 1, primary: 0xffe082, secondary: 0x8be6ff, stageGlb: 'models-exp/spira-stages/stage-fahrenheit.glb' },
-  'seymour-flux': { preset: 'gagazet-squall', index: 2, primary: 0xa0dcff, secondary: 0xe6f4ff, stageGlb: 'models-exp/spira-stages/stage-gagazet.glb' },
-  yunalesca: { preset: 'zanarkand-twilight', index: 3, primary: 0xffce70, secondary: 0xc996ff, stageGlb: 'models-exp/spira-stages/stage-dome.glb' },
-  'braskas-final-aeon': { preset: 'dreams-end-sin', index: 4, primary: 0xff7b42, secondary: 0xffd27a, stageGlb: 'models-exp/spira-stages/stage-dreams-end.glb' },
-  'ffx2-bahamut': { preset: 'bevelle-vault', index: 5, primary: 0xff94dc, secondary: 0x9eb8ff, stageGlb: null },
+  [WENDIGO_CHAPTER_ID]: {
+    preset: 'macalania-aurora',
+    biome: 'macalania',
+    index: 0,
+    primary: 0x5ef2ff,
+    secondary: 0x8effca,
+    stageGlb: null,
+    panoExposure: 0.68,
+    panoYOffset: 10,
+  },
+  'wendigo-lake': {
+    preset: 'macalania-aurora',
+    biome: 'macalania',
+    index: 0,
+    primary: 0x5ef2ff,
+    secondary: 0x8effca,
+    stageGlb: null,
+    panoExposure: 0.68,
+    panoYOffset: 10,
+  },
+  'evrae-airship': {
+    preset: 'fahrenheit-daylight',
+    biome: 'fahrenheit',
+    index: 1,
+    primary: 0xffe082,
+    secondary: 0x8be6ff,
+    stageGlb: 'models-exp/spira-stages/stage-fahrenheit.glb',
+    panoExposure: 0.56,
+    panoYOffset: 10,
+  },
+  'seymour-flux': {
+    preset: 'gagazet-squall',
+    biome: 'gagazet',
+    index: 2,
+    primary: 0xa0dcff,
+    secondary: 0xe6f4ff,
+    stageGlb: 'models-exp/spira-stages/stage-gagazet.glb',
+    panoExposure: 0.72,
+    panoYOffset: 11,
+  },
+  yunalesca: {
+    preset: 'zanarkand-twilight',
+    biome: 'zanarkand',
+    index: 3,
+    primary: 0xffce70,
+    secondary: 0xc996ff,
+    stageGlb: 'models-exp/spira-stages/stage-dome.glb',
+    panoExposure: 0.74,
+    panoYOffset: 12,
+  },
+  'braskas-final-aeon': {
+    preset: 'dreams-end-sin',
+    biome: 'dreams-end',
+    index: 4,
+    primary: 0xff7b42,
+    secondary: 0xffd27a,
+    stageGlb: 'models-exp/spira-stages/stage-dreams-end.glb',
+    panoExposure: 0.64,
+    panoYOffset: 10,
+  },
+  'ffx2-bahamut': {
+    preset: 'bevelle-vault',
+    biome: 'bevelle',
+    index: 5,
+    primary: 0xff94dc,
+    secondary: 0x9eb8ff,
+    stageGlb: null,
+    panoExposure: 0.72,
+    panoYOffset: 11,
+  },
 };
 
 const ORBIT_COLORS = [0x5ef2ff, 0xffe082, 0xa0dcff, 0xffce70, 0xff7b42, 0xff94dc] as const;
@@ -80,6 +149,14 @@ export function warmSpiraStageForChapter(chapterId: string): void {
 
 export function skyPresetForChapter(chapterId: string): SpiraSkyPreset {
   return (ATLAS_VISUALS[chapterId] ?? ATLAS_VISUALS['yunalesca']!).preset;
+}
+
+/** Resolve the live Spira ambience biome synced with any hovered Atlas chapter. */
+export function biomeForAtlasChapter(chapterId: string): SpiraBiome {
+  const direct = ATLAS_VISUALS[chapterId];
+  if (direct) return direct.biome;
+  const inferred = biomeForTrack(chapterId);
+  return inferred !== 'silent' ? inferred : 'zanarkand';
 }
 
 const ASTROLABE_VERT = /* glsl */ `
@@ -207,6 +284,9 @@ export class Atlas3dBackdrop {
   private readonly pointer = new Vector2(0, 0);
   private readonly smoothPointer = new Vector2(0, 0);
   private targetPreset: SpiraSkyPreset = 'macalania-aurora';
+  private activeBiome: SpiraBiome = 'macalania';
+  private panoExposure = 0.68;
+  private targetPanoExposure = 0.68;
   private activeChapterIdx = 0;
   private targetGridAngle = 0;
   private gridAngle = 0;
@@ -225,6 +305,9 @@ export class Atlas3dBackdrop {
   constructor(initialChapterId = 'wendigo-lake', lowEffects = false) {
     const vis = ATLAS_VISUALS[initialChapterId] ?? ATLAS_VISUALS['wendigo-lake']!;
     this.targetPreset = vis.preset;
+    this.activeBiome = biomeForAtlasChapter(initialChapterId);
+    this.targetPanoExposure = vis.panoExposure;
+    this.panoExposure = vis.panoExposure;
     this.activeChapterIdx = vis.index;
     this.targetGridAngle = -(vis.index / 6) * Math.PI * 2;
     this.gridAngle = this.targetGridAngle;
@@ -241,6 +324,7 @@ export class Atlas3dBackdrop {
     this.scene.fog = new Fog(this.bgColor, 18, 120);
 
     this.sky = createSpiraSkyDome(this.targetPreset, 180);
+    this.applyPanoramaFraming(vis, true);
     this.scene.add(this.sky.mesh);
 
     // 1. Holographic 3D Spira Sphere Grid Constellation & Counter-Rotating Fayth Astrolabe
@@ -418,18 +502,86 @@ export class Atlas3dBackdrop {
     if (typeof window !== 'undefined') {
       window.addEventListener('pointermove', this.onPointerMove, { passive: true });
     }
+    audio.setSpiraAmbience?.(this.activeBiome);
     warmSpiraStageForChapter(initialChapterId);
+  }
+
+  get preset(): SpiraSkyPreset {
+    return this.targetPreset;
+  }
+
+  get biome(): SpiraBiome {
+    return this.activeBiome;
+  }
+
+  get panoramaName(): string | null {
+    return this.sky.panorama?.mesh.name ?? null;
+  }
+
+  /** Frame the curved 2K UE5 panorama cleanly behind the Sphere Grid Astrolabe & glass cards. */
+  private applyPanoramaFraming(vis: AtlasChapterVisual, immediate: boolean): void {
+    const pano = this.sky.panorama;
+    this.targetPanoExposure = vis.panoExposure;
+    this.panoExposure = immediate ? vis.panoExposure : vis.panoExposure * 0.16;
+    if (!pano) return;
+    pano.mesh.position.y = vis.panoYOffset;
+    pano.setExposure(this.panoExposure);
+  }
+
+  /** Alias matching the chapter-select hover/selection contract. */
+  setChapter(chapterId: string): void {
+    this.setThemeForChapter(chapterId);
   }
 
   setThemeForChapter(chapterId: string): void {
     const vis = ATLAS_VISUALS[chapterId] ?? ATLAS_VISUALS['yunalesca']!;
+    const biome = biomeForAtlasChapter(chapterId);
+    const presetChanged = vis.preset !== this.targetPreset;
+
+    if (presetChanged) {
+      // Preserve current sky shader uniforms across setPreset() so the new 2K UE5 panorama
+      // mounts cleanly while surrounding sky colors still crossfade smoothly via lerpToward().
+      const u = this.sky.material.uniforms;
+      const prevTop = (u['uTop']!.value as Color).clone();
+      const prevMid = (u['uMid']!.value as Color).clone();
+      const prevHorizon = (u['uHorizon']!.value as Color).clone();
+      const prevGlow = (u['uGlow']!.value as Color).clone();
+      const prevAccent = (u['uAccent']!.value as Color).clone();
+      const prevSunDir = (u['uSunDir']!.value as Vector3).clone();
+      const prevCloudSpeed = u['uCloudSpeed']!.value as number;
+      const prevCloudStrength = u['uCloudStrength']!.value as number;
+      const prevStarStrength = u['uStarStrength']!.value as number;
+      const prevSwirlStrength = u['uSwirlStrength']!.value as number;
+      const prevAuroraStrength = u['uAuroraStrength']!.value as number;
+      const prevNebulaStrength = u['uNebulaStrength']!.value as number;
+
+      this.sky.setPreset(vis.preset);
+
+      (u['uTop']!.value as Color).copy(prevTop);
+      (u['uMid']!.value as Color).copy(prevMid);
+      (u['uHorizon']!.value as Color).copy(prevHorizon);
+      (u['uGlow']!.value as Color).copy(prevGlow);
+      (u['uAccent']!.value as Color).copy(prevAccent);
+      (u['uSunDir']!.value as Vector3).copy(prevSunDir);
+      u['uCloudSpeed']!.value = prevCloudSpeed;
+      u['uCloudStrength']!.value = prevCloudStrength;
+      u['uStarStrength']!.value = prevStarStrength;
+      u['uSwirlStrength']!.value = prevSwirlStrength;
+      u['uAuroraStrength']!.value = prevAuroraStrength;
+      u['uNebulaStrength']!.value = prevNebulaStrength;
+
+      this.applyPanoramaFraming(vis, false);
+    }
+
     this.targetPreset = vis.preset;
+    this.activeBiome = biome;
     this.targetBg.setHex(SPIRA_SKY_THEMES[this.targetPreset].mid);
     this.targetAccentA.setHex(vis.primary);
     this.targetAccentB.setHex(vis.secondary);
     this.activeChapterIdx = vis.index;
     this.targetGridAngle = -(vis.index / 6) * Math.PI * 2;
     this.ripple = 1.0;
+    audio.setSpiraAmbience?.(biome);
     warmSpiraStageForChapter(chapterId);
   }
 
@@ -451,6 +603,9 @@ export class Atlas3dBackdrop {
 
     const blend = reducedMotion ? 1 : 1 - Math.exp(-step * 4.5);
     this.sky.lerpToward(this.targetPreset, blend);
+    const panoBlend = reducedMotion ? 1 : 1 - Math.exp(-step * 5.2);
+    this.panoExposure += (this.targetPanoExposure - this.panoExposure) * panoBlend;
+    this.sky.panorama?.setExposure(this.panoExposure);
     this.sky.update(this.clock);
     this.bgColor.lerp(this.targetBg, blend);
     this.accentA.lerp(this.targetAccentA, blend);

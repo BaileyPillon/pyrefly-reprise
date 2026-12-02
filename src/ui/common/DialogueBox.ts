@@ -333,12 +333,15 @@ export class DialogueBox implements DialoguePort {
     const style = portraitId ? `object-position:${dialogueObjectPosition(portraitId)}` : undefined;
     const basePortraitHtml = portraitImgHtml(portraitId, '', { style, manualCrop: true });
     const studioKey =
-      !this.opts.artNamespace && this.opts.prefer3dPortraits !== false && portraitId
-        ? portraitId.replace(/-x2$/, '').replace(/-(macalania|omnis|natus)$/, '')
+      !this.opts.artNamespace &&
+      this.opts.prefer3dPortraits !== false &&
+      portraitId &&
+      !(game === 'ffx2' && (portraitId === 'yuna' || portraitId === 'rikku'))
+        ? portraitId
         : undefined;
     const studioSrc = studioKey ? spira3dPortraitUrl(studioKey) : null;
     const studioLayer = studioSrc
-      ? `<img src="${studioSrc}" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:2" draggable="false" onerror="this.remove()" />`
+      ? `<img src="${studioSrc}" alt="" data-studio3d="1" data-face-crop-manual="1" style="object-position:50% 18%;z-index:2" draggable="false" onerror="this.remove()" />`
       : '';
     // On explicit 3D stages (`prefer3dPortraits: true`), emit ONLY the unified 3D studio portrait (zero 2D cutout);
     // elsewhere layer the 3D studio portrait cleanly on top so legacy crop assertions & fallbacks remain intact.

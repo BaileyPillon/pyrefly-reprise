@@ -38,6 +38,7 @@ import {
   CircleGeometry,
   Color,
   DataTexture,
+  Fog,
   Group,
   LinearFilter,
   Mesh,
@@ -45,11 +46,13 @@ import {
   PCFShadowMap,
   PointLight,
   RGBAFormat,
+  SpotLight,
   TorusGeometry,
   UnsignedByteType,
   Vector3,
   type DirectionalLight,
   type Light,
+  type MeshBasicMaterial,
   type Object3D,
   type ShaderMaterial,
 } from 'three';
@@ -61,7 +64,7 @@ import { createSpiraPbrMaterial } from '../engine/spira3d/SpiraPbrTextures.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
 import { createSpiraSkyDome, type SpiraSkyDomeHandle } from '../engine/spira3d/SpiraSkyDomes.ts';
-import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
+import { classifyAbilityVfx, Spira3dVfx, type SpiraStatusAuraKind } from '../engine/spira3d/Spira3dVfx.ts';
 import { tapDirector } from '../engine/yrp3d/beats.ts';
 import { YRP_SHOT_DIRECTOR } from '../engine/yrp3d/director.ts';
 import { DEFAULT_FRAME, frameChoice, partySlotsFor, rigsFor, type FrameName } from '../engine/yrp3d/frames.ts';
@@ -255,6 +258,13 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let studioEnv: SpiraStudioEnv | null = null;
   let marbleDais: { readonly group: Group; dispose(): void } | null = null;
   let prevBackdropVisible: boolean | null = null;
+  let prevFogRange: { near: number; far: number } | null = null;
+  const lightShaftMats: MeshBasicMaterial[] = [];
+  const holeShaftMats: MeshBasicMaterial[] = [];
+  const dustOpacityRestore: Array<{ mat: { opacity?: number; uniforms?: Record<string, { value: number }> }; prev: number; isUniform: boolean }> = [];
+  let markedBattleRoot: HTMLElement | null = null;
+  const pendingVfxTimers = new Set<number>();
+  let disposed = false;
   let pyreflies: SpiraPyreflies | null = null;
   let livingWorld: SpiraLivingWorld | null = null;
   let vfx: Spira3dVfx | null = null;
@@ -262,6 +272,17 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   const lastDress = new Map<string, string>();
   let clock = 0;
   let directed: SceneStaging['shotDirector'] = YRP_SHOT_DIRECTOR;
+  const statusPriority: readonly SpiraStatusAuraKind[] = [
+    'zombie',
+    'darkness',
+    'poison',
+    'silence',
+    'haste',
+    'protect',
+    'shell',
+    'regen',
+  ];
+  const tmpActorPos = new Vector3();
   if (!paintedForced(search)) {
     const [{ YrpSkin }, { loadYrpModels, modelDirs }, { applyStage, putOnLayer }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
       import('../engine/yrp3d/skin.ts'),
@@ -309,14 +330,69 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       yrpKey.shadow.radius = 2.4;
       yrpKey.shadow.camera.updateProjectionMatrix();
     }
-    // Subtle studio portrait key-fill focused on the Gullwings trio (Yuna, Rikku, Paine) so faces & dresspheres gleam cleanly in Bevelle!
-    const yrpHeroFill = new PointLight(0xfff5ec, 2.25, 7.8, 1.45);
-    yrpHeroFill.position.set(1.35, 2.35, 3.85);
-    figureLights.push(yrpHeroFill);
-    for (const light of figureLights) base.group.add(light, ...((light as DirectionalLight).target ? [(light as DirectionalLight).target] : []));
+    // Targeted Gullwings trio (Yuna, Rikku, Paine) warm-gold key fill + cool-lavender silhouette rim
+    // anchored to the active frame's party slots so Paine & Rikku's dark armor reads razor-sharp against Bevelle marble (zero whiteout, zero plastic sheen)
+    const activeHeroSlots = frameSlots.slice(0, 3);
+    const gx = activeHeroSlots.reduce((sum, s) => sum + s[0], 0) / Math.max(1, activeHeroSlots.length);
+    const gz = activeHeroSlots.reduce((sum, s) => sum + s[2], 0) / Math.max(1, activeHeroSlots.length);
+
+    const yrpHeroWarmKey = new PointLight(0xffe9c8, 1.95, 11.5, 1.45);
+    yrpHeroWarmKey.name = 'yrp-gullwings-warm-key';
+    yrpHeroWarmKey.position.set(gx + 1.35, 2.55, gz + 3.85);
+    yrpHeroWarmKey.layers.enable(LAYER.figure);
+    figureLights.push(yrpHeroWarmKey);
+
+    const yrpHeroLavenderRim = new SpotLight(0xcab6ff, 5.4, 15.5, Math.PI * 0.25, 0.84, 1.25);
+    yrpHeroLavenderRim.name = 'yrp-gullwings-lavender-rim';
+    yrpHeroLavenderRim.position.set(gx - 3.5, 3.7, gz - 3.8);
+    yrpHeroLavenderRim.target.position.set(gx, 1.32, gz);
+    yrpHeroLavenderRim.castShadow = false;
+    yrpHeroLavenderRim.layers.enable(LAYER.figure);
+    figureLights.push(yrpHeroLavenderRim);
+
+    for (const light of figureLights) {
+      const target = (light as DirectionalLight | SpotLight).target;
+      base.group.add(light, ...(target ? [target] : []));
+    }
     room = rig.dimRoom(base.group, base.lights);
     const stage = applyStage(base.group, base.backdrop.group, YRP_CAST);
     look = stage;
+
+    // Push Bevelle scene fog further behind the fighters (near >= 26, far >= 115) so mid-vault haze never washes out Paine & Rikku
+    if (base.backdrop.fog instanceof Fog) {
+      prevFogRange = { near: base.backdrop.fog.near, far: base.backdrop.fog.far };
+      base.backdrop.fog.near = 28;
+      base.backdrop.fog.far = 122;
+    }
+
+    // Collect foreground/mid-vault shaft veils & dust bands so we gently attenuate haze directly across the Gullwings silhouettes
+    base.group.traverse((obj) => {
+      const mesh = obj as Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as MeshBasicMaterial | undefined;
+      if (!mat || typeof mat.opacity !== 'number') return;
+      if (obj.name === 'light-shaft') lightShaftMats.push(mat);
+      else if (obj.name === 'hole-shaft') holeShaftMats.push(mat);
+    });
+    for (const field of base.particles) {
+      field.traverse((obj) => {
+        const mat = (obj as { material?: { opacity?: number; uniforms?: Record<string, { value: number }> } }).material;
+        if (!mat) return;
+        if (mat.uniforms?.['uOpacity'] && typeof mat.uniforms['uOpacity'].value === 'number') {
+          const prev = mat.uniforms['uOpacity'].value;
+          dustOpacityRestore.push({ mat, prev, isUniform: true });
+          mat.uniforms['uOpacity'].value = prev * 0.58;
+        } else if (typeof mat.opacity === 'number') {
+          const prev = mat.opacity;
+          dustOpacityRestore.push({ mat, prev, isUniform: false });
+          mat.opacity = prev * 0.58;
+        }
+      });
+    }
+
+    markedBattleRoot =
+      typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.screen.battle-screen') : null;
+    markedBattleRoot?.classList.add('screen--spira3d');
 
     // 2026 Photorealistic Bevelle Vault 2K UE5 Panorama Sky Dome + PCFShadowMap Guard + Bevelle IBL
     skyDome = createSpiraSkyDome('bevelle-vault', 180);
@@ -363,6 +439,15 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
 
     pyreflies = new SpiraPyreflies({ theme: 'bevelle', count: opts.quality === 'low' ? 90 : 185, radius: 14, height: 8.5, center: [0, 0, -1.5] });
     livingWorld = new SpiraLivingWorld({ theme: 'bevelle', lowEffects: opts.quality === 'low' });
+    // Soften the foreground Bevelle cathedral god-ray cylinder that passes across the center dais so Paine & Rikku stay razor-sharp
+    livingWorld.group.traverse((obj) => {
+      const mesh = obj as Mesh;
+      if (!mesh.isMesh || mesh.renderOrder !== 14) return;
+      const mat = mesh.material as ShaderMaterial | undefined;
+      if (mat?.uniforms?.['uOpacity'] && typeof mat.uniforms['uOpacity'].value === 'number') {
+        mat.uniforms['uOpacity'].value *= 0.45;
+      }
+    });
     vfx = new Spira3dVfx('ffx2');
     glyphs = new SpiraFaythGlyphs();
     base.group.add(skyDome.mesh, marbleDais.group, pyreflies.points, livingWorld.group, vfx.group, glyphs.group);
@@ -375,6 +460,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     const vfxListener = {
       open: (actorId: string, kind: string, lead?: number, abilityId?: string) => {
         made.listener.open?.(actorId, kind, lead ?? 0);
+        if (disposed) return;
         const pos = whereYrp(actorId);
         if (pos && vfx) {
           vfx.setActiveAnchor(pos);
@@ -386,7 +472,11 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
           if (vKind === 'fire' || vKind === 'ice' || vKind === 'water' || vKind === 'dark' || vKind === 'holy') {
             vfx.spawnProjectile(vKind, pos, target, 0.3, 1.0);
           }
-          window.setTimeout(() => vfx?.spawn(vKind, target, actorId === YRP_BOSS_ID ? 1.4 : 1.05), 220);
+          const tid = window.setTimeout(() => {
+            pendingVfxTimers.delete(tid);
+            if (!disposed) vfx?.spawn(vKind, target, actorId === YRP_BOSS_ID ? 1.4 : 1.05);
+          }, 220);
+          pendingVfxTimers.add(tid);
         }
       },
       windup: (actorId: string, kind: string, lead?: number) => made.listener.windup?.(actorId, kind, lead ?? 0) ?? 0,
@@ -411,32 +501,88 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     ...(directed ? { shotDirector: directed } : {}),
     ...(look ? { palette: look.palette } : {}),
     update(dt: number): void {
+      if (skin && !markedBattleRoot && typeof document !== 'undefined') {
+        markedBattleRoot = document.querySelector<HTMLElement>('.screen.battle-screen');
+        markedBattleRoot?.classList.add('screen--spira3d');
+      }
       clock += dt;
       base.update(dt);
       room?.apply();
+      // Keep Bevelle fog pushed behind fighters & foreground light/hole shafts subtly attenuated
+      if (skin) {
+        const sceneFog = (base.group.parent as { fog?: unknown } | null)?.fog;
+        if (sceneFog instanceof Fog) {
+          if (sceneFog.near < 28) sceneFog.near = 28;
+          if (sceneFog.far < 122) sceneFog.far = 122;
+        }
+        for (const m of lightShaftMats) m.opacity *= 0.4;
+        for (const m of holeShaftMats) m.opacity *= 0.55;
+      }
       skyDome?.update(clock);
       livingWorld?.update(clock, dt);
       pyreflies?.update(clock);
       glyphs?.update(dt);
       vfx?.update(dt);
       skin?.update(dt);
-      // Detect live FFX-2 Dressphere swaps on Yuna/Rikku/Paine and swirl iridescent Gullwings Garment Grid ribbons!
-      if (glyphs && base.group.parent) {
+      // Detect live FFX-2 Dressphere swaps on Yuna/Rikku/Paine & sync subtle 3D volumetric status auras
+      if (base.group.parent) {
+        const liveStatuses = base.group.parent.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
         for (const child of base.group.parent.children) {
           if (!(child instanceof PaintedActor)) continue;
-          if (child.name !== 'yuna' && child.name !== 'rikku' && child.name !== 'paine') continue;
-          const art = (child as unknown as { artId?: string }).artId ?? '';
-          const prev = lastDress.get(child.name);
-          if (prev !== undefined && prev !== art && art) {
-            const p = child.getWorldPosition(new Vector3());
-            glyphs.spawnSpherechangeRibbon([p.x, p.y, p.z], 1.1);
+          if (glyphs && (child.name === 'yuna' || child.name === 'rikku' || child.name === 'paine')) {
+            const art = (child as unknown as { artId?: string }).artId ?? '';
+            const prev = lastDress.get(child.name);
+            if (prev !== undefined && prev !== art && art) {
+              child.getWorldPosition(tmpActorPos);
+              glyphs.spawnSpherechangeRibbon([tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], 1.1);
+            }
+            if (art) lastDress.set(child.name, art);
           }
-          if (art) lastDress.set(child.name, art);
+          if (vfx) {
+            if (child.lifeState === 'down' || !child.visible || child.alpha < 0.05) {
+              vfx.syncStatusAura(child.name, null, null);
+              continue;
+            }
+            const actorStatuses = liveStatuses?.[child.name];
+            const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
+            let found: SpiraStatusAuraKind | null = null;
+            if (actorStatuses && actorStatuses.length > 0) {
+              found =
+                statusPriority.find((st) => actorStatuses.includes(st) || (st === 'darkness' && actorStatuses.includes('blind'))) ??
+                null;
+            } else if (checker) {
+              found =
+                statusPriority.find((st) => checker.call(child, st) || (st === 'darkness' && checker.call(child, 'blind'))) ??
+                null;
+            }
+            if (found) {
+              child.getWorldPosition(tmpActorPos);
+              vfx.syncStatusAura(child.name, [tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], found);
+            } else {
+              vfx.syncStatusAura(child.name, null, null);
+            }
+          }
         }
       }
       if (followed) look?.follow(followed);
     },
     dispose(): void {
+      disposed = true;
+      for (const tid of pendingVfxTimers) window.clearTimeout(tid);
+      pendingVfxTimers.clear();
+      markedBattleRoot?.classList.remove('screen--spira3d');
+      markedBattleRoot = null;
+      if (prevFogRange && base.backdrop.fog instanceof Fog) {
+        base.backdrop.fog.near = prevFogRange.near;
+        base.backdrop.fog.far = prevFogRange.far;
+      }
+      for (const d of dustOpacityRestore) {
+        if (d.isUniform && d.mat.uniforms?.['uOpacity']) d.mat.uniforms['uOpacity'].value = d.prev;
+        else if (!d.isUniform) d.mat.opacity = d.prev;
+      }
+      dustOpacityRestore.length = 0;
+      lightShaftMats.length = 0;
+      holeShaftMats.length = 0;
       const g = globalThis as { __yrp3d?: { skin?: unknown } };
       if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
       glyphs?.dispose();
@@ -450,7 +596,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       look?.dispose();
       room?.restore();
       for (const light of figureLights) {
-        (light as DirectionalLight).target?.removeFromParent();
+        (light as DirectionalLight | SpotLight).target?.removeFromParent();
         light.removeFromParent();
         light.dispose();
       }

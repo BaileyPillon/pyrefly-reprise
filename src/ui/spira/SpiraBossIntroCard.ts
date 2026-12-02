@@ -53,10 +53,23 @@ export interface OverkillStampOptions {
   readonly durationMs?: number;
 }
 
+export type PhaseShiftTone = 'ffx' | 'ffx2' | 'crisis';
+
+export interface PhaseShiftBannerOptions {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly tone?: PhaseShiftTone;
+  /** Total lifetime including dissolve fade in ms (default: 2100ms). */
+  readonly durationMs?: number;
+  readonly reducedMotion?: boolean;
+}
+
 const DEFAULT_INTRO_HOLD_MS = 2500;
 const INTRO_FADE_MS = 460;
 const DEFAULT_OVERKILL_MS = 1800;
 const OVERKILL_FADE_MS = 420;
+const DEFAULT_PHASE_SHIFT_MS = 2100;
+const PHASE_SHIFT_FADE_MS = 380;
 
 const WENDIGO_META: BossIntroMeta = {
   chapterId: WENDIGO_CHAPTER_ID,
@@ -174,6 +187,7 @@ function prefersReducedMotion(explicit?: boolean): boolean {
 
 const activeIntroByRoot = new WeakMap<HTMLElement, SpiraBossIntroCard>();
 const activeOverkillCleanupByRoot = new WeakMap<HTMLElement, () => void>();
+const activePhaseShiftCleanupByRoot = new WeakMap<HTMLElement, () => void>();
 
 export class SpiraBossIntroCard {
   readonly el: HTMLElement | null = null;
@@ -475,9 +489,280 @@ export function createOverkillWatcher(): OverkillWatcher {
   };
 }
 
+export interface PhaseShiftTrigger {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly tone: PhaseShiftTone;
+}
+
+export interface PhaseShiftWatcher {
+  scan(liveState: Readonly<BattleState>, game?: 'ffx' | 'ffx2'): PhaseShiftTrigger | null;
+  reset(): void;
+}
+
+/**
+ * Show a sleek, non-blocking (`pointer-events: none`) hairline gold/crimson
+ * Spiran phase-shift ribbon in the upper-center safe zone (~2.1s auto-dismiss).
+ *
+ * Returns a deterministic cleanup function cancelling pending timers and removing the DOM node.
+ */
+export function showPhaseShiftBanner(root: HTMLElement, opts: PhaseShiftBannerOptions): () => void {
+  if (typeof document === 'undefined' || !root) {
+    return () => undefined;
+  }
+
+  activePhaseShiftCleanupByRoot.get(root)?.();
+
+  const tone: PhaseShiftTone = opts.tone ?? 'ffx';
+  const reduced = prefersReducedMotion(opts.reducedMotion);
+  const totalMs = Math.max(600, opts.durationMs ?? DEFAULT_PHASE_SHIFT_MS);
+  const fadeMs = reduced ? 200 : PHASE_SHIFT_FADE_MS;
+  const holdMs = Math.max(200, totalMs - fadeMs);
+  const title = opts.title.trim() || 'PHASE SHIFT';
+  const subtitle = opts.subtitle?.trim() ?? '';
+
+  const el = document.createElement('div');
+  el.className = [
+    'spira-phase-shift',
+    `spira-phase-shift--${tone}`,
+    reduced ? 'spira-phase-shift--reduced' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  el.dataset['role'] = 'spira-phase-shift';
+  el.dataset['tone'] = tone;
+  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('aria-atomic', 'true');
+
+  const subtitleHtml = subtitle
+    ? `<div class="spira-phase-shift__sub">${escapeHtml(subtitle)}</div>`
+    : '';
+
+  el.innerHTML =
+    `<div class="spira-phase-shift__ribbon">` +
+    `<div class="spira-phase-shift__sheen" aria-hidden="true"></div>` +
+    `<div class="spira-phase-shift__rule" aria-hidden="true">` +
+    `<span class="spira-phase-shift__line"></span>` +
+    `<span class="spira-phase-shift__gem"></span>` +
+    `<span class="spira-phase-shift__line spira-phase-shift__line--right"></span>` +
+    `</div>` +
+    `<div class="spira-phase-shift__title">${escapeHtml(title)}</div>` +
+    subtitleHtml +
+    `</div>`;
+
+  root.appendChild(el);
+
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let removeTimer: ReturnType<typeof setTimeout> | null = null;
+  let cleaned = false;
+
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    if (removeTimer !== null) {
+      clearTimeout(removeTimer);
+      removeTimer = null;
+    }
+    if (activePhaseShiftCleanupByRoot.get(root) === cleanup) {
+      activePhaseShiftCleanupByRoot.delete(root);
+    }
+    el.remove();
+  };
+
+  activePhaseShiftCleanupByRoot.set(root, cleanup);
+
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    if (cleaned) return;
+    el.classList.add('spira-phase-shift--out');
+    removeTimer = setTimeout(() => {
+      removeTimer = null;
+      cleanup();
+    }, fadeMs);
+  }, holdMs);
+
+  return cleanup;
+}
+
+function classifyFormChange(
+  enemyId: string,
+  formIndex: number,
+  name: string,
+  spriteKey: string | undefined,
+  game: 'ffx' | 'ffx2',
+): PhaseShiftTrigger {
+  const sig = `${enemyId} ${name} ${spriteKey ?? ''}`.toLowerCase();
+  if (sig.includes('yunalesca')) {
+    if (formIndex >= 2) {
+      return {
+        title: 'LADY YUNALESCA — FORM III',
+        subtitle: 'Final Form · Beware Mega Death',
+        tone: 'crisis',
+      };
+    }
+    return {
+      title: 'LADY YUNALESCA — FORM II',
+      subtitle: 'Serpent Metamorphosis · Hellbiter Unleashed',
+      tone: 'ffx',
+    };
+  }
+  if (sig.includes('braska') || sig.includes('bfa') || sig.includes('final-aeon') || sig.includes('jecht')) {
+    return {
+      title: "BRASKA'S FINAL AEON — FORM II",
+      subtitle: "Draws Jecht's Sword · True Strength Awakened",
+      tone: 'crisis',
+    };
+  }
+  const cleanName = (name || enemyId || 'BOSS').trim().toUpperCase();
+  return {
+    title: `${cleanName} — FORM ${formIndex + 1}`,
+    subtitle: 'Boss Phase Transition',
+    tone: game === 'ffx2' ? 'ffx2' : 'ffx',
+  };
+}
+
+/**
+ * Stateful battle-log watcher for iconic Flagship Boss phase & stance transitions:
+ * - Lady Yunalesca Form II / Form III
+ * - Braska's Final Aeon Form II / Jecht's Sword
+ * - Evrae Pulling Back / Closing In
+ * - Dark Bahamut Mega Flare Countdown 3 / 2 / 1
+ * - Seymour Flux Total Annihilation charge
+ */
+export function createPhaseShiftWatcher(): PhaseShiftWatcher {
+  let cursor = 0;
+  let lastAnnihilateIdx = -10;
+  const oneShotKeys = new Set<string>();
+
+  return {
+    scan(liveState, game = 'ffx') {
+      const log = liveState.log;
+      if (!Array.isArray(log)) return null;
+      if (log.length < cursor) {
+        cursor = 0;
+        lastAnnihilateIdx = -10;
+        oneShotKeys.clear();
+      }
+
+      let trigger: PhaseShiftTrigger | null = null;
+      for (let i = cursor; i < log.length; i++) {
+        const ev = log[i];
+        if (!ev) continue;
+
+        if (ev.type === 'form-change') {
+          const combatant = liveState.combatants[ev.enemyId];
+          trigger = classifyFormChange(
+            ev.enemyId,
+            ev.formIndex,
+            ev.name || combatant?.name || ev.enemyId,
+            ev.spriteKey ?? combatant?.spriteKey,
+            game,
+          );
+        } else if (ev.type === 'charge') {
+          const label = ev.name.trim();
+          const enemy = liveState.combatants[ev.enemyId];
+          const enemySig = `${ev.enemyId} ${enemy?.name ?? ''}`.toLowerCase();
+          if (/annihilat/i.test(label)) {
+            lastAnnihilateIdx = i;
+            trigger = {
+              title: 'TOTAL ANNIHILATION CHARGING',
+              subtitle: 'Mortiorchis Primed · Guard & Shell Now',
+              tone: 'crisis',
+            };
+          } else if (
+            (enemySig.includes('bahamut') || game === 'ffx2') &&
+            (label === '3' || label === '2' || label === '1')
+          ) {
+            trigger =
+              label === '3'
+                ? {
+                    title: 'MEGA FLARE — COUNTDOWN 3',
+                    subtitle: 'Dark Bahamut Gathering Astral Energy',
+                    tone: 'ffx2',
+                  }
+                : label === '2'
+                  ? {
+                      title: 'MEGA FLARE — COUNTDOWN 2',
+                      subtitle: 'Brace Defenses · Shell & Magic Break',
+                      tone: 'crisis',
+                    }
+                  : {
+                      title: 'MEGA FLARE — COUNTDOWN 1',
+                      subtitle: 'Impact Imminent!',
+                      tone: 'crisis',
+                    };
+          }
+        } else if (ev.type === 'message') {
+          const text = ev.text ?? '';
+          if (/pulls back/i.test(text)) {
+            trigger = {
+              title: 'AIRSHIP PULLS BACK',
+              subtitle: 'Far Range · Missile Volley Ready',
+              tone: 'ffx',
+            };
+          } else if (/closes in/i.test(text)) {
+            trigger = {
+              title: 'AIRSHIP CLOSES IN',
+              subtitle: 'Melee Range · Beware Poison Breath',
+              tone: 'ffx',
+            };
+          } else if (/ready to annihilate|total annihilation/i.test(text) && i - lastAnnihilateIdx > 2) {
+            lastAnnihilateIdx = i;
+            trigger = {
+              title: 'TOTAL ANNIHILATION CHARGING',
+              subtitle: 'Mortiorchis Primed · Guard & Shell Now',
+              tone: 'crisis',
+            };
+          }
+        } else if (ev.type === 'action-start') {
+          if (ev.abilityId === 'evrae-swooping-scythe' || /swooping scythe/i.test(ev.abilityName ?? '')) {
+            trigger = {
+              title: 'EVRAE CLOSES IN',
+              subtitle: 'Swooping Scythe · Range Collapsed',
+              tone: 'crisis',
+            };
+          }
+        }
+      }
+      cursor = log.length;
+
+      // Braska's Final Aeon Form II sub-50% latch ("Jecht's Sword Unleashed")
+      if (!trigger && !oneShotKeys.has('bfa-jecht-sword')) {
+        for (const c of Object.values(liveState.combatants)) {
+          if (c.side !== 'enemy' || !c.alive || c.hp <= 0 || c.stats.maxHp <= 0) continue;
+          const sig = `${c.id} ${c.name} ${c.spriteKey}`.toLowerCase();
+          if (!(sig.includes('braska') || sig.includes('bfa') || sig.includes('final-aeon'))) continue;
+          const formIndex = (c as { enemy?: { formIndex?: number } }).enemy?.formIndex ?? 0;
+          if (formIndex >= 1 && c.hp < c.stats.maxHp / 2) {
+            oneShotKeys.add('bfa-jecht-sword');
+            trigger = {
+              title: "JECHT'S SWORD UNLEASHED",
+              subtitle: 'Ultimate Jecht Shot Imminent',
+              tone: 'crisis',
+            };
+            break;
+          }
+        }
+      }
+
+      return trigger;
+    },
+    reset() {
+      cursor = 0;
+      lastAnnihilateIdx = -10;
+      oneShotKeys.clear();
+    },
+  };
+}
+
 export interface SpiraIntroPreviewApi {
   showIntro: (chapterId?: string) => void;
   showOverkill: (damage?: number, bossName?: string) => void;
+  showPhaseShift: (title: string, subtitle?: string, tone?: PhaseShiftTone) => void;
   playSweep: () => void;
   clear: () => void;
 }

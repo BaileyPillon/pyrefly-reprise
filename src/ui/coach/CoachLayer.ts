@@ -63,7 +63,14 @@ import type {
 import type { ActingSignal, HudPort, LayoutProjector, TargetingPort } from '../../engine/HudPort.ts';
 import { readSetting } from '../../app/SaveData.ts';
 import { CoachMark } from './CoachMark.ts';
-import { ffx2GaugeBody, marksFor, type CoachMark as CoachMarkDef, type CoachMarkId } from './coachCopy.ts';
+import {
+  coachSpeakerContext,
+  ffx2GaugeBody,
+  marksFor,
+  type CoachMark as CoachMarkDef,
+  type CoachMarkId,
+  type CoachSpeakerPresence,
+} from './coachCopy.ts';
 import { turnOrderBodyFor } from './turnOrderLine.ts';
 import { BeatHold, beatUp } from './coachHold.ts';
 import { ActorRects, keepMarkClear } from './coachActorAvoid.ts';
@@ -154,12 +161,72 @@ export function markForEvent(
   return marksFor(game).find((m) => m.id === want) ?? null;
 }
 
+const SPIRA_COACH_STYLE = `
+.coach-layer .coach-mark:not(.coach-mark--guide) {
+  max-width: min(460px, 60vw);
+  min-width: 240px;
+  padding: 9px 15px 8px;
+  background: linear-gradient(155deg, rgba(10, 14, 24, 0.84), rgba(6, 9, 16, 0.90));
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border: 1px solid rgba(235, 198, 114, 0.28);
+  border-left: 2px solid rgba(241, 205, 122, 0.82);
+  border-radius: 4px;
+  box-shadow: 0 12px 34px rgba(2, 5, 14, 0.62), inset 0 1px 0 rgba(245, 222, 164, 0.14);
+}
+.coach-layer .coach-mark[data-game='ffx']:not(.coach-mark--guide) {
+  bottom: 14px;
+}
+.coach-layer .coach-mark[data-game='ffx2']:not(.coach-mark--guide) {
+  bottom: 14px;
+  background: linear-gradient(155deg, rgba(24, 11, 36, 0.86), rgba(12, 6, 22, 0.92));
+  border-color: rgba(255, 184, 220, 0.30);
+  border-left-color: rgba(255, 159, 208, 0.85);
+}
+.coach-layer .coach-mark:not(.coach-mark--guide) .coach-mark__who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  margin-bottom: 4px;
+}
+.coach-layer .coach-mark__ctx {
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: rgba(232, 224, 204, 0.64);
+}
+.coach-layer .coach-mark:not(.coach-mark--guide) .coach-mark__body {
+  font-size: 15px;
+  line-height: 1.32;
+  color: rgba(246, 243, 236, 0.95);
+}
+.coach-layer .coach-mark:not(.coach-mark--guide) .coach-mark__foot {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top-color: rgba(235, 198, 114, 0.16);
+  font-size: 11px;
+  color: rgba(226, 220, 206, 0.66);
+}
+@media (max-width: 900px) {
+  .coach-layer .coach-mark[data-game='ffx']:not(.coach-mark--guide),
+  .coach-layer .coach-mark[data-game='ffx2']:not(.coach-mark--guide) {
+    bottom: auto;
+    max-width: min(340px, 88vw);
+    min-width: 0;
+  }
+}
+`;
+
 class CoachedHud implements HudPort {
   private layer: HTMLElement | null = null;
   private live: CoachMark | null = null;
   private liveDef: CoachMarkDef | null = null;
   /** The girl whose X-2 command menu raised {@link live}, if a menu raised it. */
   private liveOwner: CombatantId | null = null;
+  /** Whether FFX's Auron or FFX-2's Rikku is fielded on the front line, in reserve, or off-field counsel. */
+  private speakerPresence: CoachSpeakerPresence = 'fielded';
   /** PR-0119: a mark waits while a mid-battle beat's card is up (`coachHold.ts`). */
   private readonly hold = new BeatHold(() => beatUp(this.layer));
   private readonly actors = new ActorRects(); // PR-0237: the fighters a line keeps off
@@ -178,6 +245,10 @@ class CoachedHud implements HudPort {
     const layer = document.createElement('div');
     layer.className = 'coach-layer';
     layer.dataset['role'] = 'coach-layer';
+    const style = document.createElement('style');
+    style.dataset['spiraCoach'] = '1';
+    style.textContent = SPIRA_COACH_STYLE;
+    layer.appendChild(style);
     root.appendChild(layer);
     this.layer = layer;
     firstRunBattleBegan(this.game);
@@ -191,7 +262,15 @@ class CoachedHud implements HudPort {
   }
 
   sync(state: BattleState, preview: TurnPreview[] | AtbSnapshot): void {
-    this.inner.sync(state, preview); this.actors.track(state); this.disc.track(state);
+    this.inner.sync(state, preview);
+    this.actors.track(state);
+    this.disc.track(state);
+    if (Array.isArray(state?.activeIds)) {
+      const mentorId = this.game === 'ffx' ? 'auron' : 'rikku';
+      if (state.activeIds.includes(mentorId)) this.speakerPresence = 'fielded';
+      else if (Array.isArray(state.reserveIds) && state.reserveIds.includes(mentorId)) this.speakerPresence = 'reserve';
+      else this.speakerPresence = 'counsel';
+    }
   }
 
   syncVitals(state: BattleState): void {
@@ -379,15 +458,29 @@ class CoachedHud implements HudPort {
   private raise(mark: CoachMarkDef): Promise<unknown> {
     const layer = this.layer;
     if (!layer || this.hold.defer(mark)) return Promise.resolve(null);
+    const guide = this.game === 'ffx' && mark.id === 'ffx-turn-order' ? firstRunTurnGuide() : null;
     const line = new CoachMark({
       root: layer,
       mark,
       game: this.game,
       reduceMotion: this.opts.reduceMotion ?? readSetting('reduceMotion'),
-      guide: this.game === 'ffx' && mark.id === 'ffx-turn-order' ? firstRunTurnGuide() : null,
+      guide,
       ...(this.opts.setTimer ? { setTimer: this.opts.setTimer } : {}),
       ...(this.opts.clearTimer ? { clearTimer: this.opts.clearTimer } : {}),
     });
+    if (!guide) {
+      const ctx = coachSpeakerContext(mark.speaker, this.speakerPresence);
+      if (ctx) {
+        line.el.dataset['presence'] = this.speakerPresence;
+        const whoEl = line.el.querySelector('.coach-mark__who');
+        if (whoEl) {
+          const badge = document.createElement('span');
+          badge.className = 'coach-mark__ctx';
+          badge.textContent = `· ${ctx}`;
+          whoEl.appendChild(badge);
+        }
+      }
+    }
     this.live = line;
     this.liveDef = mark;
     this.liveOwner = null;

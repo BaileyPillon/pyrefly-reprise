@@ -18,6 +18,7 @@
  * every size is quoted in the 640x360 design grid then multiplied by the
  * letterbox scale, so it matches the chrome at any viewport.
  */
+import '../spira/spira-battle-juice.css';
 import type { CombatantId } from '../../battle/common/types.ts';
 import { placeSlab, type SlabRect } from './intentPlacement.ts';
 
@@ -173,6 +174,19 @@ export function chainTier(count: number): string {
   return '';
 }
 
+/**
+ * Kinetic FFX-2 Garment Grid chain tier class (2-hit cerulean-gold shimmer,
+ * 3-hit rose-gold flare, 4+ hit radiant prismatic aura). Composes cleanly with
+ * §4.6's `chainTier` (`--warm` at 5+, `--hot` at 10+, `--flash` at 20+) without
+ * altering layout geometry or `CHAIN_POP_SCALE`.
+ */
+export function chainKineticTier(count: number): string {
+  if (count >= 4) return 'ffx2chain--prism';
+  if (count === 3) return 'ffx2chain--flare';
+  if (count === 2) return 'ffx2chain--spark';
+  return '';
+}
+
 export class ChainCounter {
   private hideTimer = 0;
   private el: HTMLElement | null = null;
@@ -207,7 +221,8 @@ export class ChainCounter {
     // off until after the reflow below, because re-assigning a class list that
     // already carries them restarts nothing and both are per-increment
     // animations. See the flash note in `ffx2-hud.css`.
-    el.className = `ffx2-chain-chip ${chainTier(count)}`.trim();
+    el.className = ['ffx2-chain-chip', chainTier(count), chainKineticTier(count)].filter(Boolean).join(' ');
+    el.dataset['chainTier'] = count >= 4 ? '4' : count === 3 ? '3' : count === 2 ? '2' : '1';
     el.innerHTML = `
       <div class="ffx2chain__body">
         <span class="ffx2chain__n">${count}</span>

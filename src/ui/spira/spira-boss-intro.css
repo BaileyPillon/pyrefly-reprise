@@ -537,12 +537,212 @@
   text-shadow: 0 1px 6px rgba(2, 8, 22, 0.92);
 }
 
+/* ======================================= 2B. BOSS PHASE-SHIFT RIBBON */
+
+@keyframes spiraPhaseShiftIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -10px, 0) scaleX(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scaleX(1);
+  }
+}
+
+@keyframes spiraPhaseShiftOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -6px, 0) scale(0.985);
+  }
+}
+
+.spira-phase-shift {
+  --sps-accent: #f0c96c;
+  --sps-accent-hi: #fff3c6;
+  --sps-secondary: #8ceaff;
+  --sps-bg-mid: rgba(7, 20, 48, 0.88);
+  --sps-bg-edge: rgba(4, 12, 32, 0.72);
+  --sps-glow: rgba(126, 232, 255, 0.34);
+
+  position: absolute;
+  top: clamp(54px, 9.6vh, 98px);
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  z-index: 47;
+  width: min(560px, 66vw);
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: spiraPhaseShiftIn 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spira-phase-shift--ffx2 {
+  --sps-accent: #ffbeea;
+  --sps-accent-hi: #fff2fb;
+  --sps-secondary: #c4a8ff;
+  --sps-bg-mid: rgba(34, 12, 58, 0.9);
+  --sps-bg-edge: rgba(16, 7, 34, 0.74);
+  --sps-glow: rgba(214, 148, 255, 0.38);
+}
+
+.spira-phase-shift--crisis {
+  --sps-accent: #ff7284;
+  --sps-accent-hi: #ffe2a4;
+  --sps-secondary: #f2be62;
+  --sps-bg-mid: rgba(54, 10, 22, 0.92);
+  --sps-bg-edge: rgba(24, 5, 14, 0.76);
+  --sps-glow: rgba(255, 92, 114, 0.44);
+}
+
+.spira-phase-shift--out {
+  animation: spiraPhaseShiftOut 380ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.spira-phase-shift__ribbon {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 34px 9px;
+  text-align: center;
+  background: linear-gradient(
+    90deg,
+    rgba(4, 10, 26, 0) 0%,
+    var(--sps-bg-edge) 15%,
+    var(--sps-bg-mid) 50%,
+    var(--sps-bg-edge) 85%,
+    rgba(4, 10, 26, 0) 100%
+  );
+  backdrop-filter: blur(8px) saturate(1.28);
+  -webkit-backdrop-filter: blur(8px) saturate(1.28);
+  box-shadow: 0 8px 26px rgba(2, 8, 22, 0.56);
+}
+
+.spira-phase-shift__ribbon::before,
+.spira-phase-shift__ribbon::after {
+  content: '';
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  height: 1px;
+  pointer-events: none;
+}
+
+.spira-phase-shift__ribbon::before {
+  top: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--sps-accent) 28%,
+    var(--sps-accent-hi) 50%,
+    var(--sps-accent) 72%,
+    transparent 100%
+  );
+}
+
+.spira-phase-shift__ribbon::after {
+  bottom: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--sps-secondary) 26%,
+    var(--sps-accent) 50%,
+    var(--sps-secondary) 74%,
+    transparent 100%
+  );
+}
+
+.spira-phase-shift__sheen {
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  width: 36%;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 248, 224, 0.28) 48%,
+    rgba(255, 194, 168, 0.16) 64%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: spiraBossSheen 980ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.spira-phase-shift__rule {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(320px, 72%);
+  margin: 0 auto 4px;
+  transform-origin: center;
+  animation: spiraBossRuleExpand 360ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.spira-phase-shift__line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--sps-accent) 70%, var(--sps-accent-hi) 100%);
+  box-shadow: 0 0 8px var(--sps-glow);
+}
+
+.spira-phase-shift__line--right {
+  background: linear-gradient(270deg, transparent 0%, var(--sps-accent) 70%, var(--sps-accent-hi) 100%);
+}
+
+.spira-phase-shift__gem {
+  width: 5.5px;
+  height: 5.5px;
+  flex: none;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #ffffff 0%, var(--sps-accent) 55%, var(--sps-secondary) 100%);
+  box-shadow: 0 0 9px var(--sps-accent), 0 0 14px var(--sps-glow);
+}
+
+.spira-phase-shift__title {
+  position: relative;
+  z-index: 2;
+  font-family: var(--ig-font-display, 'Chakra Petch', 'Segoe UI', sans-serif);
+  font-size: clamp(14px, 1.55vw, 21px);
+  font-weight: 800;
+  letter-spacing: 0.19em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #ffffff 0%, var(--sps-accent-hi) 54%, var(--sps-accent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(2, 8, 22, 0.96)) drop-shadow(0 0 14px var(--sps-glow));
+}
+
+.spira-phase-shift__sub {
+  position: relative;
+  z-index: 2;
+  margin-top: 3px;
+  font-family: var(--ig-font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: clamp(11.5px, 1.05vw, 15px);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #f2f8ff;
+  text-shadow: 0 1px 8px rgba(2, 8, 22, 0.95);
+  line-height: 1.2;
+}
+
 /* ============================================ 3. REDUCED MOTION SAFETY */
 
 .spira-boss-intro--reduced,
 .reduce-motion .spira-boss-intro,
 .spira-overkill--reduced,
-.reduce-motion .spira-overkill {
+.reduce-motion .spira-overkill,
+.spira-phase-shift--reduced,
+.reduce-motion .spira-phase-shift {
   animation: none !important;
   transition: opacity 220ms ease;
   opacity: 1;
@@ -551,7 +751,9 @@
 .spira-boss-intro--reduced.spira-boss-intro--out,
 .reduce-motion .spira-boss-intro--out,
 .spira-overkill--reduced.spira-overkill--out,
-.reduce-motion .spira-overkill--out {
+.reduce-motion .spira-overkill--out,
+.spira-phase-shift--reduced.spira-phase-shift--out,
+.reduce-motion .spira-phase-shift--out {
   animation: none !important;
   opacity: 0;
 }
@@ -559,24 +761,29 @@
 .spira-boss-intro--reduced *,
 .reduce-motion .spira-boss-intro *,
 .spira-overkill--reduced *,
-.reduce-motion .spira-overkill * {
+.reduce-motion .spira-overkill *,
+.spira-phase-shift--reduced *,
+.reduce-motion .spira-phase-shift * {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .spira-boss-intro,
-  .spira-overkill {
+  .spira-overkill,
+  .spira-phase-shift {
     animation: none !important;
     transition: opacity 220ms ease;
   }
 
   .spira-boss-intro--out,
-  .spira-overkill--out {
+  .spira-overkill--out,
+  .spira-phase-shift--out {
     opacity: 0;
   }
 
   .spira-boss-intro *,
-  .spira-overkill * {
+  .spira-overkill *,
+  .spira-phase-shift * {
     animation: none !important;
   }
 }
