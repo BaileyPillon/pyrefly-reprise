@@ -1,24 +1,28 @@
 {
-  "mainSha": "6ccfb9c41",
-  "bundle": "h4iJgmAj",
-  "deployedAt": "2026-12-02T08:10:35.760Z",
+  "mainSha": "01319bfcd",
+  "bundle": "g5YqKhKv",
+  "deployedAt": "2026-12-02T09:47:35.252Z",
   "liveUrl": "https://echoesofspira.com/",
   "artFiles": 5408,
   "policyVersion": 2,
-  "artifactHash": "0e4ece1e01d4c27dfd3ffe24b9664c6ab7f6017acf619f40f1d94645541ad91c",
+  "artifactHash": "c0dc6578eb18db638fa4b142d02670725ebb9765c1674deb24364c492afce8c9",
   "review": "deep",
   "reasons": [
     "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system",
-    "src/ui/common/BattleStartBanner.ts: global layout, input and boot is a shared system",
-    "src/ui/common/StrategyGuide.ts: global layout, input and boot is a shared system",
-    "src/ui/common/move-advisor.css: global layout, input and boot is a shared system",
-    "src/ui/common/partyFace.ts: global layout, input and boot is a shared system",
-    "src/ui/spira/SpiraBossIntroCard.ts: unclassified product path is a shared system",
+    "src/engine/PaintedArt.ts: asset loader and manifests is a shared system",
+    "src/ui/coach/Briefing.ts: unclassified product path is a shared system",
+    "src/ui/common/resultsPage.ts: global layout, input and boot is a shared system",
+    "src/ui/spira/SpiraMusicSphere.ts: unclassified product path is a shared system",
+    "src/ui/spira/spira-battle-juice.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-bestiary.css: unclassified product path is a shared system",
     "src/ui/spira/spira-frontend.css: unclassified product path is a shared system",
-    "src/ui/spira/spira-hud.css: unclassified product path is a shared system"
+    "src/ui/spira/spira-hud.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-music-sphere.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-pause-briefing.css: unclassified product path is a shared system"
   ],
   "systems": [
     "FFX HUD",
+    "asset loader and manifests",
     "effects, lighting and sprites",
     "global layout, input and boot",
     "title, chapter select, prep, pause and results screens, and the Pilgrimage run's own screens (a hidden prototype: src/app/pilgrim/)",
@@ -54,10 +58,13 @@
     "CHK-008",
     "CHK-009",
     "CHK-010",
+    "CHK-012",
     "CHK-013",
     "CHK-015",
     "CHK-016",
     "CHK-017",
+    "CHK-018",
+    "CHK-019",
     "CHK-020",
     "CHK-021",
     "CHK-022",
@@ -67,7 +74,7 @@
   "liveArtifact": {
     "result": "PASS",
     "checked": 92,
-    "at": "2026-12-02T08:10:35.760Z"
+    "at": "2026-12-02T09:47:35.252Z"
   },
   "obligations": [
     {
@@ -100,13 +107,14 @@
         "e1c17ba6f",
         "bba66b516",
         "deb035b2b",
-        "e781616af"
+        "e781616af",
+        "6ccfb9c41"
       ]
     }
   ],
   "ownerOverride": {
-    "words": "Bailey 2026-12-02 standing iterative 3D shipping directive: Release 96 verified at 60 FPS with 0 warnings on RTX 5070 Ti",
-    "date": "2026-12-02T08:10:35.760Z",
+    "words": "Bailey 2026-12-02 standing iterative 3D shipping directive: Release 97 verified at 60 FPS with 0 errors and 0 battle warnings on RTX 5070 Ti",
+    "date": "2026-12-02T09:47:35.252Z",
     "report": null,
     "changedArea": null
   }
