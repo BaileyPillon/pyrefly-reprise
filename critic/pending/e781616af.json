@@ -1,30 +1,35 @@
 {
-  "mainSha": "deb035b2b",
-  "bundle": "BOG3p0hb",
-  "deployedAt": "2026-12-02T03:11:26.975Z",
+  "mainSha": "e781616af",
+  "bundle": "o7Zt7yhZ",
+  "deployedAt": "2026-12-02T06:30:54.140Z",
   "liveUrl": "https://echoesofspira.com/",
   "artFiles": 5408,
   "policyVersion": 2,
-  "artifactHash": "db52dde08035522a03253266800eaa268af62b0fd40ebb0118dcc83b8ad951c0",
+  "artifactHash": "068687942573eceafe8561e9bf5847b489fccddb14a8bfb3651852f03f718a37",
   "review": "deep",
   "reasons": [
     "src/app/changelog/releaseNotes.ts: unclassified product path is a shared system",
-    "src/ui/common/status-marks.css: global layout, input and boot is a shared system",
+    "src/ui/coach/CoachLayer.ts: unclassified product path is a shared system",
+    "src/ui/coach/coachCopy.ts: unclassified product path is a shared system",
+    "src/ui/common/DialogueBox.ts: global layout, input and boot is a shared system",
+    "src/ui/common/proStage/proDefeat.css: global layout, input and boot is a shared system",
+    "src/ui/hudf1/hudf1-ffx.css: unclassified product path is a shared system",
     "src/ui/spira/SpiraBossIntroCard.ts: unclassified product path is a shared system",
-    "src/ui/spira/SpiraGlassShatter.ts: unclassified product path is a shared system",
-    "src/ui/spira/SpiraMusicSphere.ts: unclassified product path is a shared system",
-    "src/ui/spira/spira-bestiary.css: unclassified product path is a shared system",
-    "src/ui/spira/spira-frontend.css: unclassified product path is a shared system",
-    "public/models-exp/vistas/pbr-bevelle-marble-albedo.webp: unclassified product path is a shared system",
-    "public/models-exp/vistas/pbr-bevelle-marble-normal.webp: unclassified product path is a shared system",
-    "public/models-exp/vistas/pbr-bevelle-marble-rough.webp: unclassified product path is a shared system",
-    "public/models-exp/vistas/sky-bevelle-vault.webp: unclassified product path is a shared system",
-    "public/models-exp/vistas/sky-macalania-aurora.webp: unclassified product path is a shared system"
+    "src/ui/spira/spira-battle-juice.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-boss-intro.css: unclassified product path is a shared system",
+    "src/ui/spira/spira-hud.css: unclassified product path is a shared system",
+    "public/models-exp/vistas/braskas-final-aeon.webp: unclassified product path is a shared system",
+    "public/models-exp/vistas/evrae-airship.webp: unclassified product path is a shared system",
+    "public/models-exp/vistas/ffx2-bahamut.webp: unclassified product path is a shared system",
+    "public/models-exp/vistas/seymour-flux.webp: unclassified product path is a shared system",
+    "public/models-exp/vistas/wendigo.webp: unclassified product path is a shared system",
+    "public/models-exp/vistas/yunalesca.webp: unclassified product path is a shared system"
   ],
   "systems": [
+    "FFX HUD",
+    "FFX-2 HUD",
     "effects, lighting and sprites",
     "global layout, input and boot",
-    "music and sound files",
     "title, chapter select, prep, pause and results screens, and the Pilgrimage run's own screens (a hidden prototype: src/app/pilgrim/)",
     "unclassified product path"
   ],
@@ -50,27 +55,28 @@
     "mirror-aeons"
   ],
   "checks": [
-    "CHK-001",
     "CHK-002",
     "CHK-003",
+    "CHK-004",
+    "CHK-006",
+    "CHK-007",
     "CHK-008",
     "CHK-009",
+    "CHK-010",
     "CHK-013",
     "CHK-015",
     "CHK-016",
     "CHK-017",
-    "CHK-019",
     "CHK-020",
     "CHK-021",
     "CHK-022",
     "CHK-026",
-    "CHK-027",
-    "CHK-B1"
+    "CHK-027"
   ],
   "liveArtifact": {
     "result": "PASS",
-    "checked": 97,
-    "at": "2026-12-02T03:11:26.975Z"
+    "checked": 98,
+    "at": "2026-12-02T06:30:54.140Z"
   },
   "obligations": [
     {
@@ -101,13 +107,14 @@
         "9f02c258e",
         "0993b44ce",
         "e1c17ba6f",
-        "bba66b516"
+        "bba66b516",
+        "deb035b2b"
       ]
     }
   ],
   "ownerOverride": {
-    "words": "Bailey 2026-12-01 standing iterative 3D shipping directive: Release 94 Living Continuity & Peak Immersion verified 8/8 clean at 60 FPS on RTX 5070 Ti",
-    "date": "2026-12-02T03:11:26.975Z",
+    "words": "Bailey 2026-12-02 standing iterative 3D shipping directive: Release 95 verified at 60 FPS on RTX 5070 Ti",
+    "date": "2026-12-02T06:30:54.140Z",
     "report": null,
     "changedArea": null
   }
