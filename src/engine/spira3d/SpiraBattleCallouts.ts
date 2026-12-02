@@ -53,20 +53,31 @@ export type BattleCalloutMoment =
       readonly enemyId: string;
       readonly stage: 1 | 2;
       readonly name?: string;
+      readonly game?: 'ffx' | 'ffx2';
     }
   | {
       readonly kind: 'formChange';
       readonly enemyId: string;
+      readonly game?: 'ffx' | 'ffx2';
     }
   | {
       readonly kind: 'finisher';
       readonly actorId?: string;
       readonly targetId: string;
+      readonly game?: 'ffx' | 'ffx2';
     }
   | {
       readonly kind: 'heavy';
       readonly actorId?: string;
       readonly targetId: string;
+      readonly game?: 'ffx' | 'ffx2';
+    }
+  | {
+      readonly kind: 'spherechange';
+      readonly actorId: string;
+      readonly from?: string;
+      readonly to?: string;
+      readonly game?: 'ffx2';
     }
   | {
       readonly kind: 'ability';
@@ -112,11 +123,14 @@ const SPEAKER_NAMES: Readonly<Record<string, string>> = {
   yunalesca: 'LADY YUNALESCA',
   'braskas-final-aeon': "BRASKA'S FINAL AEON",
   wendigo: 'WENDIGO',
+  'dark-bahamut': 'DARK BAHAMUT',
+  'ffx2-bahamut': 'DARK BAHAMUT',
 };
 
-function speakerLabel(id?: string): string {
+function speakerLabel(id?: string, game?: 'ffx' | 'ffx2'): string {
   if (!id) return 'SPIRA';
   const low = id.toLowerCase();
+  if (low === 'bahamut' && game === 'ffx2') return 'DARK BAHAMUT';
   if (SPEAKER_NAMES[low]) return SPEAKER_NAMES[low]!;
   return low
     .split(/[-_]+/)
@@ -160,8 +174,34 @@ function resolveOverdriveCallout(
 ): BattleCalloutSpec {
   const id = actorId.toLowerCase();
   const ab = `${abilityId ?? ''} ${abilityName ?? ''}`.toLowerCase();
-  const speaker = speakerLabel(id);
-  const tag = game === 'ffx2' ? 'SPECIAL ART' : 'OVERDRIVE';
+  const isFfx2 = game === 'ffx2' || id === 'paine' || ab.includes('x2-');
+  const speaker = speakerLabel(id, isFfx2 ? 'ffx2' : 'ffx');
+  const tag = isFfx2 ? 'SPECIAL ART' : 'OVERDRIVE';
+
+  // FFX-2 Gullwings Special Dresspheres & Signature Burst Arts (NEVER FFX Summoner lines!)
+  if (isFfx2) {
+    if (id === 'yuna') {
+      if (ab.includes('floral')) {
+        return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Floral Fallal — bloom in full light!', tone: 'overdrive', priority: 5 };
+      }
+      if (ab.includes('trigger-happy') || ab.includes('trigger happy')) {
+        return { speaker, tag: 'GUNPLAY', line: 'Trigger Happy — locking on, rapid fire!', tone: 'overdrive', priority: 5 };
+      }
+      return { speaker, tag, line: 'Gullwings ready — giving it everything!', tone: 'overdrive', priority: 5 };
+    }
+    if (id === 'rikku') {
+      if (ab.includes('machina')) {
+        return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Machina Maw — full Al Bhed power!', tone: 'overdrive', priority: 5 };
+      }
+      return { speaker, tag, line: 'Gullwings combo — time to mix it up!', tone: 'overdrive', priority: 5 };
+    }
+    if (id === 'paine') {
+      if (ab.includes('full-throttle') || ab.includes('throttle')) {
+        return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Full Throttle — cutting straight through.', tone: 'overdrive', priority: 5 };
+      }
+      return { speaker, tag, line: 'Stay sharp. Ending this now.', tone: 'overdrive', priority: 5 };
+    }
+  }
 
   if (id === 'tidus') {
     if (ab.includes('blitz-ace') || ab.includes('blitz ace')) {
@@ -224,9 +264,68 @@ function resolveOverdriveCallout(
   };
 }
 
-function resolveTelegraphCallout(enemyId: string, stage: 1 | 2, name?: string): BattleCalloutSpec {
+function resolveSpherechangeCallout(actorId: string, to?: string): BattleCalloutSpec {
+  const id = actorId.toLowerCase();
+  const sphere = (to ?? '').toLowerCase();
+  const speaker = speakerLabel(id, 'ffx2');
+
+  if (id === 'yuna') {
+    if (sphere.includes('gunner')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Gunner ready — locking onto the target!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('white-mage') || sphere.includes('white mage')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'White Mage — I will keep everyone standing!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('dark-knight') || sphere.includes('dark knight')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Dark Knight — stepping into the shadows!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('floral')) {
+      return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Floral Fallal — full bloom!', tone: 'overdrive', priority: 5 };
+    }
+    return { speaker, tag: 'DRESSPHERE SWAP', line: 'Dressphere shift — ready for anything!', tone: 'ability', priority: 3 };
+  }
+
+  if (id === 'rikku') {
+    if (sphere.includes('thief')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Thief mode — catch me if you can!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('dark-knight') || sphere.includes('dark knight')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Dark Knight Rikku — armor, watch out!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('alchemist')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Alchemist ready — mixing time!', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('machina')) {
+      return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Machina Maw — rolling out!', tone: 'overdrive', priority: 5 };
+    }
+    return { speaker, tag: 'DRESSPHERE SWAP', line: 'Spherechange — check out this new look!', tone: 'ability', priority: 3 };
+  }
+
+  if (id === 'paine') {
+    if (sphere.includes('warrior')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Warrior. Ready to cut through.', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('dark-knight') || sphere.includes('dark knight')) {
+      return { speaker, tag: 'DRESSPHERE SWAP', line: 'Dark Knight. Let us see them endure this.', tone: 'ability', priority: 3 };
+    }
+    if (sphere.includes('full-throttle') || sphere.includes('throttle')) {
+      return { speaker, tag: 'SPECIAL DRESSPHERE', line: 'Full Throttle — no holding back.', tone: 'overdrive', priority: 5 };
+    }
+    return { speaker, tag: 'DRESSPHERE SWAP', line: 'Changing spheres. Stay out of my way.', tone: 'ability', priority: 3 };
+  }
+
+  return { speaker, tag: 'DRESSPHERE SWAP', line: 'Garment Grid aligned — shifting spheres!', tone: 'ability', priority: 3 };
+}
+
+function resolveTelegraphCallout(
+  enemyId: string,
+  stage: 1 | 2,
+  name?: string,
+  game?: 'ffx' | 'ffx2',
+): BattleCalloutSpec {
   const id = enemyId.toLowerCase();
-  const speaker = speakerLabel(id);
+  const isDarkBahamut = id.includes('bahamut') && (game === 'ffx2' || id.includes('dark') || id.includes('x2'));
+  const speaker = isDarkBahamut ? 'DARK BAHAMUT' : speakerLabel(id, game);
   const cleanName = name?.trim();
   const tag = stage === 2 ? 'IMMINENT THREAT' : 'BOSS TELEGRAPH';
 
@@ -244,7 +343,13 @@ function resolveTelegraphCallout(enemyId: string, stage: 1 | 2, name?: string): 
       return { speaker, tag, line: 'Triumphant Grasp builds — guard up!', tone: 'telegraph', priority: 4 };
     }
     if (id.includes('bahamut')) {
-      return { speaker, tag, line: 'Mega Flare imminent — raise Shell!', tone: 'telegraph', priority: 4 };
+      return {
+        speaker: isDarkBahamut ? 'DARK BAHAMUT' : speaker,
+        tag,
+        line: 'Mega Flare at zero — raise Shell and brace!',
+        tone: 'telegraph',
+        priority: 4,
+      };
     }
     return {
       speaker,
@@ -252,6 +357,19 @@ function resolveTelegraphCallout(enemyId: string, stage: 1 | 2, name?: string): 
       line: cleanName ? `${cleanName} — brace for impact!` : 'Devastating blow imminent!',
       tone: 'telegraph',
       priority: 4,
+    };
+  }
+
+  if (id.includes('bahamut')) {
+    const hasCount = Boolean(cleanName && /\b[1-5]\b|countdown/i.test(cleanName));
+    return {
+      speaker: isDarkBahamut ? 'DARK BAHAMUT' : speaker,
+      tag: 'MEGA FLARE COUNTDOWN',
+      line: hasCount
+        ? `${cleanName} — keep up the pressure and ready Shell!`
+        : 'Mega Flare countdown — break its magic and raise Shell!',
+      tone: 'telegraph',
+      priority: 3,
     };
   }
 
@@ -264,9 +382,9 @@ function resolveTelegraphCallout(enemyId: string, stage: 1 | 2, name?: string): 
   };
 }
 
-function resolveFormChangeCallout(enemyId: string): BattleCalloutSpec {
+function resolveFormChangeCallout(enemyId: string, game?: 'ffx' | 'ffx2'): BattleCalloutSpec {
   const id = enemyId.toLowerCase();
-  const speaker = speakerLabel(id);
+  const speaker = speakerLabel(id, game);
   if (id.includes('yunalesca')) {
     return { speaker, tag: 'PHASE SHIFT', line: 'She sheds her form — the true trial begins!', tone: 'form', priority: 4 };
   }
@@ -279,16 +397,39 @@ function resolveFormChangeCallout(enemyId: string): BattleCalloutSpec {
   return { speaker, tag: 'PHASE SHIFT', line: 'The foe shifts form — stay sharp!', tone: 'form', priority: 4 };
 }
 
-function resolveFinisherCallout(actorId?: string): BattleCalloutSpec {
+function resolveFinisherCallout(actorId?: string, targetId?: string, game?: 'ffx' | 'ffx2'): BattleCalloutSpec {
   const id = (actorId ?? '').toLowerCase();
-  const speaker = speakerLabel(id || undefined);
+  const target = (targetId ?? '').toLowerCase();
+  const isFfx2 = game === 'ffx2' || id === 'paine';
+  const speaker = speakerLabel(id || undefined, isFfx2 ? 'ffx2' : 'ffx');
+
+  if (isFfx2) {
+    if (id === 'yuna') {
+      return {
+        speaker,
+        tag: 'FINISHING BLOW',
+        line: target.includes('bahamut')
+          ? 'Rest peacefully now, old friend.'
+          : 'Time to wrap this up — Gullwings style!',
+        tone: 'finisher',
+        priority: 5,
+      };
+    }
+    if (id === 'rikku') {
+      return { speaker, tag: 'FINISHING BLOW', line: 'Gullwings win — chalk up another one!', tone: 'finisher', priority: 5 };
+    }
+    if (id === 'paine') {
+      return { speaker, tag: 'FINISHING BLOW', line: 'Done and dusted.', tone: 'finisher', priority: 5 };
+    }
+  }
+
   const lines: Readonly<Record<string, string>> = {
     tidus: "That's game — decisive strike!",
     auron: 'Rest in peace.',
     yuna: 'May you find peace in the Farplane.',
     wakka: 'Right through the goal, ya!',
     lulu: 'Ashes and silence.',
-    kimahri: 'The mountain path is clear.',
+    kimahri: 'Ronso honor stands unbroken.',
     rikku: "Boom — got 'em!",
     paine: 'Done and dusted.',
   };
@@ -301,15 +442,154 @@ function resolveFinisherCallout(actorId?: string): BattleCalloutSpec {
   };
 }
 
+function resolveFfx2AbilityCallout(
+  id: string,
+  actionKind: string,
+  ab: string,
+  abilityName?: string,
+): BattleCalloutSpec | null {
+  const speaker = speakerLabel(id, 'ffx2');
+  const full = `${ab} ${(abilityName ?? '').toLowerCase()}`;
+
+  // Dressphere swap via actionKind or abilityId
+  if (actionKind === 'spherechange' || ab.includes('spherechange') || ab.includes('dressphere')) {
+    return resolveSpherechangeCallout(id, abilityName ?? ab);
+  }
+
+  // Shared FFX-2 signature dressphere arts across all 3 Gullwings (any girl can wear any sphere!)
+  if (full.includes('trigger-happy') || full.includes('trigger happy')) {
+    const line =
+      id === 'yuna'
+        ? 'Trigger Happy — locking on, rapid fire!'
+        : id === 'rikku'
+          ? 'Trigger Happy — firing nonstop!'
+          : 'Trigger Happy — locking targets down.';
+    return { speaker, tag: 'GUNPLAY', line, tone: 'overdrive', priority: 4 };
+  }
+  if (full.includes('darkness') || full.includes('black-sky') || full.includes('black sky') || full.includes('charon')) {
+    const line =
+      id === 'paine'
+        ? 'Darkness — cleave right through.'
+        : id === 'rikku'
+          ? 'Darkness — slicing straight past that armor!'
+          : 'Channeling Darkness — brace yourselves!';
+    return { speaker, tag: 'DARK KNIGHT', line, tone: 'ability', priority: 3 };
+  }
+  if (full.includes('sentinel')) {
+    const line =
+      id === 'paine'
+        ? 'Sentinel up. Come at me.'
+        : id === 'rikku'
+          ? 'Sentinel stance — try getting past me!'
+          : 'Holding the front — stand behind me!';
+    return { speaker, tag: 'SENTINEL', line, tone: 'ability', priority: 3 };
+  }
+
+  // Yuna (FFX-2 Gullwing: Gunner, White Mage, Songstress, etc. — ZERO FFX Summoner lines!)
+  if (id === 'yuna') {
+    if (
+      ab.includes('cheap-shot') ||
+      ab.includes('table-turner') ||
+      ab.includes('enchanted-ammo') ||
+      ab.includes('on-the-level') ||
+      ab.includes('burst-shot') ||
+      ab.includes('potshot') ||
+      ab.includes('scatter') ||
+      ab.includes('target-mp') ||
+      ab.includes('quarter-pounder')
+    ) {
+      return { speaker, tag: 'GUNPLAY', line: 'Right through their guard — fire!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('cure') || ab.includes('cura') || ab.includes('curaga') || ab.includes('pray') || ab.includes('life') || ab.includes('esuna') || ab.includes('vigor')) {
+      return { speaker, tag: 'WHITE MAGIC', line: 'Hang in there — patching you up!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('protect') || ab.includes('shell') || ab.includes('reflect') || ab.includes('dispel') || ab.includes('regen')) {
+      return { speaker, tag: 'WHITE MAGIC', line: 'Barriers up — stay sharp, everyone!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('break')) {
+      return { speaker, tag: 'SWORDPLAY', line: 'Weakening their stance — keep pressing!', tone: 'ability', priority: 2 };
+    }
+    if (actionKind === 'attack' || ab.includes('gunner-attack')) {
+      return { speaker, tag: 'GUNNER', line: 'Take aim — steady now!', tone: 'ability', priority: 1 };
+    }
+  }
+
+  // Rikku (FFX-2 Gullwing: Thief, Alchemist, Dark Knight, etc.)
+  if (id === 'rikku') {
+    if (ab.includes('steal') || ab.includes('pilfer') || ab.includes('sticky') || ab.includes('master-thief') || ab.includes('soul-swipe')) {
+      return { speaker, tag: 'THIEF', line: "Finders keepers — I'll take that!", tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('borrowed-time')) {
+      return { speaker, tag: 'THIEF', line: 'Hold still — Borrowed Time!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('mix') || ab.includes('stash') || ab.includes('use') || actionKind === 'item') {
+      return { speaker, tag: 'ALCHEMIST', line: 'Al Bhed mix coming right up!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('cure') || ab.includes('cura') || ab.includes('curaga') || ab.includes('pray') || ab.includes('esuna')) {
+      return { speaker, tag: 'WHITE MAGIC', line: 'Quick patch-up — back in the fight!', tone: 'ability', priority: 2 };
+    }
+    if (actionKind === 'attack' || ab.includes('thief-attack')) {
+      return { speaker, tag: 'THIEF', line: 'Double strike — too fast for ya!', tone: 'ability', priority: 1 };
+    }
+  }
+
+  // Paine (FFX-2 Gullwing: Warrior, Dark Knight, Samurai, etc.)
+  if (id === 'paine') {
+    if (ab.includes('break')) {
+      return { speaker, tag: 'SWORDPLAY', line: 'Breaking their guard — now strike.', tone: 'ability', priority: 2 };
+    }
+    if (
+      ab.includes('flametongue') ||
+      ab.includes('ice-brand') ||
+      ab.includes('thunder-blade') ||
+      ab.includes('liquid-steel') ||
+      ab.includes('excalibur') ||
+      ab.includes('demi-sword')
+    ) {
+      return { speaker, tag: 'SWORDPLAY', line: 'Steel and edge — feel this.', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('assault')) {
+      return { speaker, tag: 'WARRIOR', line: 'All out — Assault.', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('delay')) {
+      return { speaker, tag: 'SWORDPLAY', line: 'Knock them back — buy us time.', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('cure') || ab.includes('cura') || ab.includes('curaga') || ab.includes('shell') || ab.includes('protect')) {
+      return { speaker, tag: 'WHITE MAGIC', line: 'Stay standing. We are not done yet.', tone: 'ability', priority: 2 };
+    }
+    if (actionKind === 'attack' || ab.includes('warrior-attack')) {
+      return { speaker, tag: 'WARRIOR', line: 'Out of my way.', tone: 'ability', priority: 1 };
+    }
+  }
+
+  if (abilityName && (actionKind === 'cast' || actionKind === 'ability')) {
+    return { speaker, tag: 'DRESSPHERE ART', line: `${abilityName.trim()}!`, tone: 'ability', priority: 1 };
+  }
+  return null;
+}
+
 function resolveAbilityCallout(
   actorId: string,
   actionKind: string,
   abilityId?: string,
   abilityName?: string,
+  game: 'ffx' | 'ffx2' = 'ffx',
 ): BattleCalloutSpec | null {
   const id = actorId.toLowerCase();
   const ab = (abilityId ?? '').toLowerCase();
-  const speaker = speakerLabel(id);
+  const isFfx2 =
+    game === 'ffx2' ||
+    id === 'paine' ||
+    actionKind === 'spherechange' ||
+    ab.startsWith('x2-') ||
+    ab.includes('spherechange') ||
+    ab.includes('dressphere');
+
+  if (isFfx2) {
+    return resolveFfx2AbilityCallout(id, actionKind, ab, abilityName);
+  }
+
+  const speaker = speakerLabel(id, 'ffx');
 
   // Tidus — Haste, Slow/Delay, Cheer, Quick Hit & Blade Arts
   if (id === 'tidus') {
@@ -322,6 +602,9 @@ function resolveAbilityCallout(
     if (ab.includes('cheer')) {
       return { speaker, tag: 'RALLY', line: 'Keep your spirits up — we got this!', tone: 'ability', priority: 1 };
     }
+    if (ab.includes('provoke')) {
+      return { speaker, tag: 'BLADE ART', line: 'Over here — eyes on me!', tone: 'ability', priority: 2 };
+    }
     if (ab.includes('quick-hit') || ab.includes('slash')) {
       return { speaker, tag: 'QUICK STRIKE', line: 'Too slow — cutting straight through!', tone: 'ability', priority: 2 };
     }
@@ -332,6 +615,9 @@ function resolveAbilityCallout(
 
   // Auron — Power/Armor/Magic/Mental Breaks & Sentinel
   if (id === 'auron') {
+    if (ab.includes('power-break') || ab.includes('magic-break')) {
+      return { speaker, tag: 'GUARD BREAK', line: 'Break their strength!', tone: 'ability', priority: 2 };
+    }
     if (ab.includes('break')) {
       return { speaker, tag: 'GUARD BREAK', line: 'Shatter their defense!', tone: 'ability', priority: 2 };
     }
@@ -346,12 +632,12 @@ function resolveAbilityCallout(
     }
   }
 
-  // Yuna — Prayers, White Magic, Holy & Protective Wards
+  // Yuna (FFX Summoner) — Prayers, White Magic, Holy & Protective Wards
   if (id === 'yuna') {
     if (ab.includes('holy')) {
       return { speaker, tag: 'SACRED LIGHT', line: 'Sacred light — banish the dark!', tone: 'summon', priority: 3 };
     }
-    if (ab.includes('cure') || ab.includes('cura') || ab.includes('curaga') || ab.includes('pray') || ab.includes('life') || ab.includes('esuna')) {
+    if (ab.includes('cure') || ab.includes('cura') || ab.includes('curaga') || ab.includes('pray') || ab.includes('life') || ab.includes('esuna') || ab.includes('regen')) {
       return { speaker, tag: 'WHITE MAGIC', line: 'Light of Spira, mend our wounds!', tone: 'ability', priority: 2 };
     }
     if (ab.includes('protect') || ab.includes('shell') || ab.includes('reflect') || ab.includes('nul') || ab.includes('dispel')) {
@@ -361,7 +647,7 @@ function resolveAbilityCallout(
 
   // Wakka — Blitzball Strikes & Status Busters
   if (id === 'wakka') {
-    if (ab.includes('buster') || ab.includes('dark') || ab.includes('silence') || ab.includes('sleep')) {
+    if (ab.includes('buster') || ab.includes('dark') || ab.includes('silence') || ab.includes('sleep') || ab.includes('drain')) {
       return { speaker, tag: 'BLITZ ART', line: 'Aurochs curveball — catch this, ya!', tone: 'ability', priority: 2 };
     }
     if (actionKind === 'attack') {
@@ -383,22 +669,34 @@ function resolveAbilityCallout(
     if (ab.includes('water')) {
       return { speaker, tag: 'BLACK MAGIC', line: 'Drown in the deep!', tone: 'ability', priority: 2 };
     }
-    if (actionKind === 'cast' || ab.includes('bio') || ab.includes('flare') || ab.includes('ultima') || ab.includes('demi')) {
+    if (actionKind === 'cast' || ab.includes('bio') || ab.includes('flare') || ab.includes('ultima') || ab.includes('demi') || ab.includes('drain') || ab.includes('osmose')) {
       return { speaker, tag: 'BLACK MAGIC', line: 'Witness true Black Magic.', tone: 'ability', priority: 2 };
     }
   }
 
-  // Kimahri — Ronso Arts
+  // Kimahri — Ronso Arts (chapter-agnostic so lines stay authentic aboard the Fahrenheit, Gagazet, Zanarkand & Sin!)
   if (id === 'kimahri') {
-    if (ab.includes('lancet') || ab.includes('jump') || ab.includes('mighty-guard') || ab.includes('white-wind')) {
-      return { speaker, tag: 'RONSO ART', line: 'Kimahri protects Yuna!', tone: 'ability', priority: 2 };
+    if (ab.includes('mighty-guard') || ab.includes('white-wind')) {
+      return { speaker, tag: 'RONSO ART', line: 'Kimahri shields the guardians!', tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('lancet') || ab.includes('jump') || ab.includes('breath') || ab.includes('seed') || ab.includes('kick') || ab.includes('nova')) {
+      return { speaker, tag: 'RONSO ART', line: 'Ronso spear strikes true!', tone: 'ability', priority: 2 };
+    }
+    if (actionKind === 'attack') {
+      return { speaker, tag: 'RONSO SPEAR', line: 'Kimahri will not yield!', tone: 'ability', priority: 1 };
     }
   }
 
-  // Rikku — Al Bhed Craft
+  // Rikku (FFX) — Al Bhed Craft
   if (id === 'rikku') {
-    if (ab.includes('steal') || ab.includes('use') || ab.includes('mix') || actionKind === 'item') {
+    if (ab.includes('steal') || ab.includes('mug')) {
+      return { speaker, tag: 'AL BHED CRAFT', line: "Yoink — I'll be taking that!", tone: 'ability', priority: 2 };
+    }
+    if (ab.includes('use') || ab.includes('mix') || actionKind === 'item') {
       return { speaker, tag: 'AL BHED CRAFT', line: 'Al Bhed ingenuity to the rescue!', tone: 'ability', priority: 2 };
+    }
+    if (actionKind === 'attack') {
+      return { speaker, tag: 'AL BHED', line: 'Ready or not, here I come!', tone: 'ability', priority: 1 };
     }
   }
 
@@ -416,27 +714,38 @@ export function resolveBattleCallout(moment: BattleCalloutMoment): BattleCallout
       return resolveOverdriveCallout(moment.actorId, moment.abilityId, moment.abilityName, moment.game ?? 'ffx');
     case 'summon':
       return resolveSummonCallout(moment.actorId, moment.abilityId, moment.abilityName);
+    case 'spherechange':
+      return resolveSpherechangeCallout(moment.actorId, moment.to);
     case 'telegraph':
-      return resolveTelegraphCallout(moment.enemyId, moment.stage, moment.name);
+      return resolveTelegraphCallout(moment.enemyId, moment.stage, moment.name, moment.game);
     case 'formChange':
-      return resolveFormChangeCallout(moment.enemyId);
+      return resolveFormChangeCallout(moment.enemyId, moment.game);
     case 'finisher':
-      return resolveFinisherCallout(moment.actorId);
+      return resolveFinisherCallout(moment.actorId, moment.targetId, moment.game);
     case 'heavy':
       return {
-        speaker: speakerLabel(moment.actorId),
+        speaker: speakerLabel(moment.actorId, moment.game),
         tag: 'CRITICAL IMPACT',
         line: 'Breakthrough strike — right on the mark!',
         tone: 'finisher',
         priority: 2,
       };
     case 'ability':
-      return resolveAbilityCallout(moment.actorId, moment.actionKind, moment.abilityId, moment.abilityName);
+      return resolveAbilityCallout(
+        moment.actorId,
+        moment.actionKind,
+        moment.abilityId,
+        moment.abilityName,
+        moment.game ?? 'ffx',
+      );
     case 'victory':
       return {
         speaker: moment.game === 'ffx2' ? 'GULLWINGS' : 'GUARDIANS',
         tag: 'VICTORY',
-        line: 'The echoes settle — well fought!',
+        line:
+          moment.game === 'ffx2'
+            ? 'Mission complete — Y, R, P in position!'
+            : 'The echoes settle — well fought!',
         tone: 'victory',
         priority: 5,
         durationMs: 2400,
@@ -611,7 +920,13 @@ export class SpiraBattleCallouts {
 
   /** Resolve a semantic combat moment and display its callout ribbon if applicable. */
   trigger(moment: BattleCalloutMoment, opts: { reducedMotion?: boolean; nowMs?: number } = {}): boolean {
-    const spec = resolveBattleCallout(moment);
+    const normalized: BattleCalloutMoment =
+      moment.kind === 'summon' || moment.kind === 'spherechange'
+        ? moment
+        : moment.game !== undefined
+          ? moment
+          : { ...moment, game: this.game };
+    const spec = resolveBattleCallout(normalized);
     if (!spec) return false;
     return this.show(spec, opts);
   }

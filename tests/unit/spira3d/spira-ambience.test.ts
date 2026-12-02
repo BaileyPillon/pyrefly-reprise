@@ -233,9 +233,10 @@ function createMockAudioContext(initialState: AudioContextState = 'running') {
 }
 
 describe('biomeForTrack & SpiraBiome helpers', () => {
-  it('recognises all 8 Spira biomes and rejects unknown strings', () => {
+  it('recognises all 9 Spira biomes (including kilika) and rejects unknown strings', () => {
     expect(SPIRA_BIOMES).toEqual([
       'campfire',
+      'kilika',
       'macalania',
       'fahrenheit',
       'gagazet',
@@ -256,6 +257,10 @@ describe('biomeForTrack & SpiraBiome helpers', () => {
     // Campfire (Title / Zanarkand Ruins)
     expect(biomeForTrack('title')).toBe('campfire');
     expect(biomeForTrack('zanarkand-campfire')).toBe('campfire');
+
+    // Kilika Bay · The Sending (moonlit coastal tide)
+    expect(biomeForTrack('kilika-bay')).toBe('kilika');
+    expect(biomeForTrack('kilika-sending')).toBe('kilika');
 
     // Lake Macalania & Wendigo (including boss-seymour-macalania precedence over seymour!)
     expect(biomeForTrack('scene-macalania-temple')).toBe('macalania');
@@ -421,6 +426,7 @@ describe('SpiraAmbience headless safety, clamping, crossfades & slow-mo pulse', 
 
     const sequence: SpiraBiome[] = [
       'campfire',
+      'kilika',
       'macalania',
       'fahrenheit',
       'gagazet',
@@ -429,6 +435,7 @@ describe('SpiraAmbience headless safety, clamping, crossfades & slow-mo pulse', 
       'bevelle',
       'silent',
       'campfire',
+      'kilika',
       'gagazet',
       'bevelle',
       'macalania',

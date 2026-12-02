@@ -15,6 +15,11 @@
 
 import './spira-music-sphere.css';
 import { audio, hasTrack, isRetiredMusic, type SpiraBiome } from '../../audio/index.ts';
+import {
+  SPIRA_AMBIENCE_CHANGE_EVENT,
+  getCurrentBiome,
+  isSpiraBiome,
+} from '../../audio/SpiraAmbience.ts';
 import { escapeHtml } from '../common/html.ts';
 
 export type MusicSphereTabId = 'pilgrimage' | 'bosses' | 'biomes' | 'gullwings';
@@ -104,8 +109,9 @@ const TRACK_BY_ID = new Map<string, MusicSphereTrack>(
 
 const BIOME_LABELS: Readonly<Record<SpiraBiome, string>> = {
   campfire: 'Zanarkand Campfire',
+  kilika: 'Kilika Bay Tide',
   macalania: 'Macalania Aurora',
-  fahrenheit: 'Airship Wind',
+  fahrenheit: 'Fahrenheit Sky',
   gagazet: 'Gagazet Summit',
   zanarkand: 'Zanarkand Ruins',
   'dreams-end': "Dream's End",
@@ -165,6 +171,8 @@ export class SpiraMusicSphere {
   private lastKnownMuted = false;
   private lastKnownAmbience = true;
   private lastKnownBiome: SpiraBiome = 'silent';
+  private lastAudioBiome: SpiraBiome = audio.spiraAmbience;
+  private eventBiome: SpiraBiome | null = null;
   private readonly smoothBars = new Float32Array(HALO_BAR_COUNT);
   private observer: MutationObserver | null = null;
 
@@ -201,6 +209,7 @@ export class SpiraMusicSphere {
     this.triggerBtn?.addEventListener('click', this.onTriggerClick);
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this.onKeyDown);
+      window.addEventListener(SPIRA_AMBIENCE_CHANGE_EVENT, this.onAmbienceChange);
     }
     if (typeof MutationObserver !== 'undefined') {
       this.observer = new MutationObserver(() => {
@@ -286,6 +295,7 @@ export class SpiraMusicSphere {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this.onKeyDown);
+      window.removeEventListener(SPIRA_AMBIENCE_CHANGE_EVENT, this.onAmbienceChange);
     }
   }
 
@@ -294,7 +304,7 @@ export class SpiraMusicSphere {
   private mountDrawer(): void {
     if (typeof document === 'undefined' || this.drawer) return;
     const el = document.createElement('aside');
-    el.className = 'spira-ms-drawer';
+    el.className = 'spira-ms-drawer spira-ms-drawer--open';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Spira Music Sphere');
     el.dataset['spiraMsDrawer'] = '1';
@@ -445,13 +455,24 @@ export class SpiraMusicSphere {
     }
   }
 
+  private resolveLiveBiome(): SpiraBiome {
+    const audioBiome = audio.spiraAmbience;
+    if (audioBiome !== this.lastAudioBiome) {
+      this.lastAudioBiome = audioBiome;
+      this.eventBiome = null;
+    }
+    if (this.eventBiome !== null) return this.eventBiome;
+    if (audioBiome !== 'silent') return audioBiome;
+    return getCurrentBiome();
+  }
+
   private syncNowPlaying(): void {
     const drawer = this.drawer;
     if (!drawer) return;
     const cueId = audio.getCurrentMusicCue();
     const muted = audio.isMuted;
     const ambOn = audio.isAmbienceEnabled;
-    const biome = audio.spiraAmbience;
+    const biome = this.resolveLiveBiome();
     this.lastKnownCue = cueId;
     this.lastKnownMuted = muted;
     this.lastKnownAmbience = ambOn;
@@ -513,6 +534,21 @@ export class SpiraMusicSphere {
   }
 
   // --------------------------------------------------------------- EVENTS ---
+
+  private readonly onAmbienceChange = (e: Event): void => {
+    if (this.disposed) return;
+    const detail = (e as CustomEvent<{ biome?: unknown }>).detail;
+    if (detail && isSpiraBiome(detail.biome)) {
+      this.lastAudioBiome = audio.spiraAmbience;
+      this.eventBiome = detail.biome;
+    } else {
+      this.lastAudioBiome = audio.spiraAmbience;
+      this.eventBiome = null;
+    }
+    if (this.openState) {
+      this.syncNowPlaying();
+    }
+  };
 
   private readonly onStopPointer = (e: Event): void => {
     e.stopPropagation();
@@ -607,7 +643,7 @@ export class SpiraMusicSphere {
       const cueNow = audio.getCurrentMusicCue();
       const mutedNow = audio.isMuted;
       const ambNow = audio.isAmbienceEnabled;
-      const biomeNow = audio.spiraAmbience;
+      const biomeNow = this.resolveLiveBiome();
       if (
         cueNow !== this.lastKnownCue ||
         mutedNow !== this.lastKnownMuted ||

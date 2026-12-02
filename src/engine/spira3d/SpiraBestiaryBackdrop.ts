@@ -4,7 +4,7 @@
  *
  * Real-time WebGL2 3D model showcase powered by:
  *  - Biome-matched HDR Studio PMREM IBL (`SpiraStudioEnv`) + dramatic 3-point key/rim/fill lighting
- *    with crisp PCFSoftShadowMap directional shadows & soft foot contact grounding
+ *    with crisp PCFShadowMap directional shadows & soft foot contact grounding
  *  - Stepped obsidian-and-gold Fayth Astrolabe turntable pedestal with counter-rotating GLSL runic
  *    circles, orbiting holographic rings, Fayth magic cast flares, and rising Farplane spirit motes
  *  - Complete 16-specimen verified production GLB catalog (6 Flagship 3D Bosses + 7 Guardians of
@@ -97,6 +97,11 @@ export interface BestiaryDressphereOption {
   readonly specialtyLabel?: string;
   readonly accentHex?: number;
   readonly secondaryHex?: number;
+  readonly sensorQuote: string;
+  readonly bio: string;
+  readonly roleChip: string;
+  readonly skillsChip: string;
+  readonly counsel: string;
 }
 
 export interface BestiaryBadge {
@@ -247,7 +252,7 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     },
     sensorLine: 'It draws breath before it breathes. That is the turn you get.',
     scanLore:
-      'Sacred aerial wyrm tasked with guarding Bevelle from skyward approach. Its armored scales halve fire, ice, lightning, and water alike, while its breath saturates the deck with venom.',
+      'Sacred aerial wyrm tasked with guarding Bevelle from skyward approach. Its shimmering scales halve fire, ice, lightning, and water alike, while its breath saturates the deck with venom.',
     tacticalNote:
       'Order Cid to pull back whenever Evrae inhales. One of the rare bosses susceptible to Slow, Delay, Darkness, and Power Break — use Reflect to deny its late self-Haste.',
     stats: [
@@ -290,7 +295,7 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     scanLore:
       'An unsent maester bound to the parasitic construct Mortiorchis atop the sacred Ronso peak. Lance of Atrophy curses a guardian into undeath so Full-Life can fell them in one cast.',
     tacticalNote:
-      'Bio lands cleanly and drains thousands of HP every turn. Dispel his Reflect and Protect, cure Zombie swiftly, and guard or summon before Total Annihilation fires.',
+      'Bio lands cleanly and drains 1,400 HP each turn. Dispel his Reflect and Protect, cure Zombie swiftly, and guard or summon before Total Annihilation fires.',
     stats: [
       { key: 'HP', value: '70,000' },
       { key: 'OVERKILL', value: '3,500' },
@@ -341,7 +346,7 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     badges: [
       { label: 'All Elements Neutral', tone: 'role' },
       { label: 'Tactic: Keep Zombie vs Mega-Death', tone: 'weak' },
-      { label: 'Immune: All Breaks · Poison', tone: 'immune' },
+      { label: 'Immune: All Breaks · Slow · Poison', tone: 'immune' },
       { label: 'Immune: Delay · Death', tone: 'immune' },
     ],
   },
@@ -369,11 +374,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
       cast: ['cast', 'cast2', 'm132_magic3_00'],
       victory: ['m132_skill_02', 'idle2'],
     },
-    sensorLine: 'The twin pillars keep him standing. Silence the pagodas before his gauge fills.',
+    sensorLine: 'The twin pillars keep him standing. Topple the pagodas before his gauge fills.',
     scanLore:
       'The towering vessel forged at the heart of Sin, flanked by twin Yu Pagodas that restore vitality, strip ailments, and feed his Overdrive. In his second phase he draws an immense broadsword.',
     tacticalNote:
-      'Slow or topple the Yu Pagodas together to stall Power Wave. Zombie and Bio can stick when timed cleanly, and Tidus can Talk twice to empty his Overdrive gauge.',
+      'Slow or topple both Yu Pagodas together to stall Power Wave. Breaks, Zombie, and Bio all land, and Tidus can Talk twice to empty his Overdrive gauge.',
     stats: [
       { key: 'HP', value: '60k / 120k' },
       { key: 'FORMS', value: '2 Phases' },
@@ -381,9 +386,9 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     ],
     badges: [
       { label: 'All Elements Neutral', tone: 'role' },
-      { label: 'Vulnerable: Zombie · Poison', tone: 'weak' },
+      { label: 'Vulnerable: Breaks · Zombie · Poison', tone: 'weak' },
       { label: 'Pagodas: Slow · Delay', tone: 'status' },
-      { label: 'Immune: Life · Delay', tone: 'immune' },
+      { label: 'Immune: Slow · Life · Delay', tone: 'immune' },
     ],
   },
   {
@@ -414,7 +419,7 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     scanLore:
       'The king of dragons, warped by lingering malice deep beneath Bevelle. His crystalline hide boasts tremendous physical Defense (160) while leaving his Magic Defense (10) strikingly exposed.',
     tacticalNote:
-      'Exploit his paper-thin Magic Defense or shatter his scales with Armor Break and Slow. Brace behind Shell or high HP before his five-step countdown unleashes Mega Flare.',
+      'Exploit his low Magic Defense with Black Magic or Darkness, and stack Magic Break and Slow. Keep Shell active before his five-step countdown unleashes Mega Flare.',
     stats: [
       { key: 'HP', value: '8,400' },
       { key: 'DEF / MDEF', value: '160 / 10' },
@@ -696,6 +701,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Trigger Happy · Chains',
         accentHex: 0x7ce6ff,
         secondaryHex: 0xffa8e2,
+        sensorQuote: 'Unleashes disciplined twin-pistol volleys that chain swiftly and pierce guarded stances.',
+        bio: 'Two years after the Eternal Calm, Yuna trades summoner vestments for twin pistols aboard the Celsius. Quick Trigger chains rapid rounds while Tableturner bypasses heavy armor.',
+        roleChip: 'Role: Ranged Chain Striker',
+        skillsChip: 'Trigger Happy · Tableturner',
+        counsel: 'Chain Trigger Happy with Rikku and Paine to multiply damage, or shift along Protection Halo into White Mage before Dark Bahamut unleashes Mega Flare.',
       },
       {
         id: 'white-mage',
@@ -706,6 +716,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Healing & Sacred Wards',
         accentHex: 0xfff0b8,
         secondaryHex: 0x8beeff,
+        sensorQuote: 'Weaves sacred wards and restorative prayer to anchor the Gullwings through lethal flares.',
+        bio: 'Yuna returns to her Besaid calling with the highest Magic Defense on the Celsius. Her White Magic mends party wounds with Curaga and raises Shell barriers that halve magical blasts.',
+        roleChip: 'Role: Sacred Healer',
+        skillsChip: 'Curaga · Full-Life · Shell',
+        counsel: 'Cast Shell immediately in Bevelle Underground to halve Impulse and Mega Flare, keep Curaga ready during Countdown, and hold Esuna for status pressure.',
       },
       {
         id: 'black-mage',
@@ -716,6 +731,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Elemental Burst · Focus',
         accentHex: 0xb694ff,
         secondaryHex: 0x76e0ff,
+        sensorQuote: 'Channels focused arcane surges straight through armored scales that turn steel aside.',
+        bio: 'Cloaked in classic Spiran wizardry, Yuna commands peak Magic potency and deep MP reserves. Stacking Focus amplifies her Firaga, Blizzaga, and Thundaga volleys while MP Absorb sustains her.',
+        roleChip: 'Role: Elemental Caster',
+        skillsChip: 'Firaga · Blizzaga · Thundaga',
+        counsel: 'Punish Dark Bahamut’s paper-thin Magic Defense (10) during his five-step Countdown, weave Focus between spells, and pivot to White Mage when Shell fades.',
       },
       {
         id: 'warrior',
@@ -726,6 +746,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Swordplay · Breaks',
         accentHex: 0xffb26b,
         secondaryHex: 0xffe48c,
+        sensorQuote: 'Steps boldly to the vanguard with measured broadsword strikes and crippling Breaks.',
+        bio: 'Inspired by the guardians who walked beside her to Zanarkand, Yuna wields a heavy broadsword with resolute poise. Her Swordplay strips enemy Magic and Defense while Sentinel guards the line.',
+        roleChip: 'Role: Frontline Blade',
+        skillsChip: 'Power Break · Magic Break · Sentinel',
+        counsel: 'Open Bevelle Underground with Magic Break to blunt Impulse and Mega Flare, then brace with Sentinel or cross Protection Halo back into White Mage.',
       },
       {
         id: 'thief',
@@ -736,6 +761,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'First Strike · Pilfer',
         accentHex: 0x7ef7bc,
         secondaryHex: 0xffe07a,
+        sensorQuote: 'Darts through heavy swings with twin daggers, snatching spoils before foes can react.',
+        bio: 'Light on her feet and sharper in evasion, Yuna pairs rapid double strikes with agile Gullwings footwork. First Strike secures the opening turn while Steal and Pilfer drain enemy reserves.',
+        roleChip: 'Role: High-Speed Duelist',
+        skillsChip: 'Pilfer HP · Borrowed Time',
+        counsel: 'Snatch a Mute Shock from Dark Bahamut early, dodge his plain physical swings with high Evasion, and chain fast twin hits during Countdown.',
       },
     ],
     displayHeight: 2.28,
@@ -790,36 +820,56 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Double Strike · Pilfer',
         accentHex: 0xffe072,
         secondaryHex: 0x7af5c4,
+        sensorQuote: 'Strikes twice in a heartbeat, drains enemy vigor, and sets the tempo for every chain.',
+        bio: 'Restless Al Bhed scout and co-founder of the Gullwings. Her dual daggers land twin slashes per turn while Pilfer HP and Borrowed Time keep her moving without pause.',
+        roleChip: 'Role: High-Speed Duelist',
+        skillsChip: 'Pilfer HP · Borrowed Time',
+        counsel: 'Use Rikku’s top Agility and Evasion to steal Mute Shock from Dark Bahamut, open chains, and shift across Hour of Need into Dark Knight.',
       },
       {
         id: 'dark-knight',
         label: 'Dark Knight',
         folder: 'rikku-dark-knight',
-        roleNote: 'Armored vanguard · Darkness waves & Gravity strikes',
+        roleNote: 'Armored vanguard · Darkness waves & Charon strikes',
         weaponLabel: 'Dark Knight Blade',
         specialtyLabel: 'Darkness · Iron Guard',
         accentHex: 0xc98eff,
         secondaryHex: 0xff7aa8,
+        sensorQuote: 'Trades her own vitality to unleash defense-piercing dark waves from behind iron plate.',
+        bio: 'Clad in heavy crimson-black armor, Rikku commands the highest combined HP and Defense on the squad. Darkness bypasses enemy armor completely while built-in status wards shrug off ruinous hexes.',
+        roleChip: 'Role: Armored Dark Vanguard',
+        skillsChip: 'Darkness · Charon · Black Sky',
+        counsel: 'Spam Darkness in Bevelle Underground to slice straight past Dark Bahamut’s 160 Defense, pairing with Yuna’s White Mage healing to offset its HP cost.',
       },
       {
         id: 'gunner',
         label: 'Gunner',
         folder: 'rikku-gunner',
-        roleNote: 'Rapid-fire scout · Quick Trigger & piercing volleys',
+        roleNote: 'Rapid-fire scout · Trigger Happy & piercing volleys',
         weaponLabel: 'Twin Pistols',
-        specialtyLabel: 'Quick Trigger · Chains',
+        specialtyLabel: 'Trigger Happy · Chains',
         accentHex: 0x7ce6ff,
         secondaryHex: 0xffe072,
+        sensorQuote: 'Keeps the pressure relentless from range with zero-charge bursts and rapid follow-ups.',
+        bio: 'Trading daggers for twin pistols, Rikku turns Al Bhed marksmanship into nonstop ranged chains. Instant-fire shots require zero charge time while Tableturner punches through thick hide.',
+        roleChip: 'Role: Ranged Chain Striker',
+        skillsChip: 'Trigger Happy · Tableturner',
+        counsel: 'Fire rapid Trigger Happy bursts to build chain multipliers for Paine and Yuna during Dark Bahamut’s Countdown, or shift into Dark Knight for heavy armor.',
       },
       {
         id: 'warrior',
         label: 'Warrior',
         folder: 'rikku-warrior',
-        roleNote: 'Agile blade breaker · Armor Break & Sentinel guard',
+        roleNote: 'Agile blade breaker · Power Break & Sentinel guard',
         weaponLabel: 'Warrior Blade',
         specialtyLabel: 'Breaks · Swordplay',
         accentHex: 0xffaa64,
         secondaryHex: 0xffe48c,
+        sensorQuote: 'Swings a heavy steel blade with fearless momentum to crack enemy power and hold the line.',
+        bio: 'Reinforced in vanguard plate, Rikku pairs sturdy HP and Defense with disciplined Swordplay. She stacks Power Break, Armor Break, and Magic Break swiftly to strip towering foes of their edge.',
+        roleChip: 'Role: Frontline Blade',
+        skillsChip: 'Power Break · Sentinel',
+        counsel: 'Stack Magic Break and Armor Break on Dark Bahamut to weaken Mega Flare and open up physical bursts, then guard heavy turns with Sentinel.',
       },
       {
         id: 'black-mage',
@@ -830,6 +880,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Elemental Chains',
         accentHex: 0x9cd8ff,
         secondaryHex: 0xd09cff,
+        sensorQuote: 'Unleashes crackling elemental barrages that shred armored foes weak to raw arcana.',
+        bio: 'Channeling Spira’s four primal elements through her arcane rod, Rikku turns raw Magic into relentless spell chains. Focus sharpens her burst while MP Absorb keeps her casting nonstop.',
+        roleChip: 'Role: Elemental Caster',
+        skillsChip: 'Firaga · Blizzaga · Thundaga',
+        counsel: 'Exploit Dark Bahamut’s low Magic Defense (10) with chained -ga spells during Countdown, and shift back to Dark Knight if Mega Flare threatens her low HP.',
       },
     ],
     displayHeight: 2.24,
@@ -860,8 +915,8 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
     ],
     badges: [
       { label: 'Role: High-Speed Duelist', tone: 'role' },
-      { label: 'Skills: Pilfer HP · Pilfer MP', tone: 'status' },
-      { label: 'Grid: Hour of Need', tone: 'weak' },
+      { label: 'Skills: Pilfer HP · Borrowed Time', tone: 'weak' },
+      { label: 'Grid: Hour of Need', tone: 'status' },
     ],
   },
   {
@@ -879,11 +934,16 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         id: 'warrior',
         label: 'Warrior',
         folder: 'paine-warrior',
-        roleNote: 'Frontline breaker · Armor Break, Power Break & Sentinel',
+        roleNote: 'Frontline breaker · Power Break, Magic Break & Sentinel',
         weaponLabel: 'Warrior Broadsword',
         specialtyLabel: 'Breaks · Swordplay',
         accentHex: 0xd89eff,
         secondaryHex: 0xff8ea6,
+        sensorQuote: 'Carves through dragon hide with disciplined Breaks and anchors the front line under fire.',
+        bio: 'Guarded swordswoman who joined the Gullwings to uncover the buried truth of the Crimson Squad. Her broadsword delivers elemental Swordplay and crushing defensive Breaks.',
+        roleChip: 'Role: Frontline Blade',
+        skillsChip: 'Power Break · Sentinel',
+        counsel: 'Lead against Dark Bahamut with Magic Break and Armor Break, brace behind Sentinel before heavy turns, or cross Stonehewn into Black Mage.',
       },
       {
         id: 'gunner',
@@ -894,6 +954,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Trigger Happy · Precision',
         accentHex: 0x82e6ff,
         secondaryHex: 0xd89eff,
+        sensorQuote: 'Measures every shot with cold poise, threading rapid volleys straight through armored gaps.',
+        bio: 'Swapping broadsword steel for twin pistols, Paine brings military discipline to ranged Gunplay. Her zero-charge shots maintain high Accuracy while Tableturner bypasses stubborn Defense.',
+        roleChip: 'Role: Ranged Chain Striker',
+        skillsChip: 'Trigger Happy · Tableturner',
+        counsel: 'Open Countdown windows with Trigger Happy chains or Tableturner to bypass Dark Bahamut’s 160 Defense, then shift back across Stonehewn for extra Defense.',
       },
       {
         id: 'thief',
@@ -904,6 +969,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'Speed · Pilfer',
         accentHex: 0x7ef5c4,
         secondaryHex: 0xd89eff,
+        sensorQuote: 'Cuts in fast with twin blades, evading heavy blows while stripping enemy momentum.',
+        bio: 'Stripping away heavy plate for twin daggers, Paine trades brute force for razor Agility and top-tier Evasion. Double Strike builds rapid chains while Pilfer HP sustains her under pressure.',
+        roleChip: 'Role: High-Speed Duelist',
+        skillsChip: 'Pilfer HP · Borrowed Time',
+        counsel: 'Dodge Dark Bahamut’s physical swings with Thief Evasion, swipe his Mute Shock early, and pivot across Stonehewn into Warrior or Black Mage for Countdown.',
       },
       {
         id: 'black-mage',
@@ -914,6 +984,11 @@ export const BESTIARY_SPECIMENS: readonly BestiarySpecimen[] = [
         specialtyLabel: 'High-Potency Arcana',
         accentHex: 0xb694ff,
         secondaryHex: 0x80e4ff,
+        sensorQuote: 'Turns cool composure into devastating elemental spells that melt through heavy armor.',
+        bio: 'Wielding an arcane staff with quiet mastery, Paine unleashes high-potency Fire, Ice, Lightning, and Water magic. Focus amplifies her spell surge while high Magic Defense shrugs off enemy casts.',
+        roleChip: 'Role: Elemental Caster',
+        skillsChip: 'Firaga · Blizzaga · Thundaga',
+        counsel: 'Cross Stonehewn into Black Mage once Magic Break lands, then hammer Dark Bahamut’s Magic Defense (10) with chained -ga spells while Shell holds.',
       },
     ],
     displayHeight: 2.34,
@@ -1499,7 +1574,7 @@ export class SpiraBestiaryBackdrop {
   private readonly runeMat: ShaderMaterial;
   private readonly backdropHaloMesh: Mesh;
   private readonly backdropHaloMat: ShaderMaterial;
-  private readonly orbitRings: Array<{ mesh: Mesh; mat: ShaderMaterial; speedY: number; speedZ: number }> = [];
+  private readonly orbitRings: Array<{ mesh: Mesh; mat: ShaderMaterial; speedZ: number }> = [];
   private readonly pedestalUpLight: PointLight;
   private readonly keyLight: DirectionalLight;
   private readonly rimLight: DirectionalLight;
@@ -1747,10 +1822,11 @@ export class SpiraBestiaryBackdrop {
     this.ownedMaterials.push(topPlinthMat, basePlinthMat, rimTorusMat, this.runeMat);
     this.pedestalGroup.add(topPlinth, basePlinth, rimTorus, runeDisc);
 
-    // Outer floating Astrolabe orbital rings framing the turntable
+    // Outer flat Astrolabe orbital rings framing the pedestal base cleanly (y <= 0.14, zero tilt, in-plane Z spin only)
+    // so orbital light rings NEVER cross in front of any hero, boss, or Dressphere at any orbit angle.
     const ringSpecs = [
-      { radius: 2.38, tube: 0.018, y: 0.08, tiltX: Math.PI / 2 + 0.08, speedY: 0.18, speedZ: 0.06 },
-      { radius: 2.74, tube: 0.015, y: 0.24, tiltX: Math.PI / 2 - 0.14, speedY: -0.12, speedZ: -0.05 },
+      { radius: 2.36, tube: 0.016, y: -0.02, speedZ: 0.22 },
+      { radius: 2.72, tube: 0.013, y: 0.06, speedZ: -0.15 },
     ];
     for (const rs of ringSpecs) {
       const geo = new TorusGeometry(rs.radius, rs.tube, 8, lowEffects ? 56 : 96);
@@ -1769,12 +1845,13 @@ export class SpiraBestiaryBackdrop {
         },
       });
       const mesh = new Mesh(geo, mat);
-      mesh.rotation.x = rs.tiltX;
+      mesh.rotation.x = Math.PI / 2;
+      mesh.rotation.y = 0;
       mesh.position.y = rs.y;
       this.ownedGeometries.push(geo);
       this.ownedMaterials.push(mat);
       this.pedestalGroup.add(mesh);
-      this.orbitRings.push({ mesh, mat, speedY: rs.speedY, speedZ: rs.speedZ });
+      this.orbitRings.push({ mesh, mat, speedZ: rs.speedZ });
     }
 
     this.scene.add(this.pedestalGroup);
@@ -2401,7 +2478,6 @@ export class SpiraBestiaryBackdrop {
 
     for (const ring of this.orbitRings) {
       if (!reducedMotion) {
-        ring.mesh.rotation.y += step * ring.speedY;
         ring.mesh.rotation.z += step * ring.speedZ;
       }
       ring.mat.uniforms['uTime']!.value = this.clock;

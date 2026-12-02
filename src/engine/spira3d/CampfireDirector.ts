@@ -31,7 +31,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { audio } from '../../audio/index.ts';
+import { audio, type SpiraBiome } from '../../audio/index.ts';
 import { escapeHtml } from '../../ui/common/html.ts';
 import type { ScenePalette } from '../Renderer.ts';
 import type { TitleVistaId } from './TitleBackdrop.ts';
@@ -98,7 +98,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     objectName: 'campfire-hero:yuna',
     name: 'Yuna',
     epithet: 'Summoner of Besaid',
-    roleTag: 'Summoner · Heart of the Vigil',
+    roleTag: 'Summoner · White Mage',
     accentHex: '#b2f0ff',
     primaryColor: 0xffe49c,
     secondaryColor: 0x7ce8ff,
@@ -127,7 +127,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     ringRadius: 0.98,
     lines: [
       'Ten years have passed since I last watched dusk fall over these cliffs. A different road, a different company — yet the fire asks the same resolve of us all.',
-      'Rest while the coals still hold their heat. Beyond the shattered viaduct waits a reckoning that will not wait for hesitation.',
+      'Rest while the coals still hold their heat. Beyond the shattered viaduct lies a reckoning that grants no second chances.',
     ],
   },
   wakka: {
@@ -136,7 +136,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     objectName: 'campfire-hero:wakka',
     name: 'Wakka',
     epithet: 'Captain of the Besaid Aurochs',
-    roleTag: 'Guardian · Warden',
+    roleTag: 'Guardian · Blitzballer',
     accentHex: '#ffd16e',
     primaryColor: 0xffc858,
     secondaryColor: 0x7ae2ff,
@@ -146,7 +146,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     ringRadius: 0.95,
     lines: [
       'Heh, never thought an island kid from Besaid would be warming his hands at the edge of the world, ya? Whatever waits down there, nobody walks into it alone.',
-      'Look at this team — summoners, Al Bhed, Ronso, and a blitz star who fell right out of the sky. Best squad I have ever had at my back.',
+      'Look at this team — a summoner, an Al Bhed, a Ronso, and a blitz star who fell right out of the sky. Best squad I have ever had at my back, ya?',
     ],
   },
   lulu: {
@@ -154,8 +154,8 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     kind: 'guardian',
     objectName: 'campfire-hero:lulu',
     name: 'Lulu',
-    epithet: 'Black Mage of Besaid',
-    roleTag: 'Guardian · Arcanist',
+    epithet: 'Veteran Guardian of Besaid',
+    roleTag: 'Guardian · Black Mage',
     accentHex: '#c9a4ff',
     primaryColor: 0xc298ff,
     secondaryColor: 0xf4c870,
@@ -173,8 +173,8 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     kind: 'guardian',
     objectName: 'campfire-hero:rikku',
     name: 'Rikku',
-    epithet: 'Al Bhed Machinist',
-    roleTag: 'Guardian · Tinkerer',
+    epithet: 'Al Bhed Salvager',
+    roleTag: 'Guardian · Thief & Alchemist',
     accentHex: '#84f5b8',
     primaryColor: 0x7ef2b2,
     secondaryColor: 0xffd778,
@@ -183,8 +183,8 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     lookOffsetY: 0.96,
     ringRadius: 0.88,
     lines: [
-      'Whoa, do not everyone look so solemn all at once! We have survived glaciers, airships, and way too many fiends — we are going to find a way through this, too!',
-      'If I had half an hour and a toolbox, I bet I could still coax a spark out of those old city towers. Until then, campfire sparks will do.',
+      'Whoa, don’t everyone look so solemn all at once! We’ve survived glaciers, airships, and way too many fiends — we’re going to find a way through this, too!',
+      'If I had half an hour and a toolbox, I bet I could still coax a spark out of those old machina towers. Until then, campfire sparks will do.',
     ],
   },
   kimahri: {
@@ -193,7 +193,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     objectName: 'campfire-hero:kimahri',
     name: 'Kimahri',
     epithet: 'Ronso of Mt. Gagazet',
-    roleTag: 'Guardian · Sentinel',
+    roleTag: 'Guardian · Blue Mage',
     accentHex: '#88c4ff',
     primaryColor: 0x82bfff,
     secondaryColor: 0xffe094,
@@ -212,7 +212,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     objectName: 'campfire-weapon:brotherhood',
     name: 'Brotherhood',
     epithet: 'Tidus’s Water-Tempered Blade',
-    roleTag: 'Planted Relic · Besaid Gift',
+    roleTag: 'Planted Relic · Chappu’s Sword',
     accentHex: '#70eeff',
     primaryColor: 0x62e8ff,
     secondaryColor: 0xffe4a0,
@@ -221,7 +221,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     lookOffsetY: -0.06,
     ringRadius: 0.64,
     lines: [
-      'Forged in Besaid and gifted at the outset of the pilgrimage, its crystalline edge catches the hearth’s amber glow in ripples of ocean light.',
+      'Gifted by Wakka in Besaid — once his late brother Chappu’s blade — its crystalline edge catches the hearth’s amber glow in ripples of ocean light.',
       'Water trapped in living steel — a quiet reminder of distant tides, sunlit shores, and promises made along the road.',
     ],
   },
@@ -279,7 +279,7 @@ export const CAMPFIRE_SUBJECTS: Readonly<Record<CampfireSubjectId, CampfireSubje
     ringRadius: 0.56,
     lines: [
       'Scuffed from stadium currents and a hundred battles on the Highroad, the familiar sphere rests within arm’s reach of the fire.',
-      'Even at the far edge of the pilgrimage, a champion’s lucky ball brings a touch of Besaid’s sunlit beach to the ruins.',
+      'Even at the far edge of the pilgrimage, the Aurochs captain’s trusted sphere brings a touch of Besaid’s sunlit beach to the ruins.',
     ],
   },
 };
@@ -474,6 +474,41 @@ const VISTA_CHIP_DEFS: ReadonlyArray<{ readonly id: TitleVistaId; readonly label
   { id: 'kilika', label: 'Kilika Bay · Sending' },
 ];
 
+/** Map each live 3D Title Vista accurately to its matching procedural Spira biome soundscape. */
+export function biomeForTitleVista(vista: TitleVistaId): SpiraBiome {
+  switch (vista) {
+    case 'kilika':
+      return 'kilika';
+    case 'macalania':
+      return 'macalania';
+    case 'fahrenheit':
+      return 'fahrenheit';
+    case 'zanarkand':
+    default:
+      return 'campfire';
+  }
+}
+
+/** Context-aware Title Screen bottom-left control hints tailored to each live 3D vista. */
+export function titleFooterHintsForVista(vista: TitleVistaId): { readonly nav: string; readonly cinema: string } {
+  if (vista === 'zanarkand') {
+    return {
+      nav: '<b>↑↓</b> Navigate · <b>Enter</b> Select · <b>Click</b> Guardian · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Cinema · <b>L</b> Chronicle',
+      cinema: '<b>Click</b> Guardian · <b>Drag</b> Orbit · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Show Menu',
+    };
+  }
+  if (vista === 'kilika') {
+    return {
+      nav: '<b>↑↓</b> Navigate · <b>Enter</b> Select · <b>Click</b> Water Send · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Cinema · <b>L</b> Chronicle',
+      cinema: '<b>Click</b> Water Send · <b>Space</b> Send · <b>Drag</b> Orbit · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Show Menu',
+    };
+  }
+  return {
+    nav: '<b>↑↓</b> Navigate · <b>Enter</b> Select · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Cinema · <b>L</b> Chronicle',
+    cinema: '<b>Drag</b> Orbit · <b>T</b> Vista · <b>M</b> Music · <b>H</b> Show Menu',
+  };
+}
+
 function isTitleVistaId(v: unknown): v is TitleVistaId {
   return v === 'zanarkand' || v === 'macalania' || v === 'fahrenheit' || v === 'kilika';
 }
@@ -537,7 +572,7 @@ function ensureVistaChipStyles(): void {
       left: 50%;
       bottom: clamp(54px, 7.2vh, 84px);
       transform: translate(-50%, 10px);
-      z-index: 26;
+      z-index: 16;
       display: inline-flex;
       align-items: center;
       gap: 9px;
@@ -667,8 +702,8 @@ export function mountSpira3dTitleShell(root: HTMLElement, opts: Spira3dTitleShel
       </nav>
     </div>
     <div class="spira-title__foot">
-      <span class="spira-title__foot-nav"><b>↑↓</b> Navigate · <b>Enter</b> Select · <b>Click</b> Guardian · <b>T</b> Vista · <b>H</b> Cinema · <b>L</b> Chronicle</span>
-      <span class="spira-title__foot-cinema"><b>Click</b> Guardian · <b>Drag</b> Orbit · <b>T</b> Vista · <b>H</b> Show Menu</span>
+      <span class="spira-title__foot-nav">${titleFooterHintsForVista('zanarkand').nav}</span>
+      <span class="spira-title__foot-cinema">${titleFooterHintsForVista('zanarkand').cinema}</span>
       ${footRight}
     </div>
   `;
@@ -1013,13 +1048,7 @@ export class CampfireDirector {
     }
     const pill = this.overlayRoot.querySelector<HTMLElement>('.spira-title__vista-label');
     if (pill) pill.textContent = bd.vistaLabel;
-    audio.setSpiraAmbience?.(
-      nextVista === 'macalania' || nextVista === 'kilika'
-        ? 'macalania'
-        : nextVista === 'fahrenheit'
-          ? 'fahrenheit'
-          : 'campfire',
-    );
+    audio.setSpiraAmbience?.(biomeForTitleVista(nextVista));
     this.syncVistaUi(true);
   };
 
@@ -1029,9 +1058,29 @@ export class CampfireDirector {
     this.triggerSendingPulse();
   };
 
+  private isAnyModalOpen(): boolean {
+    if (this.isBlocked()) return true;
+    if (typeof document === 'undefined') return false;
+    return Boolean(
+      document.querySelector(
+        '.fe-info, .coach-brief, .ti-backdrop, .brf, .spira-ms-drawer--open, [data-spira-ms-drawer]',
+      ),
+    );
+  }
+
+  private syncSendingHintVisibility(activeVista: TitleVistaId): void {
+    const show = activeVista === 'kilika' && !this.isAnyModalOpen();
+    this.sendingHintEl.classList.toggle('spira-sending-hint--show', show);
+  }
+
   private syncVistaUi(force = false): void {
     const bd = this.getTitleBackdrop();
     const activeVista: TitleVistaId = bd?.vistaId ?? (this.isSendingVistaActive() ? 'kilika' : 'zanarkand');
+    // Self-heal if TitleScreen's legacy cycleArt() fallback clobbered Kilika ambience back to 'campfire'
+    if (activeVista === 'kilika' && audio.spiraAmbience === 'campfire') {
+      audio.setSpiraAmbience?.('kilika');
+    }
+    this.syncSendingHintVisibility(activeVista);
     if (!force && activeVista === this.lastSyncedVistaId) return;
     this.lastSyncedVistaId = activeVista;
 
@@ -1044,10 +1093,13 @@ export class CampfireDirector {
       const pill = this.overlayRoot.querySelector<HTMLElement>('.spira-title__vista-label');
       if (pill && pill.textContent !== bd.vistaLabel) pill.textContent = bd.vistaLabel;
     }
-    if (activeVista === 'kilika') {
-      audio.setSpiraAmbience?.('macalania');
-    }
-    this.sendingHintEl.classList.toggle('spira-sending-hint--show', activeVista === 'kilika');
+    const hints = titleFooterHintsForVista(activeVista);
+    const footNav = this.overlayRoot.querySelector<HTMLElement>('.spira-title__foot-nav');
+    if (footNav) footNav.innerHTML = hints.nav;
+    const footCinema = this.overlayRoot.querySelector<HTMLElement>('.spira-title__foot-cinema');
+    if (footCinema) footCinema.innerHTML = hints.cinema;
+
+    audio.setSpiraAmbience?.(biomeForTitleVista(activeVista));
   }
 
   get isFocused(): boolean {

@@ -75,6 +75,16 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '94',
+    date: '2026-12-01',
+    lines: [
+      { tag: 'Both', text: 'Upgraded Bevelle Underground and Frozen Lake Macalania with 2K panoramic horizons and 1K PBR marble floors, unifying party lineups and dais materials across all 6 Flagship chapters.' },
+      { tag: 'FFX-2', text: 'Authored dedicated Sensor quotes, bios, roles, signature skills, and counsel for all 14 Gullwings Dresspheres in the 3D Bestiary, plus era-accurate FFX-2 Gullwings battle callouts.' },
+      { tag: 'Both', text: 'Replaced dark 2D status overlays with translucent 3D volumetric auras for all 8 statuses, synced all 6 Boss dossiers and Intro Sensor chips with live stats, and anchored studio rings.' },
+      { tag: 'Both', text: 'Added procedural Kilika Bay ocean surf ambience synced live to the Music Sphere drawer across all 4 Title vistas, made Title footer hints context-aware, and cleared modal overlaps.' },
+    ],
+  },
+  {
     release: '93',
     date: '2026-12-01',
     lines: [

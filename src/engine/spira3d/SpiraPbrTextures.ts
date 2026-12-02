@@ -37,7 +37,8 @@ export type SpiraPbrPackId =
   | 'zanarkand-marble'
   | 'kilika-wood'
   | 'fahrenheit-deck'
-  | 'dreams-end-crystal';
+  | 'dreams-end-crystal'
+  | 'bevelle-marble';
 
 export type SpiraPanoramaId =
   | 'sky-zanarkand-campfire'
@@ -45,7 +46,9 @@ export type SpiraPanoramaId =
   | 'sky-gagazet-pass'
   | 'sky-zanarkand-dome'
   | 'sky-fahrenheit-clouds'
-  | 'sky-dreams-end';
+  | 'sky-dreams-end'
+  | 'sky-bevelle-vault'
+  | 'sky-macalania-aurora';
 
 export interface SpiraPbrMapSet {
   readonly map: Texture;

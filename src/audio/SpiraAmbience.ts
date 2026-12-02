@@ -13,6 +13,7 @@
 
 export type SpiraBiome =
   | 'campfire'
+  | 'kilika'
   | 'macalania'
   | 'fahrenheit'
   | 'gagazet'
@@ -23,6 +24,7 @@ export type SpiraBiome =
 
 export const SPIRA_BIOMES: readonly SpiraBiome[] = [
   'campfire',
+  'kilika',
   'macalania',
   'fahrenheit',
   'gagazet',
@@ -31,6 +33,28 @@ export const SPIRA_BIOMES: readonly SpiraBiome[] = [
   'bevelle',
   'silent',
 ] as const;
+
+/** Window CustomEvent dispatched whenever the active Spira biome soundscape changes. */
+export const SPIRA_AMBIENCE_CHANGE_EVENT = 'spira:ambience-change';
+
+let latestActiveBiome: SpiraBiome = 'silent';
+
+/** Read-only getter returning the most recently activated Spira biome soundscape. */
+export function getCurrentBiome(): SpiraBiome {
+  return latestActiveBiome;
+}
+
+function dispatchAmbienceChange(biome: SpiraBiome): void {
+  latestActiveBiome = biome;
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  try {
+    if (typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent<{ biome: SpiraBiome }>(SPIRA_AMBIENCE_CHANGE_EVENT, { detail: { biome } }));
+    }
+  } catch {
+    /* safe no-op in headless/mocked window environments */
+  }
+}
 
 /** Default relative ambience gain (~0.14–0.20 so it breathes without overpowering music/SFX). */
 export const DEFAULT_AMBIENCE_VOLUME = 0.17;
@@ -114,6 +138,14 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     summonHz: [293.66, 440.0, 739.99, 1174.66],
     victoryHz: [587.33, 739.99, 880.0, 1174.66],
   },
+  // G major / E minor moonlit coastal tide (Kilika Bay · The Sending)
+  kilika: {
+    rootHz: 49.0,
+    shimmerHz: [392.0, 493.88, 587.33],
+    overdriveHz: [392.0, 587.33, 783.99, 1174.66],
+    summonHz: [196.0, 293.66, 587.33, 880.0],
+    victoryHz: [392.0, 493.88, 587.33, 783.99],
+  },
   // Fallbacks when called on campfire or silent (B minor)
   campfire: {
     rootHz: 61.74,
@@ -182,6 +214,11 @@ export function biomeForTrack(trackKey: string | null | undefined): SpiraBiome {
   // Title / Zanarkand Ruins campfire vigil
   if (key === 'title' || key.includes('campfire') || /(^|[-_ /])title($|[-_ /])/.test(key)) {
     return 'campfire';
+  }
+
+  // Kilika Bay · The Sending (moonlit coastal tide)
+  if (key.includes('kilika') || key.includes('sending')) {
+    return 'kilika';
   }
 
   // Frozen Lake Macalania & Macalania Temple (checked before `seymour` for `boss-seymour-macalania`)
@@ -523,6 +560,10 @@ export class SpiraAmbience {
     return this.currentBiome;
   }
 
+  getCurrentBiome(): SpiraBiome {
+    return this.currentBiome;
+  }
+
   get battleIntensity(): number {
     return this.intensity;
   }
@@ -608,6 +649,7 @@ export class SpiraAmbience {
     if (this.ctx.state !== 'running') return;
     if (this.currentBiome !== 'silent' && (!this.activeVoice || this.activeVoice.biome !== this.currentBiome)) {
       this.crossfadeToActive(this.currentBiome, this.defaultCrossfadeSec);
+      dispatchAmbienceChange(this.currentBiome);
     }
     if (this.intensity > CRISIS_INTENSITY_THRESHOLD) {
       this.applyBattleIntensity(BATTLE_INTENSITY_RAMP_SEC);
@@ -627,6 +669,7 @@ export class SpiraAmbience {
       return;
     }
     this.currentBiome = next;
+    dispatchAmbienceChange(next);
     if (this.disposed || !this.ctx || !this.ambienceBus) return;
     if (this.ctx.state !== 'running') {
       // While locked/suspended, drop any stale voices silently and wait for unlock.
@@ -724,12 +767,14 @@ export class SpiraAmbience {
   }
 
   dispose(): void {
+    const hadBiome = this.currentBiome !== 'silent';
     this.disposed = true;
     this.currentBiome = 'silent';
     this.intensity = 0;
     this.disposeCrisisVoiceImmediate();
     this.stopAllVoicesImmediate();
     this.detachContext();
+    if (hadBiome) dispatchAmbienceChange('silent');
   }
 
   // ------------------------------------------------------------- internals ---
@@ -1382,6 +1427,9 @@ export class SpiraAmbience {
       case 'campfire':
         this.populateCampfire(ctx, bank, voice, now);
         break;
+      case 'kilika':
+        this.populateKilika(ctx, bank, voice, now);
+        break;
       case 'macalania':
         this.populateMacalania(ctx, bank, voice, now);
         break;
@@ -1652,6 +1700,81 @@ export class SpiraAmbience {
       const freq = pyreflyNotes[Math.floor(Math.random() * pyreflyNotes.length)]!;
       const pan = (Math.random() - 0.5) * 1.3;
       this.spawnCrystalTone(c, voice.gain, t, freq, 2.003, 0.065 + Math.random() * 0.035, 0.09, 2.4 + Math.random() * 1.1, pan);
+    });
+  }
+
+  /**
+   * 1b. 'kilika' (Kilika Bay · Moonlit Tide):
+   *     Gentle rhythmic lapping ocean surf waves via slow LFO-modulated filtered
+   *     pink/brown noise + soft nocturnal coastal breeze + delicate distant temple
+   *     wind-chime harmonic shimmer.
+   */
+  private populateKilika(ctx: AudioContext, bank: NoiseBank, voice: BiomeVoice, now: number): void {
+    // Deep rolling moonlit bay ocean swell (~8s tidal breathing cycle)
+    this.addNoiseLoop(ctx, voice, bank.brown, 'lowpass', 210, 0.78, 0.56, now, {
+      rateHz: 0.125,
+      freqDepthHz: 95,
+      gainDepth: 0.22,
+    });
+    // Rhythmic lapping coastal surf foam washing across the pilings
+    this.addNoiseLoop(ctx, voice, bank.pink, 'bandpass', 620, 1.15, 0.28, now, {
+      rateHz: 0.14,
+      freqDepthHz: 250,
+      gainDepth: 0.12,
+    });
+    // Soft nocturnal coastal breeze drifting past Kilika boardwalk & torii banners
+    this.addNoiseLoop(ctx, voice, bank.pink, 'bandpass', 1480, 1.65, 0.11, now, {
+      rateHz: 0.085,
+      freqDepthHz: 310,
+      gainDepth: 0.04,
+    });
+
+    // Periodic gentle shoreline wave lap crests with slow stereo drift
+    this.scheduleRecurring(voice, 3800, 7200, (c, t) => {
+      const src = c.createBufferSource();
+      src.buffer = bank.pink;
+      src.loop = true;
+
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(280, t);
+      bp.frequency.exponentialRampToValueAtTime(840, t + 1.15);
+      bp.frequency.exponentialRampToValueAtTime(240, t + 2.7);
+
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 1.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+
+      src.connect(bp);
+      bp.connect(g);
+      const panner = safeConnectStereoPan(c, g, (Math.random() - 0.5) * 1.1, voice.gain);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          bp.disconnect();
+          g.disconnect();
+          panner?.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
+      src.start(t);
+      src.stop(t + 2.85);
+    });
+
+    // Delicate distant Kilika temple wind-chime harmonic shimmer (E-minor / G-major pentatonic)
+    const templeChimes = [587.33, 659.25, 783.99, 987.77, 1174.66, 1318.51];
+    this.scheduleRecurring(voice, 2600, 5800, (c, t) => {
+      const idx = Math.floor(Math.random() * templeChimes.length);
+      const freq = templeChimes[idx]!;
+      const pan = (Math.random() - 0.5) * 1.35;
+      this.spawnCrystalTone(c, voice.gain, t, freq, 2.502, 0.052 + Math.random() * 0.026, 0.045, 2.6 + Math.random() * 1.2, pan);
+      if (Math.random() < 0.35) {
+        const companion = templeChimes[(idx + 2) % templeChimes.length]!;
+        this.spawnCrystalTone(c, voice.gain, t + 0.19, companion, 2.502, 0.036, 0.05, 2.3, -pan * 0.55);
+      }
     });
   }
 

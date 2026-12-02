@@ -412,7 +412,7 @@ interface SkyPanoramaSpec {
   readonly shimmer: number;
 }
 
-const SKY_PANORAMA_SPECS: Readonly<Partial<Record<SpiraSkyPreset, SkyPanoramaSpec>>> = {
+const SKY_PANORAMA_SPECS: Readonly<Record<SpiraSkyPreset, SkyPanoramaSpec>> = {
   'gagazet-squall': {
     id: 'sky-gagazet-pass',
     arcRadians: Math.PI * 1.16,
@@ -464,6 +464,32 @@ const SKY_PANORAMA_SPECS: Readonly<Partial<Record<SpiraSkyPreset, SkyPanoramaSpe
     bottomFade: 0.12,
     sideFade: 0.11,
     shimmer: 0.65,
+  },
+  'bevelle-vault': {
+    id: 'sky-bevelle-vault',
+    arcRadians: Math.PI * 1.18,
+    heightFactor: 0.96,
+    yOffsetFactor: 0.24,
+    exposure: 0.96,
+    zenithColor: 0x090b22,
+    groundColor: 0x0d0b20,
+    topFade: 0.24,
+    bottomFade: 0.12,
+    sideFade: 0.11,
+    shimmer: 0.42,
+  },
+  'macalania-aurora': {
+    id: 'sky-macalania-aurora',
+    arcRadians: Math.PI * 1.18,
+    heightFactor: 0.96,
+    yOffsetFactor: 0.25,
+    exposure: 0.94,
+    zenithColor: 0x041224,
+    groundColor: 0x091c2e,
+    topFade: 0.24,
+    bottomFade: 0.12,
+    sideFade: 0.11,
+    shimmer: 0.56,
   },
 };
 

@@ -33,18 +33,40 @@
  * The upright phone is not staged (Chapter IV's phone rig and slice fit are for its own layout); this chapter is a desktop experiment.
  */
 
-import { PointLight, Vector3, type DirectionalLight, type Light, type Object3D } from 'three';
+import {
+  AdditiveBlending,
+  CircleGeometry,
+  Color,
+  DataTexture,
+  Group,
+  LinearFilter,
+  Mesh,
+  MeshStandardMaterial,
+  PCFShadowMap,
+  PointLight,
+  RGBAFormat,
+  TorusGeometry,
+  UnsignedByteType,
+  Vector3,
+  type DirectionalLight,
+  type Light,
+  type Object3D,
+  type ShaderMaterial,
+} from 'three';
 import type { CameraRig } from '../engine/BattleCamera.ts';
 import { PaintedActor } from '../engine/PaintedActor.ts';
+import { SpiraStudioEnv } from '../engine/spira3d/SpiraCharacterLook.ts';
 import { SpiraLivingWorld } from '../engine/spira3d/SpiraLivingWorld.ts';
+import { createSpiraPbrMaterial } from '../engine/spira3d/SpiraPbrTextures.ts';
 import { SpiraPyreflies } from '../engine/spira3d/SpiraPyreflies.ts';
 import { classifyFaythSchool, SpiraFaythGlyphs } from '../engine/spira3d/SpiraFaythGlyphs.ts';
+import { createSpiraSkyDome, type SpiraSkyDomeHandle } from '../engine/spira3d/SpiraSkyDomes.ts';
 import { classifyAbilityVfx, Spira3dVfx } from '../engine/spira3d/Spira3dVfx.ts';
 import { tapDirector } from '../engine/yrp3d/beats.ts';
 import { YRP_SHOT_DIRECTOR } from '../engine/yrp3d/director.ts';
 import { DEFAULT_FRAME, frameChoice, partySlotsFor, rigsFor, type FrameName } from '../engine/yrp3d/frames.ts';
 import { BOSS_HEIGHT, BOSS_SPOT, ENEMY_SLOTS, PARTY_HEIGHT, YRP_BOSS_ID, YRP_CAST, bossChoice, type RigData, type V3 } from '../engine/yrp3d/layout.ts';
-import { LOOK, mergeRig, type Rig, type RigPatch } from '../engine/yrp3d/look.ts';
+import { LAYER, LOOK, mergeRig, type Rig, type RigPatch } from '../engine/yrp3d/look.ts';
 import type { RoomDim } from '../engine/yrp3d/rig.ts';
 import type { YrpModels } from '../engine/yrp3d/load.ts';
 import { EXP_YRP_SCENE, YRP_MODEL_DIRS } from '../data/yrp-ids.ts';
@@ -100,6 +122,117 @@ function movePools(group: Object3D, slots: readonly V3[]): void {
   group.getObjectByName('enemy-reflection')?.position.set(BOSS_SPOT[0], 0.016, BOSS_SPOT[2] + 2.6);
 }
 
+/** Smooth radial edge-feather alpha map so the 1K Bevelle cathedral marble floor blends seamlessly into the subterranean vault abyss. */
+function createBevelleFloorAlphaMap(): DataTexture {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const dy = ((y + 0.5) / size) * 2 - 1;
+    for (let x = 0; x < size; x++) {
+      const dx = ((x + 0.5) / size) * 2 - 1;
+      const r = Math.hypot(dx, dy);
+      const t = Math.max(0, Math.min(1, (r - 0.72) / (0.985 - 0.72)));
+      const smooth = 1 - t * t * (3 - 2 * t);
+      const v = Math.round(smooth * 255);
+      const o = (y * size + x) * 4;
+      data[o] = v;
+      data[o + 1] = v;
+      data[o + 2] = v;
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  tex.minFilter = LinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Build the 1K `pbr-bevelle-marble` cathedral battle floor & antique bronze perimeter curb receiving real PCFShadowMap shadows. */
+function buildBevelleMarbleDais(): { readonly group: Group; dispose(): void } {
+  const group = new Group();
+  group.name = 'bevelle-pbr-marble-dais';
+  const geos: Array<{ dispose(): void }> = [];
+  const disposables: Array<{ dispose(): void }> = [];
+
+  const edgeAlpha = createBevelleFloorAlphaMap();
+  const pbr = createSpiraPbrMaterial('bevelle-marble', {
+    repeatX: 9,
+    repeatY: 9,
+    normalScale: 1.32,
+    roughness: 0.72,
+    metalness: 0.22,
+    envMapIntensity: 0.85,
+    color: 0xdcd6f0,
+  });
+  pbr.material.alphaMap = edgeAlpha;
+  pbr.material.transparent = true;
+  pbr.material.depthWrite = true;
+  pbr.material.alphaTest = 0.02;
+  pbr.material.polygonOffset = true;
+  pbr.material.polygonOffsetFactor = -1;
+  pbr.material.polygonOffsetUnits = -1;
+  disposables.push(pbr, edgeAlpha);
+
+  const floorGeo = new CircleGeometry(21, 72);
+  geos.push(floorGeo);
+  const floorMesh = new Mesh(floorGeo, pbr.material);
+  floorMesh.name = 'bevelle-pbr-marble-floor';
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(0.4, 0.002, -1.6);
+  floorMesh.receiveShadow = true;
+  floorMesh.castShadow = false;
+  floorMesh.frustumCulled = false;
+  floorMesh.renderOrder = -60;
+  group.add(floorMesh);
+
+  const curbGeo = new TorusGeometry(13.8, 0.22, 8, 72);
+  const curbMat = new MeshStandardMaterial({
+    color: 0x1e1834,
+    roughness: 0.76,
+    metalness: 0.28,
+    envMapIntensity: 0.75,
+  });
+  const curb = new Mesh(curbGeo, curbMat);
+  curb.rotation.x = Math.PI / 2;
+  curb.scale.set(1, 1, 0.42);
+  curb.position.set(0.4, -0.02, -1.6);
+  curb.receiveShadow = true;
+  curb.castShadow = false;
+  curb.frustumCulled = false;
+
+  const inlayGeo = new TorusGeometry(13.6, 0.042, 6, 72);
+  const inlayMat = new MeshStandardMaterial({
+    color: 0xc29e68,
+    emissive: 0x6b4b24,
+    emissiveIntensity: 0.22,
+    roughness: 0.34,
+    metalness: 0.76,
+    envMapIntensity: 0.95,
+  });
+  const inlay = new Mesh(inlayGeo, inlayMat);
+  inlay.rotation.x = Math.PI / 2;
+  inlay.scale.set(1, 1, 0.48);
+  inlay.position.set(0.4, 0.012, -1.6);
+  inlay.receiveShadow = true;
+  inlay.castShadow = false;
+  inlay.frustumCulled = false;
+
+  geos.push(curbGeo, inlayGeo);
+  disposables.push(curbMat, inlayMat);
+  group.add(curb, inlay);
+
+  return {
+    group,
+    dispose(): void {
+      for (const g of geos) g.dispose();
+      for (const d of disposables) d.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
+
 /**
  * The scene: Chapter IV's chamber (`./bevelle-underground.ts`, aligned to the new `idle`), restaged, with the skin of real models on its actors where the models are on disk and the stage's look and the figures' light around
  * them (`../engine/yrp3d/look.ts`, `rig.ts`, `stageLook.ts`). The models load before the scene is handed back (a fight does not open on a half-loaded figure), in parallel; a file that is not there is replaced by the neutral
@@ -118,6 +251,10 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let room: RoomDim | null = null;
   let followed: YrpModels['models'] | null = null;
   let figureLights: Light[] = [];
+  let skyDome: SpiraSkyDomeHandle | null = null;
+  let studioEnv: SpiraStudioEnv | null = null;
+  let marbleDais: { readonly group: Group; dispose(): void } | null = null;
+  let prevBackdropVisible: boolean | null = null;
   let pyreflies: SpiraPyreflies | null = null;
   let livingWorld: SpiraLivingWorld | null = null;
   let vfx: Spira3dVfx | null = null;
@@ -126,7 +263,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let clock = 0;
   let directed: SceneStaging['shotDirector'] = YRP_SHOT_DIRECTOR;
   if (!paintedForced(search)) {
-    const [{ YrpSkin }, { loadYrpModels, modelDirs }, { applyStage }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
+    const [{ YrpSkin }, { loadYrpModels, modelDirs }, { applyStage, putOnLayer }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
       import('../engine/yrp3d/skin.ts'),
       import('../engine/yrp3d/load.ts'),
       import('../engine/yrp3d/stageLook.ts'),
@@ -155,6 +292,23 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     skin = made;
     followed = models.models;
     figureLights = rig.figureLights();
+    // Enable crisp PCFShadowMap grounded shadows on the primary key light covering Yuna, Rikku, Paine, and Dark Bahamut
+    const yrpKey = figureLights.find((l): l is DirectionalLight => l.name === 'yrp-key' && 'shadow' in l);
+    if (yrpKey) {
+      yrpKey.castShadow = true;
+      const shadowRes = opts.quality === 'low' ? 1024 : 2048;
+      yrpKey.shadow.mapSize.set(shadowRes, shadowRes);
+      yrpKey.shadow.camera.near = 2;
+      yrpKey.shadow.camera.far = 46;
+      yrpKey.shadow.camera.left = -12.5;
+      yrpKey.shadow.camera.right = 12.5;
+      yrpKey.shadow.camera.top = 12.5;
+      yrpKey.shadow.camera.bottom = -12.5;
+      yrpKey.shadow.bias = -0.00045;
+      yrpKey.shadow.normalBias = 0.028;
+      yrpKey.shadow.radius = 2.4;
+      yrpKey.shadow.camera.updateProjectionMatrix();
+    }
     // Subtle studio portrait key-fill focused on the Gullwings trio (Yuna, Rikku, Paine) so faces & dresspheres gleam cleanly in Bevelle!
     const yrpHeroFill = new PointLight(0xfff5ec, 2.25, 7.8, 1.45);
     yrpHeroFill.position.set(1.35, 2.35, 3.85);
@@ -163,11 +317,55 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     room = rig.dimRoom(base.group, base.lights);
     const stage = applyStage(base.group, base.backdrop.group, YRP_CAST);
     look = stage;
+
+    // 2026 Photorealistic Bevelle Vault 2K UE5 Panorama Sky Dome + PCFShadowMap Guard + Bevelle IBL
+    skyDome = createSpiraSkyDome('bevelle-vault', 180);
+    skyDome.mesh.renderOrder = -90;
+    if (skyDome.panorama) {
+      skyDome.panorama.mesh.renderOrder = -80;
+    }
+    putOnLayer(skyDome.mesh, LAYER.backdrop);
+    studioEnv = new SpiraStudioEnv('bevelle');
+    const origSkyRender = skyDome.mesh.onBeforeRender;
+    const domeMesh = skyDome.mesh;
+    const env = studioEnv;
+    domeMesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+      origSkyRender.call(domeMesh, renderer, scene, camera, geometry, material, batch);
+      if (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap) {
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = PCFShadowMap;
+      }
+      if (!env.ready) env.build(renderer, scene, camera);
+    };
+    prevBackdropVisible = base.backdrop.group.visible;
+    base.backdrop.group.visible = false;
+
+    // 1K Seamless `pbr-bevelle-marble` Cathedral Battle Floor/Dais receiving real PCFShadowMap shadows
+    marbleDais = buildBevelleMarbleDais();
+
+    // Integrate the wet-floor specular cathedral streaks & live Gullwings/Bahamut reflections cleanly over the 1K marble dais
+    stage.floor.mesh.position.y = 0.006;
+    stage.floor.mesh.renderOrder = -40;
+    const wetMat = stage.floor.mesh.material as ShaderMaterial;
+    wetMat.blending = AdditiveBlending;
+    (wetMat.uniforms['uBaseNear']!.value as Color).setHex(0x000000);
+    (wetMat.uniforms['uBaseFar']!.value as Color).setHex(0x000000);
+    wetMat.uniforms['uSeamDark']!.value = 0;
+    wetMat.uniforms['uStreak']!.value = 0.65;
+    wetMat.uniforms['uSeamGlow']!.value = 1.1;
+    wetMat.uniforms['uFigRefl']!.value = 0.38;
+
+    // Keep rich, non-milky chiaroscuro contrast matching Release 93/94 Flagship arenas
+    stage.palette.vignette = 0.18;
+    stage.palette.bloomThreshold = 1.02;
+    stage.palette.bloomStrength = 0.16;
+    stage.palette.saturation = 1.04;
+
     pyreflies = new SpiraPyreflies({ theme: 'bevelle', count: opts.quality === 'low' ? 90 : 185, radius: 14, height: 8.5, center: [0, 0, -1.5] });
     livingWorld = new SpiraLivingWorld({ theme: 'bevelle', lowEffects: opts.quality === 'low' });
     vfx = new Spira3dVfx('ffx2');
     glyphs = new SpiraFaythGlyphs();
-    base.group.add(pyreflies.points, livingWorld.group, vfx.group, glyphs.group);
+    base.group.add(skyDome.mesh, marbleDais.group, pyreflies.points, livingWorld.group, vfx.group, glyphs.group);
     const whereYrp = (id: string): [number, number, number] | null => {
       const actor = base.group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
       if (!actor) return null;
@@ -216,6 +414,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       clock += dt;
       base.update(dt);
       room?.apply();
+      skyDome?.update(clock);
       livingWorld?.update(clock, dt);
       pyreflies?.update(clock);
       glyphs?.update(dt);
@@ -244,6 +443,10 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       vfx?.dispose();
       livingWorld?.dispose();
       pyreflies?.dispose();
+      marbleDais?.dispose();
+      studioEnv?.dispose();
+      skyDome?.dispose();
+      if (prevBackdropVisible !== null) base.backdrop.group.visible = prevBackdropVisible;
       look?.dispose();
       room?.restore();
       for (const light of figureLights) {

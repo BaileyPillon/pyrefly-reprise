@@ -8,21 +8,28 @@
 .stm { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .stm i { position: absolute; display: block; font-style: normal; }
 
-/* Zombie (FFX): black smoke around the head. Soft-edged gradients under one blur on the group
-   (the mockup's own gaussian, gen.mjs `smoke()`), so the puffs read as one cloud, not dots. */
-.stm--smoke { filter: blur(calc(3.6px * var(--k))); }
+/* Zombie (FFX): delicate translucent pale-emerald ethereal mist halo around the head
+   (replaces opaque black-dot blobs so 3D UE5 characters stay crisp and unobstructed). */
+.stm--smoke { filter: blur(calc(6.5px * var(--k))); }
 .stm--smoke i {
-  left: calc((var(--dx) - var(--rx) * 1.35) * var(--k) * 1px);
-  top: calc((var(--dy) - var(--ry) * 1.35) * var(--k) * 1px);
-  width: calc(var(--rx) * 2.7 * var(--k) * 1px);
-  height: calc(var(--ry) * 2.7 * var(--k) * 1px);
+  left: calc((var(--dx) - var(--rx) * 1.4) * var(--k) * 1px);
+  top: calc((var(--dy) - var(--ry) * 1.4) * var(--k) * 1px);
+  width: calc(var(--rx) * 2.8 * var(--k) * 1px);
+  height: calc(var(--ry) * 2.8 * var(--k) * 1px);
   border-radius: 50%;
-  background: radial-gradient(closest-side, #000 0, rgba(3, 3, 5, 0.96) 52%, rgba(40, 52, 38, 0.4) 80%, rgba(40, 52, 38, 0) 100%);
-  animation: stm-smoke 3.2s ease-in-out var(--d) infinite alternate;
+  background: radial-gradient(
+    closest-side,
+    rgba(134, 228, 158, 0.28) 0%,
+    rgba(64, 146, 98, 0.20) 42%,
+    rgba(28, 56, 44, 0.12) 72%,
+    rgba(20, 38, 30, 0) 100%
+  );
+  mix-blend-mode: screen;
+  animation: stm-smoke 3.4s ease-in-out var(--d) infinite alternate;
 }
 @keyframes stm-smoke {
-  from { transform: translate(0, 0) scale(0.92); opacity: 0.86; }
-  to { transform: translate(calc(3px * var(--k)), calc(-6px * var(--k))) scale(1.08); opacity: 1; }
+  from { transform: translate(0, 0) scale(0.92); opacity: 0.26; }
+  to { transform: translate(calc(3px * var(--k)), calc(-8px * var(--k))) scale(1.12); opacity: 0.44; }
 }
 
 /* Poison (both): green bubbles rising off the head. */
@@ -106,20 +113,28 @@
 .stm--ellipsis path { fill: #f4f1e8; stroke: #0b0a12; stroke-width: 2; }
 .stm--ellipsis circle { fill: #0b0a12; }
 
-/* Darkness (FFX-2): a black cloud on the head. */
+/* Darkness (FFX-2): delicate translucent twilight-indigo veil halo instead of an opaque black sticker. */
 .stm--cloud svg {
   position: absolute;
-  left: calc(-36px * var(--k));
-  top: calc(-44px * var(--k));
-  width: calc(72px * var(--k));
-  height: calc(50px * var(--k));
+  left: calc(-34px * var(--k));
+  top: calc(-42px * var(--k));
+  width: calc(68px * var(--k));
+  height: calc(46px * var(--k));
   overflow: visible;
-  /* A pale rim so a black cloud still reads against a night backdrop. */
-  filter: drop-shadow(0 0 calc(3px * var(--k)) rgba(170, 170, 200, 0.6));
-  animation: stm-cloud 3s ease-in-out infinite alternate;
+  filter: blur(calc(0.5px * var(--k))) drop-shadow(0 0 calc(6px * var(--k)) rgba(128, 118, 224, 0.44));
+  animation: stm-cloud 3.2s ease-in-out infinite alternate;
 }
-.stm--cloud path { fill: #121218; stroke: #a4a4bc; stroke-width: 2; stroke-linejoin: round; opacity: 0.95; }
-@keyframes stm-cloud { from { transform: translateX(calc(-3px * var(--k))); } to { transform: translateX(calc(3px * var(--k))); } }
+.stm--cloud path {
+  fill: rgba(34, 28, 72, 0.34);
+  stroke: rgba(168, 158, 236, 0.56);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  opacity: 0.62;
+}
+@keyframes stm-cloud {
+  from { transform: translateX(calc(-3px * var(--k))); opacity: 0.52; }
+  to { transform: translateX(calc(3px * var(--k))); opacity: 0.72; }
+}
 
 /* NulBlaze / NulFrost / NulShock / NulTide (FFX): an orb circling the body at chest height. */
 .stm--orb i {
@@ -162,4 +177,20 @@
   0% { transform: scale(0.7); opacity: 0; }
   25% { transform: scale(1.04); opacity: 1; }
   100% { transform: scale(1.12); opacity: 0; }
+}
+
+/* Flagship 3D battle arenas: keep 2D head-dot status overlays ultra-subtle while 3D volumetric
+   status auras render in world space (DOM marks stay mounted for status-mark tests & accessibility). */
+.screen--spira3d .stm--smoke,
+.battle-screen--spira3d .stm--smoke {
+  opacity: 0.14;
+  filter: blur(calc(8px * var(--k)));
+}
+.screen--spira3d .stm--cloud,
+.battle-screen--spira3d .stm--cloud {
+  opacity: 0.22;
+}
+.screen--spira3d .stm--bubbles,
+.battle-screen--spira3d .stm--bubbles {
+  opacity: 0.28;
 }

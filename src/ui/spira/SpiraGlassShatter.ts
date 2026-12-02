@@ -674,7 +674,7 @@ export function playSpiraGlassShatter(opts: SpiraGlassShatterOptions = {}): Prom
   overlay.setAttribute('data-role', 'spira-glass-shatter');
   overlay.setAttribute('aria-hidden', 'true');
   overlay.style.cssText =
-    'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;display:block;';
+    'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:990;display:block;';
 
   // Draw initial cracked frame immediately so the screen swap beneath is seamlessly covered
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

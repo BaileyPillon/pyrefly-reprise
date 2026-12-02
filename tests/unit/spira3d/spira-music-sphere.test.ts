@@ -124,4 +124,34 @@ describe('SpiraMusicSphere curated soundtrack library & copy', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true, cancelable: true }));
     expect(screenRoot.querySelector('[data-spira-ms-drawer]')).toBeNull();
   });
+
+  it('keeps the ambience pill synced live on open and on spira:ambience-change across all title vistas', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const bar = host.appendChild(document.createElement('div'));
+
+    audio.setSpiraAmbience('kilika');
+    const sphere = new SpiraMusicSphere({ hostRoot: host, triggerMount: bar });
+    sphere.open();
+
+    const drawer = host.querySelector<HTMLElement>('[data-spira-ms-drawer]')!;
+    expect(drawer.classList.contains('spira-ms-drawer--open')).toBe(true);
+    const biomeEl = drawer.querySelector<HTMLElement>('[data-ms-role="biome"]')!;
+    expect(biomeEl.textContent).toBe('Ambience · Kilika Bay Tide');
+
+    audio.setSpiraAmbience('macalania');
+    expect(biomeEl.textContent).toBe('Ambience · Macalania Aurora');
+
+    audio.setSpiraAmbience('fahrenheit');
+    expect(biomeEl.textContent).toBe('Ambience · Fahrenheit Sky');
+
+    audio.setSpiraAmbience('campfire');
+    expect(biomeEl.textContent).toBe('Ambience · Zanarkand Campfire');
+
+    // Synthetic spira:ambience-change event updates live immediately
+    window.dispatchEvent(new CustomEvent('spira:ambience-change', { detail: { biome: 'kilika' } }));
+    expect(biomeEl.textContent).toBe('Ambience · Kilika Bay Tide');
+
+    sphere.dispose();
+    audio.setSpiraAmbience('silent');
+  });
 });

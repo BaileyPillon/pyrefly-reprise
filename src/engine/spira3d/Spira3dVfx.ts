@@ -6,8 +6,9 @@
  *  - Real 3D traveling projectiles (`spawnProjectile`): Fireballs, Ice Spears, Water Orbs, Dark Bolts,
  *    and **Wakka's spinning Blitzball** (parabolic lob -> bounce impact -> return arc!)
  *  - Curved 3D weapon slash ribbons (`spawnWeaponArc`) + dash speed wisps
- *  - Persistent 3D status auras (`syncStatusAuras`): Haste golden wind rings, Protect/Shell hex domes,
- *    Regen emerald motes, and Poison/Zombie miasma rings
+ *  - Persistent 3D status auras (`syncStatusAura`): Zombie pale-emerald spirit wisps & cursed boot rune,
+ *    Darkness twilight-indigo shoulder ribbons, Poison violet-magenta shimmer droplets, Silence pale-cyan seal,
+ *    Haste golden-amber wind trails, Protect/Shell grazing-edge Fresnel hex-auras, and Regen warm emerald motes
  *  - Dynamic `PointLight` illumination so spells and impacts bounce real light off 3D heroes and floors
  */
 
@@ -303,6 +304,85 @@ const OVERDRIVE_FRESNEL_FRAG = /* glsl */ `
   }
 `;
 
+const STATUS_HEX_FRESNEL_VERT = /* glsl */ `
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+  void main() {
+    vLocalPos = normalize(position);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const STATUS_HEX_FRESNEL_FRAG = /* glsl */ `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uTime;
+  uniform float uOpacity;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  float hexEdge(vec2 p) {
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    vec2 a = mod(p, r) - h;
+    vec2 b = mod(p - h, r) - h;
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    float d = max(abs(gv.x), dot(abs(gv), normalize(r)));
+    return smoothstep(0.40, 0.49, d);
+  }
+
+  void main() {
+    // Pure grazing-edge Fresnel barrier: interior stays 0% alpha so faces & weapons stay unobstructed!
+    float ndotv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float rim = pow(clamp(1.0 - ndotv, 0.0, 1.0), 2.75);
+    if (rim < 0.03) discard;
+
+    float ang = atan(vLocalPos.z, vLocalPos.x);
+    vec2 hexUv = vec2(ang * 3.2 + uTime * 0.35, vLocalPos.y * 5.2 - uTime * 0.25);
+    float hexLine = hexEdge(hexUv);
+    float shimmer = 0.78 + 0.22 * sin(vLocalPos.y * 8.0 - uTime * 2.8 + ang * 2.0);
+    float pattern = mix(0.28, 1.0, hexLine) * shimmer;
+    float vertMask = smoothstep(-0.92, -0.35, vLocalPos.y) * smoothstep(0.95, 0.42, vLocalPos.y);
+    float alpha = clamp(rim * pattern * vertMask * uOpacity, 0.0, 0.62);
+    if (alpha < 0.008) discard;
+    vec3 col = mix(uColorB, uColorA, clamp(hexLine * 0.7 + rim * 0.5, 0.0, 1.0));
+    gl_FragColor = vec4(col * 1.04, alpha);
+  }
+`;
+
+const STATUS_RUNE_RING_FRAG = /* glsl */ `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uGlyphFreq;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0 || r < 0.28) discard;
+    float ang = atan(p.y, p.x);
+
+    float outer = exp(-pow((r - 0.80) * 14.0, 2.0));
+    float inner = exp(-pow((r - 0.56) * 16.0, 2.0)) * 0.72;
+    float glyphBand = smoothstep(0.55, 0.62, r) * (1.0 - smoothstep(0.75, 0.82, r));
+    float ticks = pow(0.5 + 0.5 * sin(ang * uGlyphFreq + uTime * 1.2), 4.0);
+    float dash = 0.55 + 0.45 * sin(ang * (uGlyphFreq * 0.5) - uTime * 0.9);
+    float pulse = 0.82 + 0.18 * sin(uTime * 2.4 + r * 6.0);
+    float mask = (outer * dash + inner * (0.65 + 0.35 * ticks) + glyphBand * ticks * 0.68) * pulse;
+    float alpha = clamp(mask * uOpacity, 0.0, 0.65);
+    if (alpha < 0.008) discard;
+    vec3 col = mix(uColorB, uColorA, clamp(outer + ticks * 0.5, 0.0, 1.0));
+    gl_FragColor = vec4(col * 1.02, alpha);
+  }
+`;
+
 const BATTLE_SCAR_FRAG = /* glsl */ `
   uniform float uKind;     // 0 = scorch, 1 = frost, 2 = lightning, 3 = fayth
   uniform float uTime;
@@ -403,7 +483,15 @@ export type VfxKind =
   | 'overdrive'
   | 'blitzball';
 
-export type SpiraStatusAuraKind = 'haste' | 'protect' | 'shell' | 'regen' | 'poison' | 'zombie';
+export type SpiraStatusAuraKind =
+  | 'zombie'
+  | 'darkness'
+  | 'poison'
+  | 'silence'
+  | 'haste'
+  | 'protect'
+  | 'shell'
+  | 'regen';
 
 interface ActiveBurst {
   readonly group: Group;
@@ -416,11 +504,9 @@ interface ActiveBurst {
 
 interface StatusAuraEntry {
   readonly group: Group;
-  readonly ring: Mesh;
-  readonly ringMat: MeshBasicMaterial;
-  readonly dome: Mesh | null;
-  readonly domeMat: MeshBasicMaterial | null;
   kind: SpiraStatusAuraKind;
+  readonly update: (clock: number) => void;
+  readonly dispose: () => void;
 }
 
 interface ActiveBattleScar {
@@ -510,13 +596,15 @@ export function classifyAbilityVfx(abilityId: string | undefined, kind: string, 
   return 'slash';
 }
 
-const STATUS_AURA_COLORS: Readonly<Record<SpiraStatusAuraKind, number>> = {
-  haste: 0xffdf78,
-  protect: 0xffb85c,
-  shell: 0x70f0c8,
-  regen: 0x6dff9c,
-  poison: 0xb45eff,
-  zombie: 0x8ad64e,
+const STATUS_AURA_COLORS: Readonly<Record<SpiraStatusAuraKind, { primary: number; secondary: number }>> = {
+  zombie: { primary: 0x7ce896, secondary: 0x2e7552 },
+  darkness: { primary: 0x7c6cf0, secondary: 0x3b2c86 },
+  poison: { primary: 0xc05cff, secondary: 0xe64fb8 },
+  silence: { primary: 0x8eeeff, secondary: 0x4ca6c8 },
+  haste: { primary: 0xffe074, secondary: 0xffa83c },
+  protect: { primary: 0xffc862, secondary: 0xff8a32 },
+  shell: { primary: 0x72f4dc, secondary: 0x38b4ef },
+  regen: { primary: 0x6cff9e, secondary: 0xe4ffa2 },
 };
 
 export class Spira3dVfx {
@@ -713,6 +801,14 @@ export class Spira3dVfx {
 
   get targetHaloActive(): boolean {
     return this.targetHalo.visible;
+  }
+
+  get activeStatusAuraCount(): number {
+    return this.statusAuras.size;
+  }
+
+  getStatusAuraKind(id: string): SpiraStatusAuraKind | null {
+    return this.statusAuras.get(id)?.kind ?? null;
   }
 
   /**
@@ -1247,14 +1343,428 @@ export class Spira3dVfx {
     });
   }
 
-  /** Synchronize subtle, unmistakable 3D status rings on affected combatants (Haste, Protect, Shell, Regen, Poison, Zombie). */
+  private makeRuneRingMat(primary: number, secondary: number, opacity: number, glyphFreq: number): ShaderMaterial {
+    return new ShaderMaterial({
+      vertexShader: SLASH_RIBBON_VERT,
+      fragmentShader: STATUS_RUNE_RING_FRAG,
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+      uniforms: {
+        uColorA: { value: new Color(primary) },
+        uColorB: { value: new Color(secondary) },
+        uTime: { value: this.clock },
+        uOpacity: { value: opacity },
+        uGlyphFreq: { value: glyphFreq },
+      },
+    });
+  }
+
+  private createStatusAuraEntry(kind: SpiraStatusAuraKind): StatusAuraEntry {
+    const pal = STATUS_AURA_COLORS[kind];
+    const g = new Group();
+    g.name = `spira3d-status-aura-${kind}`;
+    const disposables: Array<{ dispose(): void }> = [];
+
+    if (kind === 'zombie') {
+      // Eerie pale-emerald rising translucent spirit wisps + dim cursed rune ring at boots (ZERO black dots!)
+      const runeMat = this.makeRuneRingMat(pal.primary, pal.secondary, 0.44, 12.0);
+      disposables.push(runeMat);
+      const runeMesh = new Mesh(this.shockPlaneGeo, runeMat);
+      runeMesh.rotation.x = -Math.PI / 2;
+      runeMesh.position.y = 0.055;
+      runeMesh.scale.setScalar(1.62);
+      g.add(runeMesh);
+
+      const wispMatA = this.makeGlowSpriteMat(pal.primary, 0.36);
+      const wispMatB = this.makeGlowSpriteMat(pal.secondary, 0.32);
+      disposables.push(wispMatA, wispMatB);
+      const wisps: Array<{ sprite: Sprite; ang: number; phase: number; radius: number; speed: number; baseScale: number }> = [];
+      for (let i = 0; i < 8; i++) {
+        const sp = new Sprite(i % 2 === 0 ? wispMatA : wispMatB);
+        const baseScale = 0.28 + (i % 3) * 0.08;
+        sp.scale.setScalar(baseScale);
+        wisps.push({
+          sprite: sp,
+          ang: (i / 8) * Math.PI * 2,
+          phase: i / 8,
+          radius: 0.48 + (i % 3) * 0.09,
+          speed: 0.42 + (i % 3) * 0.08,
+          baseScale,
+        });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          runeMat.uniforms['uTime']!.value = clock;
+          runeMesh.rotation.z = -clock * 0.55;
+          const breath = 0.85 + 0.15 * Math.sin(clock * 2.1);
+          wispMatA.opacity = 0.36 * breath;
+          wispMatB.opacity = 0.30 * breath;
+          for (const w of wisps) {
+            const t = (clock * w.speed + w.phase) % 1;
+            const a = w.ang + clock * 0.72 + Math.sin(t * Math.PI * 2) * 0.22;
+            const r = w.radius + t * 0.14;
+            const y = 0.16 + t * 1.38; // dissolves smoothly below face height
+            const env = Math.sin(t * Math.PI);
+            w.sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+            w.sprite.scale.set(w.baseScale * (0.75 + 0.35 * env), w.baseScale * (1.2 + 0.45 * env), 1);
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    if (kind === 'darkness') {
+      // Delicate swirling twilight-indigo shadow ribbon ring around shoulders (never obscuring face)
+      const ribbonAMat = new MeshBasicMaterial({
+        color: pal.primary,
+        transparent: true,
+        opacity: 0.38,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      const ribbonBMat = new MeshBasicMaterial({
+        color: pal.secondary,
+        transparent: true,
+        opacity: 0.46,
+        blending: NormalBlending,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      disposables.push(ribbonAMat, ribbonBMat);
+
+      const ribbonA = new Mesh(this.slashArcGeo, ribbonAMat);
+      ribbonA.position.y = 1.24;
+      ribbonA.scale.set(0.62, 0.52, 0.62);
+      ribbonA.rotation.set(Math.PI / 2 + 0.22, 0, 0);
+      g.add(ribbonA);
+
+      const ribbonB = new Mesh(this.slashArcGeo, ribbonBMat);
+      ribbonB.position.y = 1.20;
+      ribbonB.scale.set(0.66, 0.56, 0.66);
+      ribbonB.rotation.set(Math.PI / 2 - 0.24, 0, Math.PI);
+      g.add(ribbonB);
+
+      const moteMat = this.makeGlowSpriteMat(pal.primary, 0.34);
+      disposables.push(moteMat);
+      const motes: Array<{ sprite: Sprite; ang: number; bobPhase: number; baseScale: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const sp = new Sprite(moteMat);
+        const baseScale = 0.22 + (i % 2) * 0.07;
+        sp.scale.setScalar(baseScale);
+        motes.push({ sprite: sp, ang: (i / 6) * Math.PI * 2, bobPhase: i * 1.1, baseScale });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          ribbonA.rotation.z = clock * 1.85;
+          ribbonB.rotation.z = Math.PI - clock * 1.45;
+          const pulse = 0.84 + 0.16 * Math.sin(clock * 2.6);
+          ribbonAMat.opacity = 0.36 * pulse;
+          moteMat.opacity = 0.32 * pulse;
+          for (const m of motes) {
+            const a = m.ang + clock * 1.35;
+            const r = 0.64;
+            const y = 1.22 + Math.sin(clock * 2.2 + m.bobPhase) * 0.08;
+            m.sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    if (kind === 'poison') {
+      // Softly rising violet-magenta toxic shimmer droplets + faint miasma floor ring
+      const floorRipple = this.makeVolumetricRipple(new Vector3(0, 0.055, 0), pal.primary, 0.24);
+      floorRipple.mesh.scale.setScalar(1.38);
+      disposables.push(floorRipple.mat);
+      g.add(floorRipple.mesh);
+
+      const dropMatA = this.makeGlowSpriteMat(pal.primary, 0.44);
+      const dropMatB = this.makeGlowSpriteMat(pal.secondary, 0.40);
+      disposables.push(dropMatA, dropMatB);
+      const drops: Array<{ sprite: Sprite; ang: number; phase: number; radius: number; speed: number; baseScale: number }> = [];
+      for (let i = 0; i < 9; i++) {
+        const sp = new Sprite(i % 2 === 0 ? dropMatA : dropMatB);
+        const baseScale = 0.20 + (i % 3) * 0.06;
+        sp.scale.setScalar(baseScale);
+        drops.push({
+          sprite: sp,
+          ang: (i / 9) * Math.PI * 2,
+          phase: i / 9,
+          radius: 0.48 + (i % 3) * 0.08,
+          speed: 0.52 + (i % 3) * 0.09,
+          baseScale,
+        });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          floorRipple.mesh.rotation.z = clock * 0.7;
+          floorRipple.mat.opacity = 0.20 + 0.06 * Math.sin(clock * 2.4);
+          for (const d of drops) {
+            const t = (clock * d.speed + d.phase) % 1;
+            const a = d.ang + clock * 0.85;
+            const r = d.radius + Math.sin(t * Math.PI) * 0.08;
+            const y = 0.22 + t * 1.44;
+            const env = Math.sin(t * Math.PI);
+            d.sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+            d.sprite.scale.setScalar(d.baseScale * (0.65 + 0.5 * env));
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    if (kind === 'silence') {
+      // Translucent pale-cyan muted seal ring at collarbone/chest height + hushed cardinal motes
+      const sealMat = this.makeRuneRingMat(pal.primary, pal.secondary, 0.42, 8.0);
+      disposables.push(sealMat);
+      const sealPlane = new Mesh(this.shockPlaneGeo, sealMat);
+      sealPlane.rotation.set(-Math.PI / 2 + 0.14, 0, 0);
+      sealPlane.position.y = 1.16;
+      sealPlane.scale.setScalar(1.32);
+      g.add(sealPlane);
+
+      const bandMat = new MeshBasicMaterial({
+        color: pal.primary,
+        transparent: true,
+        opacity: 0.34,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      disposables.push(bandMat);
+      const band = new Mesh(this.auraRingGeo, bandMat);
+      band.rotation.x = Math.PI / 2;
+      band.scale.setScalar(0.84);
+      band.position.y = 1.16;
+      g.add(band);
+
+      const moteMat = this.makeGlowSpriteMat(pal.primary, 0.36);
+      disposables.push(moteMat);
+      const motes: Array<{ sprite: Sprite; ang: number }> = [];
+      for (let i = 0; i < 4; i++) {
+        const sp = new Sprite(moteMat);
+        sp.scale.setScalar(0.18);
+        motes.push({ sprite: sp, ang: (i / 4) * Math.PI * 2 });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          sealMat.uniforms['uTime']!.value = clock;
+          const bob = Math.sin(clock * 1.9) * 0.04;
+          sealPlane.position.y = 1.16 + bob;
+          sealPlane.rotation.z = clock * 0.48;
+          band.position.y = 1.16 + bob;
+          band.rotation.z = -clock * 0.65;
+          bandMat.opacity = 0.28 + 0.08 * Math.sin(clock * 2.1);
+          for (const m of motes) {
+            const a = m.ang + clock * 0.65;
+            m.sprite.position.set(Math.cos(a) * 0.60, 1.16 + bob, Math.sin(a) * 0.60);
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    if (kind === 'haste') {
+      // Crisp orbiting golden-amber wind trails
+      const trailAMat = new MeshBasicMaterial({
+        color: pal.primary,
+        transparent: true,
+        opacity: 0.46,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      const trailBMat = new MeshBasicMaterial({
+        color: pal.secondary,
+        transparent: true,
+        opacity: 0.38,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      disposables.push(trailAMat, trailBMat);
+
+      const trailA = new Mesh(this.slashArcGeo, trailAMat);
+      trailA.position.y = 0.46;
+      trailA.scale.set(0.62, 0.50, 0.62);
+      trailA.rotation.set(Math.PI / 2 + 0.16, 0, 0);
+      g.add(trailA);
+
+      const trailB = new Mesh(this.slashArcGeo, trailBMat);
+      trailB.position.y = 0.98;
+      trailB.scale.set(0.56, 0.46, 0.56);
+      trailB.rotation.set(Math.PI / 2 - 0.18, 0, Math.PI);
+      g.add(trailB);
+
+      const moteMat = this.makeGlowSpriteMat(pal.primary, 0.42);
+      disposables.push(moteMat);
+      const motes: Array<{ sprite: Sprite; ang: number; baseY: number; radius: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const sp = new Sprite(moteMat);
+        sp.scale.setScalar(0.20 + (i % 2) * 0.06);
+        motes.push({
+          sprite: sp,
+          ang: (i / 6) * Math.PI * 2,
+          baseY: 0.28 + (i % 3) * 0.34,
+          radius: 0.60 + (i % 2) * 0.10,
+        });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          trailA.rotation.z = clock * 4.4;
+          trailB.rotation.z = Math.PI - clock * 3.8;
+          for (let i = 0; i < motes.length; i++) {
+            const m = motes[i]!;
+            const a = m.ang + clock * 4.6;
+            m.sprite.position.set(Math.cos(a) * m.radius, m.baseY + Math.sin(clock * 4.2 + i) * 0.08, Math.sin(a) * m.radius);
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    if (kind === 'protect' || kind === 'shell') {
+      // Soft grazing-edge Fresnel amber/aqua protective hex-aura (zero face obstruction!)
+      const hexMat = new ShaderMaterial({
+        vertexShader: STATUS_HEX_FRESNEL_VERT,
+        fragmentShader: STATUS_HEX_FRESNEL_FRAG,
+        transparent: true,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+        uniforms: {
+          uColorA: { value: new Color(pal.primary) },
+          uColorB: { value: new Color(pal.secondary) },
+          uTime: { value: this.clock },
+          uOpacity: { value: 0.56 },
+        },
+      });
+      disposables.push(hexMat);
+
+      const barrier = new Mesh(this.orbGeo, hexMat);
+      barrier.position.y = 0.94;
+      barrier.scale.set(1.16, 1.54, 1.16);
+      g.add(barrier);
+
+      const floorRipple = this.makeVolumetricRipple(new Vector3(0, 0.055, 0), pal.primary, 0.24);
+      floorRipple.mesh.scale.setScalar(1.48);
+      disposables.push(floorRipple.mat);
+      g.add(floorRipple.mesh);
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          hexMat.uniforms['uTime']!.value = clock;
+          hexMat.uniforms['uOpacity']!.value = 0.48 + 0.10 * Math.sin(clock * 2.2);
+          barrier.rotation.y = clock * (kind === 'protect' ? 0.35 : -0.42);
+          floorRipple.mesh.rotation.z = clock * (kind === 'protect' ? 0.5 : -0.5);
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
+    // `regen`: gentle rising warm emerald healing motes + soft floor bloom
+    const floorRipple = this.makeVolumetricRipple(new Vector3(0, 0.055, 0), pal.primary, 0.24);
+    floorRipple.mesh.scale.setScalar(1.42);
+    disposables.push(floorRipple.mat);
+    g.add(floorRipple.mesh);
+
+    const moteMatA = this.makeGlowSpriteMat(pal.primary, 0.42);
+    const moteMatB = this.makeGlowSpriteMat(pal.secondary, 0.38);
+    disposables.push(moteMatA, moteMatB);
+    const motes: Array<{ sprite: Sprite; ang: number; phase: number; radius: number; speed: number; baseScale: number }> = [];
+    for (let i = 0; i < 10; i++) {
+      const sp = new Sprite(i % 3 === 0 ? moteMatB : moteMatA);
+      const baseScale = 0.20 + (i % 3) * 0.06;
+      sp.scale.setScalar(baseScale);
+      motes.push({
+        sprite: sp,
+        ang: (i / 10) * Math.PI * 2,
+        phase: i / 10,
+        radius: 0.52 + (i % 3) * 0.08,
+        speed: 0.38 + (i % 3) * 0.07,
+        baseScale,
+      });
+      g.add(sp);
+    }
+
+    return {
+      group: g,
+      kind,
+      update: (clock: number) => {
+        floorRipple.mesh.rotation.z = -clock * 0.45;
+        floorRipple.mat.opacity = 0.20 + 0.06 * Math.sin(clock * 2.0);
+        for (const m of motes) {
+          const t = (clock * m.speed + m.phase) % 1;
+          const a = m.ang + clock * 0.55;
+          const r = m.radius * (1 - t * 0.12);
+          const y = 0.16 + t * 1.56;
+          const env = Math.sin(t * Math.PI);
+          m.sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+          m.sprite.scale.setScalar(m.baseScale * (0.65 + 0.45 * env));
+        }
+      },
+      dispose: () => {
+        for (const d of disposables) d.dispose();
+        g.removeFromParent();
+        g.clear();
+      },
+    };
+  }
+
+  /** Synchronize subtle, unmistakable 2026 3D volumetric status auras on affected combatants. */
   syncStatusAura(id: string, pos: readonly [number, number, number] | null, kind: SpiraStatusAuraKind | null): void {
     const existing = this.statusAuras.get(id);
     if (!pos || !kind) {
       if (existing) {
-        existing.group.removeFromParent();
-        existing.ringMat.dispose();
-        existing.domeMat?.dispose();
+        existing.dispose();
         this.statusAuras.delete(id);
       }
       return;
@@ -1266,46 +1776,15 @@ export class Spira3dVfx {
     }
 
     if (existing) {
-      existing.group.removeFromParent();
-      existing.ringMat.dispose();
-      existing.domeMat?.dispose();
+      existing.dispose();
       this.statusAuras.delete(id);
     }
 
-    const col = STATUS_AURA_COLORS[kind];
-    const g = new Group();
-    g.position.set(pos[0], pos[1], pos[2]);
-    const ringMat = new MeshBasicMaterial({
-      color: col,
-      transparent: true,
-      opacity: 0.52,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const ring = new Mesh(this.auraRingGeo, ringMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = kind === 'poison' || kind === 'zombie' ? 1.45 : 0.25;
-    g.add(ring);
-
-    let dome: Mesh | null = null;
-    let domeMat: MeshBasicMaterial | null = null;
-    if (kind === 'protect' || kind === 'shell') {
-      domeMat = new MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.16,
-        wireframe: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      });
-      dome = new Mesh(this.domeGeo, domeMat);
-      dome.scale.setScalar(0.82);
-      dome.position.y = 0.95;
-      g.add(dome);
-    }
-
-    this.group.add(g);
-    this.statusAuras.set(id, { group: g, ring, ringMat, dome, domeMat, kind });
+    const entry = this.createStatusAuraEntry(kind);
+    entry.group.position.set(pos[0], pos[1], pos[2]);
+    entry.update(this.clock);
+    this.group.add(entry.group);
+    this.statusAuras.set(id, entry);
   }
 
   /** Spawn a dramatic 3D volumetric burst at world position `at` (feet position — raised automatically to body center). */
@@ -2334,13 +2813,7 @@ export class Spira3dVfx {
     }
 
     for (const aura of this.statusAuras.values()) {
-      aura.ring.rotation.z = this.clock * (aura.kind === 'haste' ? 4.2 : 1.4);
-      const bob = Math.sin(this.clock * 3.2) * 0.08;
-      aura.ring.position.y = (aura.kind === 'poison' || aura.kind === 'zombie' ? 1.45 : 0.28) + bob;
-      if (aura.dome) {
-        aura.dome.rotation.y = this.clock * 0.9;
-        if (aura.domeMat) aura.domeMat.opacity = 0.12 + 0.06 * Math.sin(this.clock * 2.5);
-      }
+      aura.update(this.clock);
     }
 
     for (let i = this.bursts.length - 1; i >= 0; i--) {
@@ -2411,9 +2884,7 @@ export class Spira3dVfx {
     }
     this.bursts.length = 0;
     for (const aura of this.statusAuras.values()) {
-      aura.group.removeFromParent();
-      aura.ringMat.dispose();
-      aura.domeMat?.dispose();
+      aura.dispose();
     }
     this.statusAuras.clear();
     this.activeRing.geometry.dispose();

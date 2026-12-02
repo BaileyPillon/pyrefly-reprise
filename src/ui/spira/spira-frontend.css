@@ -43,6 +43,17 @@
   display: none !important;
 }
 
+/* Keep Chronicle / Title Info cleanly above 3D title hints & focus cards, and fade Sending hint under any modal */
+.fe-title--spira3d .fe-info {
+  z-index: 40;
+}
+
+.fe-title:has(.fe-info, .ti-backdrop, .brf, .coach-brief, .spira-ms-drawer--open, [data-spira-ms-drawer]) .spira-sending-hint,
+body:has(.coach-brief, .brf, .ti-backdrop) .spira-sending-hint {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 .spira-title {
   position: absolute;
   inset: 0;
@@ -941,7 +952,7 @@
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  z-index: 1200;
+  z-index: 48;
   display: inline-flex;
   align-items: center;
   gap: 8px;

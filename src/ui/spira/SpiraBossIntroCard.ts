@@ -67,7 +67,7 @@ const WENDIGO_META: BossIntroMeta = {
   chips: [
     { label: 'Counter Stance', tone: 'phase' },
     { label: 'Vulnerable: Power Break', tone: 'weak' },
-    { label: 'Immune: Slow', tone: 'immune' },
+    { label: 'Immune: Slow & Poison', tone: 'immune' },
   ],
 };
 
@@ -80,7 +80,7 @@ const EVRAE_META: BossIntroMeta = {
   chips: [
     { label: 'Halves Elements', tone: 'immune' },
     { label: 'Airship Range Shift', tone: 'phase' },
-    { label: 'Vulnerable: Slow', tone: 'weak' },
+    { label: 'Vulnerable: Slow & Delay', tone: 'weak' },
   ],
 };
 
@@ -93,7 +93,7 @@ const SEYMOUR_FLUX_META: BossIntroMeta = {
   chips: [
     { label: 'Vulnerable: Poison', tone: 'weak' },
     { label: 'Linked: Mortiorchis', tone: 'phase' },
-    { label: 'Immune: Gravity', tone: 'immune' },
+    { label: 'Immune: Breaks & Gravity', tone: 'immune' },
   ],
 };
 
@@ -105,8 +105,8 @@ const YUNALESCA_META: BossIntroMeta = {
   epithet: 'First High Summoner',
   chips: [
     { label: 'Three-Form Phase Shift', tone: 'phase' },
-    { label: 'Inflicts: Zombie', tone: 'weak' },
-    { label: 'Immune: Gravity', tone: 'immune' },
+    { label: 'Inflicts: Zombie', tone: 'phase' },
+    { label: 'Immune: Statuses & Gravity', tone: 'immune' },
   ],
 };
 
@@ -117,9 +117,10 @@ const BFA_META: BossIntroMeta = {
   title: "BRASKA'S FINAL AEON",
   epithet: 'Guardian of the Final Summoning',
   chips: [
-    { label: 'Phase Shift', tone: 'phase' },
+    { label: 'Two-Form Phase Shift', tone: 'phase' },
     { label: 'Linked: Yu Pagodas', tone: 'phase' },
-    { label: 'Immune: Gravity', tone: 'immune' },
+    { label: 'Vulnerable: Zombie & Breaks', tone: 'weak' },
+    { label: 'Immune: Delay & Gravity', tone: 'immune' },
   ],
 };
 
@@ -130,9 +131,9 @@ const DARK_BAHAMUT_META: BossIntroMeta = {
   title: 'DARK BAHAMUT',
   epithet: 'Fallen Fayth of Bevelle',
   chips: [
-    { label: 'Weak: Magic', tone: 'weak' },
+    { label: 'Vulnerable: Magic & Breaks', tone: 'weak' },
     { label: 'Mega Flare Countdown', tone: 'phase' },
-    { label: 'Immune: Gravity', tone: 'immune' },
+    { label: 'Immune: Gravity & Delay', tone: 'immune' },
   ],
 };
 

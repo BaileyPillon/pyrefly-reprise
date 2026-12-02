@@ -9,6 +9,7 @@
  */
 
 import { DirectionalLight, Group, HemisphereLight, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type Scene } from 'three';
+import { createSpiraPanoramaCyclorama, type SpiraPanoramaHandle } from '../spira3d/SpiraPbrTextures.ts';
 import { buildAir, type Air } from './air.ts';
 import { buildCrystals, type Crystals } from './crystals.ts';
 import { SkyEnvironment } from './env.ts';
@@ -53,6 +54,8 @@ export function buildWhiteout(): { readonly mesh: Mesh; set(white: number): void
 export interface LakeStage {
   readonly group: Group;
   readonly sky: Sky;
+  /** Seamless 2K painted Lake Macalania crystal forest & aurora horizon cyclorama behind the lake. */
+  readonly panorama: SpiraPanoramaHandle;
   readonly ice: MirrorIce;
   readonly shore: Shore;
   readonly air: Air;
@@ -74,6 +77,30 @@ export interface StageOptions {
   readonly quality?: 'low' | 'high';
 }
 
+/**
+ * Smoothly taper down ONLY the far procedural mountain peaks beyond the temple & shore drifts (`r > 118 m`)
+ * so zero duplicate procedural horizon hills intrude in front of the 2K UE5 `sky-macalania-aurora` panorama,
+ * while keeping every shoreline drift and the Macalania Temple hill (`r <= 114 m`) 100% flush.
+ */
+function flattenFarHorizonHills(shore: Shore): void {
+  const posAttr = shore.mesh.geometry.getAttribute('position');
+  if (!posAttr) return;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r > 118) {
+      const t = Math.min(1, (r - 118) / 62);
+      const smooth = t * t * (3 - 2 * t);
+      const horizonShelf = Math.min(y, 4.8) * (1 - smooth * 0.85);
+      posAttr.setY(i, y * (1 - smooth) + horizonShelf * smooth);
+    }
+  }
+  posAttr.needsUpdate = true;
+  shore.mesh.geometry.computeVertexNormals();
+}
+
 /** Build the lake. */
 export function buildLakeStage(opts: StageOptions = {}): LakeStage {
   const quality = opts.quality ?? 'high';
@@ -86,13 +113,34 @@ export function buildLakeStage(opts: StageOptions = {}): LakeStage {
     follow.call(sky.mesh, renderer, scene, camera, geometry, material, batch);
     if (!env.ready) env.build(renderer, scene as Scene, camera);
   };
+  // 2K UE5 Lake Macalania crystal forest, snow peaks & emerald-violet aurora cyclorama
+  // positioned well outside the temple (114 m) & shore props, with the painted shoreline tucked
+  // cleanly at/below y = 0 so ONLY the glowing crystal forest, jagged snow peaks & aurora
+  // rise seamlessly behind the 3D snow shore and reflect cleanly in MirrorIce!
+  const panorama = createSpiraPanoramaCyclorama('sky-macalania-aurora', {
+    radius: 195,
+    height: 160,
+    arcRadians: Math.PI * 1.42,
+    yawOffset: 0,
+    yOffset: 14,
+    exposure: 0.94,
+    zenithColor: 0x081930,
+    groundColor: 0x224c64,
+    topFade: 0.24,
+    bottomFade: 0.42,
+    sideFade: 0.12,
+    shimmer: 0.52,
+  });
+  panorama.mesh.renderOrder = -65;
+
   const shore = buildShore(quality === 'low' ? 160 : 400, quality === 'low' ? 48 : 108);
+  flattenFarHorizonHills(shore);
   const ice = new MirrorIce(quality);
   const air = buildAir();
   const crystals = buildCrystals(LOOK.key.toward);
   const snow = buildSnow(quality === 'low' ? 2600 : undefined);
   const whiteout = buildWhiteout();
-  group.add(sky.mesh, shore.mesh, ice.mesh, ice.water, ice.shards, crystals.mesh, air.group, snow.points, whiteout.mesh);
+  group.add(sky.mesh, panorama.mesh, shore.mesh, ice.mesh, ice.water, ice.shards, crystals.mesh, air.group, snow.points, whiteout.mesh);
 
   const key = new DirectionalLight(LOOK.key.colour, LOOK.key.intensity);
   key.name = 'lake-key';
@@ -107,6 +155,7 @@ export function buildLakeStage(opts: StageOptions = {}): LakeStage {
   return {
     group,
     sky,
+    panorama,
     ice,
     shore,
     air,
@@ -118,6 +167,7 @@ export function buildLakeStage(opts: StageOptions = {}): LakeStage {
     hemi,
     update(t: number): void {
       sky.update(t);
+      panorama.update(t);
       snow.update(t);
       air.update(t);
       ice.update(t);
@@ -129,6 +179,8 @@ export function buildLakeStage(opts: StageOptions = {}): LakeStage {
     dispose(): void {
       whiteout.dispose();
       env.dispose();
+      panorama.mesh.removeFromParent();
+      panorama.dispose();
       sky.dispose();
       shore.dispose();
       ice.dispose();

@@ -1224,6 +1224,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
 
   const previewSendingHook = (): boolean => triggerSendingDissolve(undefined, true);
   group.userData['triggerSendingDissolve'] = previewSendingHook;
+  let markedBattleRoot: HTMLElement | null =
+    typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.screen.battle-screen') : null;
+  markedBattleRoot?.classList.add('screen--spira3d');
   if (typeof window !== 'undefined') {
     (window as unknown as { __spiraSendingPreview?: () => boolean }).__spiraSendingPreview = previewSendingHook;
   }
@@ -1372,8 +1375,17 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       b.model.update(dt, still);
     }
 
-    // Synchronize subtle persistent 3D status auras on all live actors
-    const statusPriority: readonly SpiraStatusAuraKind[] = ['zombie', 'poison', 'haste', 'protect', 'shell', 'regen'];
+    // Synchronize subtle persistent 2026 3D volumetric status auras on all live actors
+    const statusPriority: readonly SpiraStatusAuraKind[] = [
+      'zombie',
+      'darkness',
+      'poison',
+      'silence',
+      'haste',
+      'protect',
+      'shell',
+      'regen',
+    ];
     const liveStatuses = scene.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
@@ -1385,9 +1397,13 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
       let found: SpiraStatusAuraKind | null = null;
       if (actorStatuses && actorStatuses.length > 0) {
-        found = statusPriority.find((st) => actorStatuses.includes(st)) ?? null;
+        found =
+          statusPriority.find((st) => actorStatuses.includes(st) || (st === 'darkness' && actorStatuses.includes('blind'))) ??
+          null;
       } else if (checker) {
-        found = statusPriority.find((st) => checker.call(child, st)) ?? null;
+        found =
+          statusPriority.find((st) => checker.call(child, st) || (st === 'darkness' && checker.call(child, 'blind'))) ??
+          null;
       }
       if (found) {
         child.getWorldPosition(shadowPosTmp);
@@ -1456,6 +1472,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       return triggerSendingDissolve(bossId, true);
     },
     update(dt: number): void {
+      if (!markedBattleRoot && typeof document !== 'undefined') {
+        markedBattleRoot = document.querySelector<HTMLElement>('.screen.battle-screen');
+        markedBattleRoot?.classList.add('screen--spira3d');
+      }
       clock += dt;
       updateSpiraStageTime(clock);
       updateBrotherhoodWater(clock);
@@ -1495,6 +1515,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       updateCustomActors(dt);
     },
     dispose(): void {
+      markedBattleRoot?.classList.remove('screen--spira3d');
+      markedBattleRoot = null;
       if (typeof window !== 'undefined') {
         const win = window as unknown as { __spiraSendingPreview?: () => boolean };
         if (win.__spiraSendingPreview === previewSendingHook) {

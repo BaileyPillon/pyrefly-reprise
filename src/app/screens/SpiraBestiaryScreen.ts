@@ -207,6 +207,7 @@ export class SpiraBestiaryScreen extends Screen {
           },
           onDressphereChange: (folder) => {
             this.activeDressFolder = folder;
+            this.syncRailCardsDom();
             this.syncWardrobeDom();
             this.syncDossierDom();
           },
@@ -408,6 +409,7 @@ export class SpiraBestiaryScreen extends Screen {
     } else {
       audio.playSfx('dressphere-swap');
     }
+    this.syncRailCardsDom();
     this.syncWardrobeDom();
     this.syncDossierDom();
   }
@@ -573,11 +575,33 @@ export class SpiraBestiaryScreen extends Screen {
       }
     }
 
+    this.syncRailCardsDom();
     this.syncWardrobeDom();
     this.syncDossierDom();
     this.syncLightingButtons();
     this.syncAnimButtons();
     this.syncLoadingBadge();
+  }
+
+  private syncRailCardsDom(): void {
+    for (const btn of this.root.querySelectorAll<HTMLElement>('.spira-bestiary__item[data-specimen]')) {
+      const id = btn.dataset['specimen'];
+      if (!id) continue;
+      const spec = getBestiarySpecimen(id);
+      const activeDress = spec.id === this.selectedId ? this.getActiveDressOption(spec) : null;
+      const nameEl = btn.querySelector<HTMLElement>('.spira-bestiary__item-name');
+      const subEl = btn.querySelector<HTMLElement>('.spira-bestiary__item-sub');
+      if (nameEl) {
+        nameEl.textContent = activeDress
+          ? `${spec.name.replace(/\s*\([^)]*\)\s*$/, '')} (${activeDress.label})`
+          : spec.name;
+      }
+      if (subEl) {
+        subEl.textContent = activeDress
+          ? `Gullwings · ${activeDress.weaponLabel ?? activeDress.label}`
+          : spec.subtitle;
+      }
+    }
   }
 
   private syncWardrobeDom(): void {
@@ -632,6 +656,22 @@ export class SpiraBestiaryScreen extends Screen {
         })
       : spec.stats;
 
+    const displaySensor = activeDress ? activeDress.sensorQuote : spec.sensorLine;
+    const displayLore = activeDress ? activeDress.bio : spec.scanLore;
+    const displayTactic = activeDress ? activeDress.counsel : spec.tacticalNote;
+    const displayBadges = activeDress
+      ? [
+          { label: activeDress.roleChip, tone: 'role' as const },
+          {
+            label: /^skills:/i.test(activeDress.skillsChip)
+              ? activeDress.skillsChip
+              : `Skills: ${activeDress.skillsChip}`,
+            tone: 'weak' as const,
+          },
+          ...spec.badges.filter((b) => /^grid:/i.test(b.label)),
+        ]
+      : spec.badges;
+
     const catLabel =
       spec.category === 'boss'
         ? 'Flagship Boss'
@@ -653,7 +693,7 @@ export class SpiraBestiaryScreen extends Screen {
         </div>`,
       )
       .join('');
-    const badgesHtml = spec.badges
+    const badgesHtml = displayBadges
       .map(
         (b) => `<span class="spira-bestiary__badge spira-bestiary__badge--${b.tone}">${escapeHtml(b.label)}</span>`,
       )
@@ -672,8 +712,8 @@ export class SpiraBestiaryScreen extends Screen {
 
       <div class="spira-bestiary__section">
         <div class="spira-bestiary__sec-lbl">Sensor · Scan</div>
-        <blockquote class="spira-bestiary__sensor">“${escapeHtml(spec.sensorLine)}”</blockquote>
-        <p class="spira-bestiary__lore">${escapeHtml(spec.scanLore)}</p>
+        <blockquote class="spira-bestiary__sensor">“${escapeHtml(displaySensor)}”</blockquote>
+        <p class="spira-bestiary__lore">${escapeHtml(displayLore)}</p>
       </div>
 
       <div class="spira-bestiary__section">
@@ -683,7 +723,7 @@ export class SpiraBestiaryScreen extends Screen {
 
       <div class="spira-bestiary__section">
         <div class="spira-bestiary__sec-lbl">Field Counsel</div>
-        <p class="spira-bestiary__tactic">${escapeHtml(spec.tacticalNote)}</p>
+        <p class="spira-bestiary__tactic">${escapeHtml(displayTactic)}</p>
       </div>
     `;
   }

@@ -11,19 +11,23 @@ import {
   AdditiveBlending,
   AnimationMixer,
   BufferGeometry,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
   Fog,
+  FrontSide,
   Group,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PCFShadowMap,
   PerspectiveCamera,
   PointLight,
   Scene,
+  ShadowMaterial,
   SpotLight,
   TorusGeometry,
   Vector3,
@@ -33,7 +37,6 @@ import { fetchGlb } from '../lake3d/load.ts';
 import { buildLakeStage, type LakeStage } from '../lake3d/stage.ts';
 import { loadProps, type Props } from '../lake3d/props.ts';
 import { buildModularSpiraArena, type ModularArenaBuild, type ModularArenaId } from './arenas/index.ts';
-import { makeStonePbrMaps } from './arenas/types.ts';
 import { patchSpiraPbr, SpiraStudioEnv, updateBrotherhoodWater, type SpiraLookBiome } from './SpiraCharacterLook.ts';
 import { SpiraContactShadows } from './SpiraContactShadows.ts';
 import { spiraBaseUrl } from './SpiraAssetUrl.ts';
@@ -41,6 +44,7 @@ import { SpiraFaythGlyphs } from './SpiraFaythGlyphs.ts';
 import { loadSpiraHdActor, SPIRA_HD_HEIGHT, type SpiraHdActorId, type SpiraHdActorModel } from './SpiraHdPartySkin.ts';
 import { SpiraLivingWorld, type LivingWorldTheme } from './SpiraLivingWorld.ts';
 import { candidateAssetPaths, loadSpiraPbrIndex, modularStageForced } from './SpiraPbrManifest.ts';
+import { createSpiraPbrMaterial } from './SpiraPbrTextures.ts';
 import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import { SpiraReflectiveFloor } from './SpiraReflectiveFloor.ts';
 import { createSpiraSkyDome, createVolumetricShafts, type SpiraSkyDomeHandle, type SpiraSkyPreset, type VolumetricShaftsHandle } from './SpiraSkyDomes.ts';
@@ -59,13 +63,15 @@ interface CutsceneStageGlbSpec extends FfxStagePrepOptions {
   readonly file: string;
 }
 
-interface CutsceneChapterConfig {
+export type CutscenePartyActorId = SpiraHdActorId | 'paine';
+
+export interface CutsceneChapterConfig {
   readonly arena: ModularArenaId | 'lake-macalania' | 'bevelle-3d';
   readonly stageGlb?: CutsceneStageGlbSpec;
   readonly sky: SpiraSkyPreset;
   readonly theme: PyreflyTheme;
   readonly fogColor: number;
-  readonly party: readonly SpiraHdActorId[];
+  readonly party: readonly CutscenePartyActorId[];
   readonly bossId: string;
   readonly bossHeight: number;
   readonly bossYaw?: number;
@@ -79,14 +85,28 @@ const LAKE_CUTSCENE_CONFIG: CutsceneChapterConfig = {
   sky: 'macalania-aurora',
   theme: 'macalania',
   fogColor: 0x0c1f33,
-  party: ['tidus', 'yuna', 'auron'],
+  // Matches `wendigoBuild.activeSlots` (`['tidus', 'yuna', 'rikku']`) 1:1
+  party: ['tidus', 'yuna', 'rikku'],
   bossId: 'wendigo',
   bossHeight: 2.75,
   keyColor: 0xd4ecff,
   rimColor: 0x8ef2de,
 };
 
-const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
+const BEVELLE_CUTSCENE_CONFIG: CutsceneChapterConfig = {
+  arena: 'bevelle-3d',
+  sky: 'bevelle-vault',
+  theme: 'bevelle',
+  fogColor: 0x120d2b,
+  // Matches `bevelleBuild.members` (`['yuna', 'rikku', 'paine']`) 1:1
+  party: ['yuna', 'rikku', 'paine'],
+  bossId: 'bahamut',
+  bossHeight: 4.2,
+  keyColor: 0xf4e4ff,
+  rimColor: 0x8be8ff,
+};
+
+export const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
   [WENDIGO_CHAPTER_ID]: LAKE_CUTSCENE_CONFIG,
   'wendigo-lake': LAKE_CUTSCENE_CONFIG,
   'seymour-flux': {
@@ -143,17 +163,8 @@ const CUTSCENE_CONFIGS: Readonly<Record<string, CutsceneChapterConfig>> = {
     keyColor: 0xffd6a8,
     rimColor: 0x7bdfff,
   },
-  'ffx2-bahamut': {
-    arena: 'bevelle-3d',
-    sky: 'bevelle-vault',
-    theme: 'bevelle',
-    fogColor: 0x120d2b,
-    party: ['yuna', 'rikku'],
-    bossId: 'bahamut',
-    bossHeight: 4.2,
-    keyColor: 0xf4e4ff,
-    rimColor: 0x8be8ff,
-  },
+  'ffx2-bahamut': BEVELLE_CUTSCENE_CONFIG,
+  'exp-yrp-3d': BEVELLE_CUTSCENE_CONFIG,
 };
 
 export function has3dCutsceneStage(chapterId: string | undefined): boolean {
@@ -235,31 +246,107 @@ export class Spira3dCutsceneStage {
       this.lakeStage = buildLakeStage({ quality });
       this.lakeStage.crystals.mesh.visible = false;
       enableStageShadowFlags(this.lakeStage.group);
-      this.scene.add(this.lakeStage.group);
+      // Enforce PCFShadowMap (never PCFSoftShadowMap) on Lake Macalania cutscenes
+      const lakeSkyMesh = this.lakeStage.sky.mesh;
+      const origLakeSky = lakeSkyMesh.onBeforeRender;
+      lakeSkyMesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+        origLakeSky.call(lakeSkyMesh, renderer, scene, camera, geometry, material, batch);
+        if (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap) {
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = PCFShadowMap;
+        }
+      };
+      // Transparent real-time PCFShadowMap receiver layered atop the crystal mirror ice (hidden during mirror pass)
+      const iceShadowGeo = new CircleGeometry(16, 48);
+      const iceShadowMat = new ShadowMaterial({
+        color: 0x05142c,
+        opacity: 0.34,
+        transparent: true,
+        depthWrite: false,
+        side: FrontSide,
+      });
+      const iceShadowCatcher = new Mesh(iceShadowGeo, iceShadowMat);
+      iceShadowCatcher.name = 'cutscene-macalania-shadow-catcher';
+      iceShadowCatcher.rotation.x = -Math.PI / 2;
+      iceShadowCatcher.position.set(0, 0.006, -1.0);
+      iceShadowCatcher.receiveShadow = true;
+      iceShadowCatcher.renderOrder = 2;
+      this.bevelleVaultGeos.push(iceShadowGeo);
+      this.bevelleVaultMats.push(iceShadowMat);
+      const iceMesh = this.lakeStage.ice.mesh;
+      const origIceBefore = iceMesh.onBeforeRender;
+      iceMesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
+        const prevVis = iceShadowCatcher.visible;
+        iceShadowCatcher.visible = false;
+        origIceBefore.call(iceMesh, renderer, scene, camera, geometry, material, batch);
+        iceShadowCatcher.visible = prevVis;
+      };
+      this.scene.add(this.lakeStage.group, iceShadowCatcher);
     } else if (this.cfg.arena === 'bevelle-3d') {
       this.sky = createSpiraSkyDome('bevelle-vault', 220);
       this.bevelleFloor = new SpiraReflectiveFloor({ preset: 'bevelle-tile', radius: 18, quality });
+      this.bevelleFloor.mesh.position.y = -0.02;
       this.bevelleFloor.mesh.receiveShadow = true;
       this.bevelleShafts = createVolumetricShafts(0xd8a8ff, [
         { pos: [2.4, 0, -3.5], radius: 3.6, height: 18, tiltZ: -0.2, opacity: 0.14 },
         { pos: [-2.8, 0, -4.5], radius: 3.2, height: 17, tiltZ: 0.18, opacity: 0.11 },
       ]);
-      // Sculpted Bevelle Underground Machina Cathedral Vault Columns, Arches & Lanterns
+      // Real 1K `pbr-bevelle-marble` Cathedral Floor Dais + Sculpted Vault Columns, Arches & Lanterns
       const vGroup = new Group();
-      const vMaps = makeStonePbrMaps('#2e284c', '#5b4e8a', '#131026', 3, 818);
-      const colMat = new MeshStandardMaterial({ color: 0x52487a, map: vMaps.map, bumpMap: vMaps.bumpMap, bumpScale: 0.14, roughness: 0.65, metalness: 0.25 });
+      const daisPbr = createSpiraPbrMaterial('bevelle-marble', {
+        repeatX: 7,
+        repeatY: 7,
+        normalScale: 1.32,
+        roughness: 0.72,
+        metalness: 0.22,
+        envMapIntensity: 0.85,
+        color: 0xdcd6f0,
+      });
+      const colPbr = createSpiraPbrMaterial('bevelle-marble', {
+        repeatX: 2,
+        repeatY: 4,
+        normalScale: 1.25,
+        roughness: 0.66,
+        metalness: 0.24,
+        envMapIntensity: 0.75,
+        color: 0xb8aed8,
+      });
       const glowMat = new MeshBasicMaterial({ color: 0x8be8ff, transparent: true, opacity: 0.68, blending: AdditiveBlending, depthWrite: false });
-      const goldMat = new MeshStandardMaterial({ color: 0xc29e68, roughness: 0.4, metalness: 0.55 });
-      this.bevelleVaultMats.push(colMat, glowMat, goldMat, vMaps);
+      const goldMat = new MeshStandardMaterial({ color: 0xc29e68, roughness: 0.36, metalness: 0.68, envMapIntensity: 0.92 });
+      const curbMat = new MeshStandardMaterial({ color: 0x1e1834, roughness: 0.76, metalness: 0.28, envMapIntensity: 0.72 });
+      this.bevelleVaultMats.push(daisPbr, colPbr, glowMat, goldMat, curbMat);
+
+      const daisGeo = new CircleGeometry(13.6, 72);
+      const curbGeo = new TorusGeometry(13.6, 0.22, 8, 72);
+      const inlayGeo = new TorusGeometry(13.42, 0.042, 6, 72);
       const colGeo = new CylinderGeometry(0.62, 0.78, 12.5, 12);
       const ringGeo = new TorusGeometry(0.84, 0.08, 8, 20);
       const archGeo = new TorusGeometry(13.5, 0.48, 8, 36, Math.PI * 0.55);
-      this.bevelleVaultGeos.push(colGeo, ringGeo, archGeo);
+      this.bevelleVaultGeos.push(daisGeo, curbGeo, inlayGeo, colGeo, ringGeo, archGeo);
+
+      const daisMesh = new Mesh(daisGeo, daisPbr.material);
+      daisMesh.name = 'cutscene-bevelle-pbr-marble-dais';
+      daisMesh.rotation.x = -Math.PI / 2;
+      daisMesh.position.set(0, 0.004, -1.0);
+      daisMesh.receiveShadow = true;
+      daisMesh.castShadow = false;
+      const curbMesh = new Mesh(curbGeo, curbMat);
+      curbMesh.rotation.x = Math.PI / 2;
+      curbMesh.scale.set(1, 1, 0.42);
+      curbMesh.position.set(0, -0.02, -1.0);
+      curbMesh.receiveShadow = true;
+      const inlayMesh = new Mesh(inlayGeo, goldMat);
+      inlayMesh.rotation.x = Math.PI / 2;
+      inlayMesh.scale.set(1, 1, 0.48);
+      inlayMesh.position.set(0, 0.012, -1.0);
+      inlayMesh.receiveShadow = true;
+      vGroup.add(daisMesh, curbMesh, inlayMesh);
+
       for (const deg of [-152, -124, -96, -68, -40, -14]) {
         const rad = (deg * Math.PI) / 180;
         const cx = Math.cos(rad) * 14.2;
         const cz = Math.sin(rad) * 14.2;
-        const pillar = new Mesh(colGeo, colMat);
+        const pillar = new Mesh(colGeo, colPbr.material);
         pillar.position.set(cx, 6.2, cz);
         pillar.castShadow = true;
         pillar.receiveShadow = true;
@@ -274,7 +361,7 @@ export class Spira3dCutsceneStage {
         vGroup.add(pillar, trim, lamp);
       }
       for (const ry of [-0.55, 0.15, 0.85]) {
-        const arch = new Mesh(archGeo, colMat);
+        const arch = new Mesh(archGeo, colPbr.material);
         arch.position.set(0, 10.2, -2);
         arch.rotation.y = ry;
         arch.rotation.z = 0.22;
@@ -318,6 +405,10 @@ export class Spira3dCutsceneStage {
       const env = this.studioEnv;
       this.sky.mesh.onBeforeRender = (renderer, scene, camera, geometry, material, batch) => {
         origSky.call(this.sky!.mesh, renderer, scene, camera, geometry, material, batch);
+        if (!renderer.shadowMap.enabled || renderer.shadowMap.type !== PCFShadowMap) {
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = PCFShadowMap;
+        }
         if (!env.ready) env.build(renderer, scene, camera);
       };
     }
@@ -388,14 +479,9 @@ export class Spira3dCutsceneStage {
     this.shadows.beginFrame();
     this.cfg.party.forEach((id, i) => {
       const sp = PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!;
-      this.focusMap.set(id, { pos: new Vector3(...sp), height: 1.72, side: 'party' });
+      this.focusMap.set(id, { pos: new Vector3(...sp), height: id === 'paine' ? 1.78 : 1.72, side: 'party' });
       this.shadows.sync(`party:${id}`, sp[0], sp[1], sp[2], 0.68, 1);
     });
-    if (this.cfg.arena === 'bevelle-3d') {
-      const pSpot = PARTY_SPOTS[2]!;
-      this.focusMap.set('paine', { pos: new Vector3(...pSpot), height: 1.78, side: 'party' });
-      this.shadows.sync('party:paine', pSpot[0], pSpot[1], pSpot[2], 0.68, 1);
-    }
     this.focusMap.set(this.cfg.bossId, { pos: new Vector3(...BOSS_SPOT), height: this.cfg.bossHeight, side: 'boss' });
     this.shadows.sync(`boss:${this.cfg.bossId}`, BOSS_SPOT[0], BOSS_SPOT[1] + (this.cfg.bossLiftY ?? 0), BOSS_SPOT[2], Math.min(2.0, this.cfg.bossHeight * 0.4), 1);
     this.shadows.endFrame();
@@ -523,8 +609,9 @@ export class Spira3dCutsceneStage {
       }
 
       // Load real Square Enix FFX HD heroes holding their signature weapons!
+      const ffxParty = this.cfg.party.filter((id): id is SpiraHdActorId => id !== 'paine');
       const loadedHeroes = await Promise.all(
-        this.cfg.party.map(async (id, i) => ({
+        ffxParty.map(async (id, i) => ({
           id,
           spot: PARTY_SPOTS[i] ?? PARTY_SPOTS[0]!,
           model: await loadSpiraHdActor(id, base, this.lookBiome, loader),

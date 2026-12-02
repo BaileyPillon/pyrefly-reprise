@@ -8,8 +8,9 @@
  *    celebration poses standing on a luminous Spira Sanctuary Dais right beside the crystal ledger.
  *  - Displays a glowing 3D Fayth Crystal Sphere Monument as an instant placeholder while GLBs
  *    stream in (or permanently if a load fails or for unsupported rosters).
- *  - Bathed in golden-sapphire / violet-gold 3-point studio rim lighting, real PCFSoftShadowMap
- *    shadows, biome-matched SpiraStudioEnv IBL, animated GLSL sky dome, volumetric shafts & spirit motes.
+ *  - Bathed in golden-sapphire / violet-gold 3-point studio rim lighting, real PCFShadowMap
+ *    shadows, biome-matched SpiraStudioEnv IBL, 1K PBR biome dais materials, 2K panorama sky dome,
+ *    volumetric shafts & spirit motes.
  */
 
 import {
@@ -68,12 +69,14 @@ import {
   type SpiraHdActorModel,
   type SpiraHdHeroId,
 } from './SpiraHdPartySkin.ts';
-import { SpiraPyreflies } from './SpiraPyreflies.ts';
+import { createSpiraPbrMaterial, type SpiraPbrPackId } from './SpiraPbrTextures.ts';
+import { SpiraPyreflies, type PyreflyTheme } from './SpiraPyreflies.ts';
 import {
   createSpiraSkyDome,
   createVolumetricShafts,
   SPIRA_SKY_THEMES,
   type SpiraSkyDomeHandle,
+  type SpiraSkyPreset,
   type VolumetricShaftsHandle,
 } from './SpiraSkyDomes.ts';
 
@@ -277,8 +280,144 @@ export function resolveVictoryGullwingIds(
   return picked.length > 0 ? picked : GULLWING_IDS;
 }
 
+export interface VictoryBiomeDaisSpec {
+  readonly pack: SpiraPbrPackId;
+  readonly color: number;
+  readonly roughness: number;
+  readonly metalness: number;
+  readonly normalScale: number;
+  readonly envMapIntensity: number;
+  readonly trimColor: number;
+  readonly trimEmissive: number;
+  readonly sealGold: number;
+  readonly sealCyan: number;
+  readonly shaftColor: number;
+  readonly pyreflyTheme: PyreflyTheme;
+}
+
+/** Real 1K seamless PBR dais material packs & accent palettes matching each conquered Spira arena 1:1. */
+export const VICTORY_BIOME_DAIS: Readonly<Record<SpiraLookBiome, VictoryBiomeDaisSpec>> = {
+  bevelle: {
+    pack: 'bevelle-marble',
+    color: 0xdcd6f0,
+    roughness: 0.70,
+    metalness: 0.24,
+    normalScale: 1.32,
+    envMapIntensity: 0.92,
+    trimColor: 0xdca8ff,
+    trimEmissive: 0x703ea8,
+    sealGold: 0xffa8db,
+    sealCyan: 0xa4b4ff,
+    shaftColor: 0xcfa8ff,
+    pyreflyTheme: 'bevelle',
+  },
+  gagazet: {
+    pack: 'gagazet-snow',
+    color: 0xcbd9e8,
+    roughness: 0.90,
+    metalness: 0.04,
+    normalScale: 1.35,
+    envMapIntensity: 0.56,
+    trimColor: 0xa8d8ff,
+    trimEmissive: 0x2c5c8a,
+    sealGold: 0xdceeff,
+    sealCyan: 0x72f0dc,
+    shaftColor: 0xbce2ff,
+    pyreflyTheme: 'gagazet',
+  },
+  zanarkand: {
+    pack: 'zanarkand-marble',
+    color: 0xe6e0d8,
+    roughness: 0.78,
+    metalness: 0.10,
+    normalScale: 1.28,
+    envMapIntensity: 0.82,
+    trimColor: 0xf0c96c,
+    trimEmissive: 0x6b4f18,
+    sealGold: 0xf4cf72,
+    sealCyan: 0x9eb8ff,
+    shaftColor: 0xffe6a6,
+    pyreflyTheme: 'zanarkand',
+  },
+  'dreams-end': {
+    pack: 'dreams-end-crystal',
+    color: 0xd8cec8,
+    roughness: 0.76,
+    metalness: 0.18,
+    normalScale: 1.38,
+    envMapIntensity: 0.72,
+    trimColor: 0xf29a58,
+    trimEmissive: 0x7a3414,
+    sealGold: 0xffa860,
+    sealCyan: 0x68d4ff,
+    shaftColor: 0xffc288,
+    pyreflyTheme: 'dreams-end',
+  },
+  fahrenheit: {
+    pack: 'fahrenheit-deck',
+    color: 0xe2e8f0,
+    roughness: 0.72,
+    metalness: 0.44,
+    normalScale: 1.25,
+    envMapIntensity: 0.95,
+    trimColor: 0xe8c47a,
+    trimEmissive: 0x6e5420,
+    sealGold: 0xffe08a,
+    sealCyan: 0x8be2ff,
+    shaftColor: 0xfff0c4,
+    pyreflyTheme: 'fahrenheit',
+  },
+  macalania: {
+    pack: 'gagazet-snow',
+    color: 0x90cce8,
+    roughness: 0.58,
+    metalness: 0.16,
+    normalScale: 1.22,
+    envMapIntensity: 0.96,
+    trimColor: 0x7ef5e2,
+    trimEmissive: 0x1c6878,
+    sealGold: 0x94ffe2,
+    sealCyan: 0x7ac8ff,
+    shaftColor: 0xa4f4ff,
+    pyreflyTheme: 'macalania',
+  },
+  campfire: {
+    pack: 'zanarkand-stone',
+    color: 0xe0d6c8,
+    roughness: 0.84,
+    metalness: 0.06,
+    normalScale: 1.25,
+    envMapIntensity: 0.65,
+    trimColor: 0xf0c96c,
+    trimEmissive: 0x6b4f18,
+    sealGold: 0xf4cf72,
+    sealCyan: 0x7ae8ff,
+    shaftColor: 0xffe6a6,
+    pyreflyTheme: 'title',
+  },
+  studio: {
+    pack: 'zanarkand-stone',
+    color: 0xd8dce8,
+    roughness: 0.82,
+    metalness: 0.08,
+    normalScale: 1.2,
+    envMapIntensity: 0.68,
+    trimColor: 0xf0c96c,
+    trimEmissive: 0x6b4f18,
+    sealGold: 0xf4cf72,
+    sealCyan: 0x7ae8ff,
+    shaftColor: 0xffe6a6,
+    pyreflyTheme: 'title',
+  },
+};
+
+export function victorySkyPresetForChapter(chapterId: string, isFfx2: boolean): SpiraSkyPreset {
+  if (isFfx2 || chapterId === 'ffx2-bahamut' || chapterId === 'exp-yrp-3d') return 'bevelle-vault';
+  return skyPresetForChapter(chapterId);
+}
+
 function biomeForChapter(chapterId: string, isFfx2: boolean): SpiraLookBiome {
-  if (isFfx2 || chapterId === 'ffx2-bahamut') return 'bevelle';
+  if (isFfx2 || chapterId === 'ffx2-bahamut' || chapterId === 'exp-yrp-3d') return 'bevelle';
   if (chapterId === 'evrae-airship') return 'fahrenheit';
   if (chapterId === 'seymour-flux') return 'gagazet';
   if (chapterId === 'yunalesca') return 'zanarkand';
@@ -320,14 +459,15 @@ export class Victory3dBackdrop {
     this.heroIds = resolveVictoryHeroIds(opts.game, opts.memberIds);
     this.gullwingIds = resolveVictoryGullwingIds(opts.game, opts.memberIds);
 
-    const preset = skyPresetForChapter(opts.chapterId);
+    const biome = biomeForChapter(opts.chapterId, isFfx2);
+    const daisSpec = VICTORY_BIOME_DAIS[biome];
+    const preset = victorySkyPresetForChapter(opts.chapterId, isFfx2);
     const skyTheme = SPIRA_SKY_THEMES[preset];
     const bgCol = new Color(skyTheme.mid);
     this.scene.background = bgCol;
     this.scene.fog = new Fog(bgCol, 14, 95);
 
-    // 1. Biome-matched Animated Sky Dome + HDR Studio Reflection IBL + PCFShadowMap Verification
-    const biome = biomeForChapter(opts.chapterId, isFfx2);
+    // 1. Biome-matched 2K Panorama Sky Dome + HDR Studio Reflection IBL + PCFShadowMap Verification
     this.sky = createSpiraSkyDome(preset, 200);
     this.studioEnv = new SpiraStudioEnv(biome);
     const origSkyRender = this.sky.mesh.onBeforeRender;
@@ -387,28 +527,32 @@ export class Victory3dBackdrop {
     );
     this.lights.push(keyLight, rimSapphire, rimGold, portraitFill, hemi, this.heroLight);
 
-    // 3. Spira Sanctuary Pedestal Dais + Animated Fayth Seal + Contact Shadows
+    // 3. Real 1K PBR Biome-Matched Sanctuary Pedestal Dais + Animated Fayth Seal + Contact Shadows
     const daisGeo = new CylinderGeometry(2.55, 2.95, 0.24, 64);
-    const daisMat = new MeshStandardMaterial({
-      color: isFfx2 ? 0x151029 : 0x0b162d,
-      roughness: 0.34,
-      metalness: 0.42,
-      envMapIntensity: 0.95,
+    const daisPbr = createSpiraPbrMaterial(daisSpec.pack, {
+      repeatX: 2.5,
+      repeatY: 2.5,
+      normalScale: daisSpec.normalScale,
+      roughness: daisSpec.roughness,
+      metalness: daisSpec.metalness,
+      envMapIntensity: daisSpec.envMapIntensity,
+      color: daisSpec.color,
     });
-    const dais = new Mesh(daisGeo, daisMat);
+    const dais = new Mesh(daisGeo, daisPbr.material);
+    dais.name = `victory-pbr-dais:${biome}`;
     dais.position.set(DAIS_X, -0.12, DAIS_Z);
     dais.receiveShadow = true;
     this.scene.add(dais);
     this.geometries.push(daisGeo);
-    this.materials.push(daisMat);
+    this.materials.push(daisPbr);
 
     const trimGeo = new TorusGeometry(2.55, 0.042, 14, 72);
     const trimMat = new MeshStandardMaterial({
-      color: isFfx2 ? 0xdca8ff : 0xf0c96c,
+      color: daisSpec.trimColor,
       roughness: 0.22,
       metalness: 0.88,
       envMapIntensity: 1.12,
-      emissive: new Color(isFfx2 ? 0x703ea8 : 0x6b4f18),
+      emissive: new Color(daisSpec.trimEmissive),
       emissiveIntensity: 0.45,
     });
     const trim = new Mesh(trimGeo, trimMat);
@@ -429,8 +573,8 @@ export class Victory3dBackdrop {
       side: DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        uGold: { value: new Color(isFfx2 ? 0xffa8db : 0xf4cf72) },
-        uCyan: { value: new Color(isFfx2 ? 0xa4b4ff : 0x7ae8ff) },
+        uGold: { value: new Color(daisSpec.sealGold) },
+        uCyan: { value: new Color(daisSpec.sealCyan) },
       },
     });
     const seal = new Mesh(sealGeo, this.sealMat);
@@ -527,15 +671,15 @@ export class Victory3dBackdrop {
     }
     this.scene.add(this.crystalMonument);
 
-    // 5. Volumetric Light Shafts + Rising Golden Sending Pyreflies
-    this.shafts = createVolumetricShafts(isFfx2 ? 0xcfa8ff : 0xffe6a6, [
+    // 5. Biome-Matched Volumetric Light Shafts + Rising Sending Pyreflies
+    this.shafts = createVolumetricShafts(daisSpec.shaftColor, [
       { pos: [DAIS_X - 0.5, -0.3, DAIS_Z - 1.4], radius: 1.9, height: 8.5, tiltZ: -0.18, opacity: this.silent ? 0.065 : 0.11 },
       { pos: [DAIS_X + 0.9, -0.3, DAIS_Z - 1.8], radius: 2.3, height: 9.2, tiltZ: -0.24, opacity: this.silent ? 0.055 : 0.095 },
     ]);
     this.scene.add(this.shafts.group);
 
     this.pyreflies = new SpiraPyreflies({
-      theme: isFfx2 ? 'bevelle' : 'title',
+      theme: daisSpec.pyreflyTheme,
       count: lowEffects ? 90 : 210,
       radius: 8.5,
       height: 7.5,
