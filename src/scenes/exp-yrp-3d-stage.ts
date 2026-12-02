@@ -42,17 +42,18 @@ import {
   Group,
   LinearFilter,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PCFShadowMap,
   PointLight,
   RGBAFormat,
+  SphereGeometry,
   SpotLight,
   TorusGeometry,
   UnsignedByteType,
   Vector3,
   type DirectionalLight,
   type Light,
-  type MeshBasicMaterial,
   type Object3D,
   type ShaderMaterial,
 } from 'three';
@@ -67,6 +68,7 @@ import { createSpiraSkyDome, type SpiraSkyDomeHandle } from '../engine/spira3d/S
 import { classifyAbilityVfx, Spira3dVfx, type SpiraStatusAuraKind } from '../engine/spira3d/Spira3dVfx.ts';
 import { tapDirector } from '../engine/yrp3d/beats.ts';
 import { YRP_SHOT_DIRECTOR } from '../engine/yrp3d/director.ts';
+import { createDressRibbonPrewarmGroup, type DressRibbonPrewarmHandle } from '../engine/yrp3d/dressRibbon.ts';
 import { DEFAULT_FRAME, frameChoice, partySlotsFor, rigsFor, type FrameName } from '../engine/yrp3d/frames.ts';
 import { BOSS_HEIGHT, BOSS_SPOT, ENEMY_SLOTS, PARTY_HEIGHT, YRP_BOSS_ID, YRP_CAST, bossChoice, type RigData, type V3 } from '../engine/yrp3d/layout.ts';
 import { LAYER, LOOK, mergeRig, type Rig, type RigPatch } from '../engine/yrp3d/look.ts';
@@ -111,6 +113,169 @@ export const EXP_YRP_SLOTS: SceneSlots = {
   enemyHeight: BOSS_HEIGHT,
   ...STAGING,
 };
+
+export interface BahamutChargeVisualState {
+  readonly active: boolean;
+  readonly intensity: number;
+  readonly spinSpeed: number;
+  readonly ringScale: number;
+  readonly hoverLift: number;
+  readonly colorHex: number;
+}
+
+/** Resolve Dark Bahamut's Mega Flare charge escalation across `spiraBahamutCountdown` (`5..1`, `0` idle). */
+export function computeBahamutChargeState(countdown: unknown): BahamutChargeVisualState {
+  const n = typeof countdown === 'number' && Number.isFinite(countdown) ? Math.floor(countdown) : 0;
+  if (n <= 0) {
+    return { active: false, intensity: 0, spinSpeed: 0, ringScale: 1.0, hoverLift: 0, colorHex: 0xffc65c };
+  }
+  if (n === 1) {
+    return { active: true, intensity: 1.0, spinSpeed: 5.0, ringScale: 1.38, hoverLift: 0.36, colorHex: 0xff3b2f };
+  }
+  if (n === 2) {
+    return { active: true, intensity: 0.82, spinSpeed: 3.4, ringScale: 1.24, hoverLift: 0.24, colorHex: 0xff6b38 };
+  }
+  if (n === 3) {
+    return { active: true, intensity: 0.58, spinSpeed: 2.2, ringScale: 1.12, hoverLift: 0.14, colorHex: 0xffa644 };
+  }
+  const early = n === 4 ? 0.38 : 0.24;
+  return { active: true, intensity: early, spinSpeed: 1.35, ringScale: 1.0, hoverLift: 0.06, colorHex: 0xffcc62 };
+}
+
+interface BahamutMegaFlareRig {
+  readonly group: Group;
+  update(dt: number, clock: number, countdown: number, bossPos: readonly [number, number, number] | null): void;
+  dispose(): void;
+}
+
+/** Pure procedural (zero-texture, pre-mounted pooled light) golden-crimson Mega Flare charge rig for Dark Bahamut. */
+function buildBahamutMegaFlareRig(): BahamutMegaFlareRig {
+  const group = new Group();
+  group.name = 'bahamut-megaflare-charge-rig';
+  group.visible = false;
+
+  const outerRingGeo = new TorusGeometry(1.95, 0.055, 8, 42);
+  const outerRingMat = new MeshBasicMaterial({
+    color: 0xffaa44,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerRing = new Mesh(outerRingGeo, outerRingMat);
+  outerRing.position.set(0, 2.35, 0);
+  outerRing.renderOrder = 9;
+
+  const innerRingGeo = new TorusGeometry(1.22, 0.038, 8, 36);
+  const innerRingMat = new MeshBasicMaterial({
+    color: 0xffe07d,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const innerRing = new Mesh(innerRingGeo, innerRingMat);
+  innerRing.position.set(0, 2.35, 0);
+  innerRing.renderOrder = 10;
+
+  const chestGeo = new SphereGeometry(0.32, 14, 14);
+  const chestMat = new MeshBasicMaterial({
+    color: 0xffd078,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const chestCore = new Mesh(chestGeo, chestMat);
+  chestCore.position.set(0.35, 2.45, 0);
+  chestCore.renderOrder = 11;
+
+  const wingGeo = new SphereGeometry(0.20, 10, 10);
+  const wingMat = new MeshBasicMaterial({
+    color: 0xff6b38,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const wingLeft = new Mesh(wingGeo, wingMat);
+  wingLeft.position.set(-0.55, 3.05, -1.65);
+  wingLeft.renderOrder = 10;
+  const wingRight = new Mesh(wingGeo, wingMat);
+  wingRight.position.set(-0.55, 3.05, 1.65);
+  wingRight.renderOrder = 10;
+
+  // Pre-mounted PointLight (`intensity = 0` when idle) -> zero mid-frame PBR shader recompilations!
+  const chargeLight = new PointLight(0xffaa44, 0, 16, 1.35);
+  chargeLight.name = 'bahamut-megaflare-light';
+  chargeLight.position.set(0.4, 2.5, 0);
+
+  group.add(outerRing, innerRing, chestCore, wingLeft, wingRight, chargeLight);
+
+  let blend = 0;
+  let spinAccum = 0;
+  const targetCol = new Color(0xffaa44);
+  const goldCol = new Color(0xffe48c);
+
+  return {
+    group,
+    update(dt: number, clock: number, countdown: number, bossPos: readonly [number, number, number] | null): void {
+      const state = computeBahamutChargeState(countdown);
+      const target = bossPos ? state.intensity : 0;
+      blend += (target - blend) * (1 - Math.exp(-Math.max(0, dt) * 4.5));
+      if (blend < 0.004 && target === 0) {
+        blend = 0;
+        group.visible = false;
+        chargeLight.intensity = 0;
+        return;
+      }
+      group.visible = true;
+      if (bossPos) {
+        group.position.set(bossPos[0], bossPos[1] + state.hoverLift * blend, bossPos[2]);
+      }
+      spinAccum += Math.max(0, dt) * Math.max(0.8, state.spinSpeed);
+      const pulse = 0.86 + 0.14 * Math.sin(clock * (4.0 + state.intensity * 6.5));
+      targetCol.setHex(state.colorHex);
+
+      outerRingMat.color.copy(targetCol);
+      outerRingMat.opacity = Math.min(0.85, blend * 0.78 * pulse);
+      outerRing.scale.setScalar(state.ringScale * (0.94 + 0.08 * pulse));
+      outerRing.rotation.set(Math.PI * 0.44 + Math.sin(clock * 2.1) * 0.14, spinAccum * 0.75, spinAccum * 0.45);
+
+      innerRingMat.color.copy(goldCol).lerp(targetCol, state.intensity * 0.55);
+      innerRingMat.opacity = Math.min(0.92, blend * 0.86 * pulse);
+      innerRing.scale.setScalar(state.ringScale * (0.9 + 0.12 * pulse));
+      innerRing.rotation.set(Math.PI * 0.56, -spinAccum * 1.15, Math.cos(clock * 2.6) * 0.25);
+
+      chestMat.color.copy(goldCol).lerp(targetCol, state.intensity * 0.4);
+      chestMat.opacity = Math.min(0.9, blend * 0.82 * pulse);
+      chestCore.scale.setScalar(0.75 + blend * 0.95 * pulse);
+
+      wingMat.color.copy(targetCol);
+      wingMat.opacity = Math.min(0.76, blend * 0.68 * pulse);
+      const wingS = 0.7 + blend * 0.85 * pulse;
+      wingLeft.scale.setScalar(wingS);
+      wingRight.scale.setScalar(wingS);
+
+      chargeLight.color.copy(targetCol);
+      chargeLight.intensity = blend * 8.2 * pulse;
+    },
+    dispose(): void {
+      chargeLight.intensity = 0;
+      chargeLight.dispose();
+      outerRingGeo.dispose();
+      outerRingMat.dispose();
+      innerRingGeo.dispose();
+      innerRingMat.dispose();
+      chestGeo.dispose();
+      chestMat.dispose();
+      wingGeo.dispose();
+      wingMat.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
 
 /** Detect a live mid-battle Dressphere art change on Yuna, Rikku, or Paine via `artOf(actor)`. */
 export function detectDressphereChange(
@@ -283,6 +448,9 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let livingWorld: SpiraLivingWorld | null = null;
   let vfx: Spira3dVfx | null = null;
   let glyphs: SpiraFaythGlyphs | null = null;
+  let ribbonPrewarm: DressRibbonPrewarmHandle | null = null;
+  let bahamutChargeRig: BahamutMegaFlareRig | null = null;
+  let lastBahamutCountdown = 0;
   let artOf: ((actor: PaintedActor) => string | undefined) | null = null;
   const lastDress = new Map<string, string>();
   let clock = 0;
@@ -479,7 +647,9 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     });
     vfx = new Spira3dVfx('ffx2');
     glyphs = new SpiraFaythGlyphs();
-    base.group.add(skyDome.mesh, marbleDais.group, pyreflies.points, livingWorld.group, vfx.group, glyphs.group);
+    ribbonPrewarm = createDressRibbonPrewarmGroup();
+    bahamutChargeRig = buildBahamutMegaFlareRig();
+    base.group.add(skyDome.mesh, marbleDais.group, pyreflies.points, livingWorld.group, vfx.group, glyphs.group, ribbonPrewarm.group, bahamutChargeRig.group);
     const whereYrp = (id: string): [number, number, number] | null => {
       const actor = base.group.parent?.children.find((c) => c instanceof PaintedActor && c.name === id);
       if (!actor) return null;
@@ -550,17 +720,26 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       skyDome?.update(clock);
       livingWorld?.update(clock, dt);
       pyreflies?.update(clock);
+      ribbonPrewarm?.tick();
       glyphs?.update(dt);
       vfx?.update(dt);
       skin?.update(dt);
-      // Detect live FFX-2 Dressphere swaps on Yuna/Rikku/Paine & sync subtle 3D volumetric status auras
+      // Detect live FFX-2 Dressphere swaps on Yuna/Rikku/Paine, sync subtle 3D volumetric status auras & escalate Bahamut Mega Flare charge
       if (base.group.parent) {
         const liveStatuses = base.group.parent.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
+        const rawCountdown = Number(base.group.parent.userData['spiraBahamutCountdown'] ?? 0);
+        const bahamutCountdown = Number.isFinite(rawCountdown) && rawCountdown > 0 ? Math.floor(rawCountdown) : 0;
+        let bahamutPos: [number, number, number] | null = null;
         for (const child of base.group.parent.children) {
           if (!(child instanceof PaintedActor)) continue;
+          if (child.name === YRP_BOSS_ID && child.visible && child.lifeState !== 'down' && child.alpha >= 0.05) {
+            child.getWorldPosition(tmpActorPos);
+            bahamutPos = [tmpActorPos.x, tmpActorPos.y, tmpActorPos.z];
+          }
           if (glyphs && artOf && detectDressphereChange(child, lastDress, artOf)) {
             child.getWorldPosition(tmpActorPos);
-            glyphs.spawnSpherechangeRibbon([tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], 1.1);
+            // `DressRibbonSystem` on `YrpSkin` drives the primary 3D ribbon helices; emit only the lean Gullwings floor glyph flash here for locked 60 FPS!
+            glyphs.spawnSpherechangeRibbon([tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], 1.05, true);
           }
           if (vfx) {
             if (child.lifeState === 'down' || !child.visible || child.alpha < 0.05) {
@@ -587,6 +766,16 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
             }
           }
         }
+        if (bahamutChargeRig) {
+          bahamutChargeRig.update(dt, clock, bahamutCountdown, bahamutPos);
+        }
+        if (bahamutPos && bahamutCountdown > 0 && bahamutCountdown <= 3 && bahamutCountdown !== lastBahamutCountdown) {
+          glyphs?.spawnCastGlyph(bahamutPos, 'overdrive', bahamutCountdown === 1 ? 1.55 : 1.25, 1.1);
+          if (bahamutCountdown === 1) {
+            vfx?.spawn('fire', [bahamutPos[0], bahamutPos[1] + 2.2, bahamutPos[2]], 1.25);
+          }
+        }
+        lastBahamutCountdown = bahamutCountdown;
       }
       if (followed) look?.follow(followed);
     },
@@ -610,6 +799,9 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       const g = globalThis as { __yrp3d?: { skin?: unknown } };
       if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
       lastDress.clear();
+      lastBahamutCountdown = 0;
+      ribbonPrewarm?.dispose();
+      bahamutChargeRig?.dispose();
       glyphs?.dispose();
       vfx?.dispose();
       livingWorld?.dispose();

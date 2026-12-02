@@ -1,6 +1,12 @@
 import './target-plates.css';
-import type { BattleState, CombatantId, FFX2Combatant } from '../../battle/common/types.ts';
+import type { BattleState, CombatantId, ElementId, FFX2Combatant } from '../../battle/common/types.ts';
 import type { CursorSelection } from '../ffx/TargetCursor.ts';
+import {
+  extractTacticalStatuses,
+  resolveAffinityChip,
+  type TargetAffinityChip,
+  type TargetStatusChip,
+} from '../ffx/targetPlateFfx.ts';
 import { dressphereLabel } from './dressphereIcons.ts';
 import {
   hintBarDrop,
@@ -46,7 +52,12 @@ const SLACK = 2;
 
 /** What the plates say for one selection. */
 export interface TargetPlateText {
-  target: { name: string; tag: string | null };
+  target: {
+    name: string;
+    tag: string | null;
+    statuses?: readonly TargetStatusChip[];
+    affinity?: TargetAffinityChip | null;
+  };
   actor: { name: string; job: string } | null;
   /** True when the arrows step the cursor (single mode, more than one candidate). */
   canStep: boolean;
@@ -58,6 +69,7 @@ export function targetPlateText(
   candidates: number,
   state: BattleState | null,
   actorId: CombatantId | null,
+  elements?: readonly ElementId[],
 ): TargetPlateText {
   const combatants = state?.combatants ?? {};
   let target: TargetPlateText['target'];
@@ -66,7 +78,14 @@ export function targetPlateText(
   } else {
     const id = sel.activeId ?? sel.ids[0] ?? null;
     const c = id ? combatants[id] : undefined;
-    target = { name: displayNameOf(state, id), tag: c?.flags?.isPart ? 'PART' : null }; // never the raw id (PR-0175)
+    const statuses = extractTacticalStatuses(c?.statuses as Partial<Record<string, unknown>> | undefined, 3);
+    const affinity = resolveAffinityChip(c?.affinities, elements);
+    target = {
+      name: displayNameOf(state, id),
+      tag: c?.flags?.isPart ? 'PART' : null, // never the raw id (PR-0175)
+      ...(statuses.length > 0 ? { statuses } : {}),
+      ...(affinity ? { affinity } : {}),
+    };
   }
   const who = actorId ? (combatants[actorId] as FFX2Combatant | undefined) : undefined;
   const dress = who?.dresspheres?.special?.id ?? who?.dresspheres?.current ?? null;
@@ -162,7 +181,7 @@ export class TargetPlates {
     this.target.className = 'ffx2-tplate';
     this.target.dataset['role'] = 'target-plate';
     this.target.innerHTML =
-      '<span class="ffx2-tplate__label">TARGET</span><span class="ffx2-tplate__name"></span><span class="ffx2-tplate__tag" hidden></span>';
+      '<span class="ffx2-tplate__label">TARGET</span><span class="ffx2-tplate__name"></span><span class="ffx2-tplate__tag" hidden></span><span class="ffx2-tplate__chips" data-role="ffx2-target-chips" hidden></span>';
     this.actor = document.createElement('div');
     this.actor.className = 'ffx2-aplate';
     this.actor.dataset['role'] = 'actor-plate';
@@ -195,6 +214,25 @@ export class TargetPlates {
     const tag = this.target.querySelector<HTMLElement>('.ffx2-tplate__tag')!;
     tag.hidden = !text.target.tag;
     tag.textContent = text.target.tag ?? '';
+    const chips = this.target.querySelector<HTMLElement>('.ffx2-tplate__chips')!;
+    chips.replaceChildren();
+    const chipNodes: HTMLElement[] = [];
+    if (text.target.affinity) {
+      const aff = document.createElement('span');
+      aff.className = `ffx2-tplate__aff ffx2-tplate__aff--${text.target.affinity.kind}`;
+      aff.dataset['role'] = 'ffx2-target-affinity';
+      aff.textContent = text.target.affinity.label;
+      chipNodes.push(aff);
+    }
+    for (const st of (text.target.statuses ?? []).slice(0, 3)) {
+      const pill = document.createElement('span');
+      pill.className = `ffx2-tplate__st ffx2-tplate__st--${st.tone}`;
+      pill.dataset['status'] = st.id;
+      pill.textContent = st.label;
+      chipNodes.push(pill);
+    }
+    chips.hidden = chipNodes.length === 0;
+    if (chipNodes.length > 0) chips.append(...chipNodes);
     this.actor.hidden = !text.actor;
     this.actor.querySelector('.ffx2-aplate__name')!.textContent = text.actor?.name ?? '';
     const job = this.actor.querySelector<HTMLElement>('.ffx2-aplate__job')!;

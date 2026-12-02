@@ -1,4 +1,19 @@
-import { CircleGeometry, DirectionalLight, FrontSide, Group, Mesh, PCFShadowMap, ShadowMaterial, Vector3 } from 'three';
+import {
+  AdditiveBlending,
+  CircleGeometry,
+  Color,
+  DirectionalLight,
+  FrontSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PCFShadowMap,
+  PointLight,
+  ShadowMaterial,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+} from 'three';
 import { Backdrop } from '../engine/Backdrop.ts';
 import type { BattleCamera, CameraRig } from '../engine/BattleCamera.ts';
 import { LightRig } from '../engine/Lighting.ts';
@@ -81,6 +96,143 @@ export const WENDIGO_SCENE_ENTRY: SceneEntry = {
 
 /** What the 3D stage adds to the staging: the painted rigs are off (a rig's parts are not planes the skin could hide). */
 export const WENDIGO_LAKE_3D_STAGING = { ...WENDIGO_LAKE_STAGING, noRigs: true } as const;
+
+export interface WendigoCounterVisualState {
+  readonly liftY: number;
+  readonly scaleY: number;
+  readonly ringOpacity: number;
+  readonly emberIntensity: number;
+}
+
+/** Compute Wendigo's Raised Fists / Counter Stance lift & crimson-amber telegraph intensity (`blend` 0..1). */
+export function computeWendigoCounterPose(blend: number, clock: number): WendigoCounterVisualState {
+  const b = Math.max(0, Math.min(1, Number.isFinite(blend) ? blend : 0));
+  const pulse = 0.82 + 0.18 * Math.sin(clock * 6.4);
+  return {
+    liftY: b * 0.22,
+    scaleY: 1 + b * 0.055,
+    ringOpacity: b * 0.82 * pulse,
+    emberIntensity: b * 5.2 * pulse,
+  };
+}
+
+interface WendigoCounterRig {
+  readonly group: Group;
+  update(dt: number, clock: number, armsUp: boolean, pos: readonly [number, number, number] | null): WendigoCounterVisualState;
+  dispose(): void;
+}
+
+/** Procedural crimson-amber Raised Fists / Counter Stance ring & ember glow for Wendigo (zero textures, pre-mounted light). */
+function buildWendigoCounterRig(): WendigoCounterRig {
+  const group = new Group();
+  group.name = 'wendigo-counter-stance-rig';
+  group.visible = false;
+
+  const baseRingGeo = new TorusGeometry(1.42, 0.052, 8, 40);
+  const baseRingMat = new MeshBasicMaterial({
+    color: 0xff5226,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const baseRing = new Mesh(baseRingGeo, baseRingMat);
+  baseRing.rotation.x = Math.PI / 2;
+  baseRing.position.y = 0.08;
+  baseRing.renderOrder = 7;
+
+  const upperRingGeo = new TorusGeometry(1.12, 0.036, 8, 36);
+  const upperRingMat = new MeshBasicMaterial({
+    color: 0xffa63d,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const upperRing = new Mesh(upperRingGeo, upperRingMat);
+  upperRing.rotation.x = Math.PI / 2;
+  upperRing.position.y = 1.62;
+  upperRing.renderOrder = 8;
+
+  const fistGeo = new SphereGeometry(0.18, 10, 10);
+  const fistMat = new MeshBasicMaterial({
+    color: 0xff6b2e,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const leftFist = new Mesh(fistGeo, fistMat);
+  leftFist.position.set(-0.78, 2.28, 0.42);
+  leftFist.renderOrder = 9;
+  const rightFist = new Mesh(fistGeo, fistMat);
+  rightFist.position.set(0.78, 2.28, 0.42);
+  rightFist.renderOrder = 9;
+
+  // Pre-mounted PointLight (`intensity = 0` when idle) -> zero shader recompilations!
+  const emberLight = new PointLight(0xff5a28, 0, 11, 1.45);
+  emberLight.name = 'wendigo-counter-ember-light';
+  emberLight.position.set(0, 1.95, 0.45);
+
+  group.add(baseRing, upperRing, leftFist, rightFist, emberLight);
+
+  let blend = 0;
+  const crimson = new Color(0xff3d24);
+  const amber = new Color(0xffaa3a);
+
+  return {
+    group,
+    update(dt: number, clock: number, armsUp: boolean, pos: readonly [number, number, number] | null): WendigoCounterVisualState {
+      const target = armsUp && pos ? 1 : 0;
+      blend += (target - blend) * (1 - Math.exp(-Math.max(0, dt) * 6.0));
+      if (blend < 0.004 && target === 0) {
+        blend = 0;
+        group.visible = false;
+        emberLight.intensity = 0;
+        return computeWendigoCounterPose(0, clock);
+      }
+      const state = computeWendigoCounterPose(blend, clock);
+      group.visible = true;
+      if (pos) {
+        group.position.set(pos[0], pos[1], pos[2]);
+      }
+      const pulse = 0.88 + 0.12 * Math.sin(clock * 6.4);
+      baseRingMat.color.copy(crimson).lerp(amber, 0.35 + 0.25 * Math.sin(clock * 4.5));
+      baseRingMat.opacity = state.ringOpacity;
+      baseRing.scale.setScalar(0.92 + blend * 0.14 * pulse);
+      baseRing.rotation.z = clock * 2.1;
+
+      upperRingMat.color.copy(amber).lerp(crimson, 0.35 + 0.25 * Math.cos(clock * 5.2));
+      upperRingMat.opacity = state.ringOpacity * 0.9;
+      upperRing.position.y = 1.58 + state.liftY + Math.sin(clock * 4.8) * 0.06;
+      upperRing.scale.setScalar(0.9 + blend * 0.16 * pulse);
+      upperRing.rotation.z = -clock * 2.8;
+
+      const fistBob = Math.sin(clock * 6.0) * 0.06;
+      fistMat.opacity = state.ringOpacity * 0.92;
+      leftFist.position.y = 2.24 + state.liftY + fistBob;
+      rightFist.position.y = 2.24 + state.liftY - fistBob;
+      const fistS = 0.7 + blend * 0.55 * pulse;
+      leftFist.scale.setScalar(fistS);
+      rightFist.scale.setScalar(fistS);
+
+      emberLight.intensity = state.emberIntensity;
+      return state;
+    },
+    dispose(): void {
+      emberLight.intensity = 0;
+      emberLight.dispose();
+      baseRingGeo.dispose();
+      baseRingMat.dispose();
+      upperRingGeo.dispose();
+      upperRingMat.dispose();
+      fistGeo.dispose();
+      fistMat.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
 
 /** The query switch: `?lake=painted` plays the painted stand-in (the comparison); anything else, or nothing, is the 3D lake. */
 export function paintedForced(search: string): boolean {
@@ -213,7 +365,8 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
   const glyphs = new SpiraFaythGlyphs();
   const shadows = new SpiraContactShadows(0.014, 0.36);
   const livingWorld = new SpiraLivingWorld({ theme: 'macalania', lowEffects: opts.quality === 'low' });
-  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group, livingWorld.group);
+  const wendigoCounterRig = buildWendigoCounterRig();
+  group.add(heroFill, pyreflies.points, vfx.group, glyphs.group, shadows.group, livingWorld.group, wendigoCounterRig.group);
 
   let markedBattleRoot: HTMLElement | null =
     typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.screen.battle-screen') : null;
@@ -333,6 +486,10 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
 
   let clock = 0;
   let crisisBlend = 0;
+  let prevWendigoArms = false;
+  let wendigoBaseY: number | null = null;
+  const guardianWasActive = new Map<string, boolean>();
+  const guardianLastPos = new Map<string, [number, number, number]>();
   const statusPriority: readonly SpiraStatusAuraKind[] = [
     'zombie',
     'darkness',
@@ -403,20 +560,48 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       skin.update(dt);
       shadows.beginFrame();
       const parentScene = group.parent;
+      let wendigoPos: [number, number, number] | null = null;
+      let wendigoActor: PaintedActor | null = null;
+      const wendigoArms = parentScene?.userData['spiraWendigoArms'] === true && layersNow.length === 0;
       if (parentScene) {
         const liveStatuses = parentScene.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
         for (const child of parentScene.children) {
           if (!(child instanceof PaintedActor)) continue;
+          const isGuardian = child.name === LAKE_GUARDIAN_A_ID || child.name === LAKE_GUARDIAN_B_ID;
+          const actorStatuses = liveStatuses?.[child.name];
+          const stone = (child as unknown as { u?: { desaturate?: { value: number } } }).u?.desaturate?.value ?? 0;
+          const isPetrified = (actorStatuses?.includes('petrify') ?? false) || stone > 0.5;
           const active = child.visible && child.lifeState !== 'down' && child.alpha >= 0.05 && layersNow.length === 0;
+
+          if (isGuardian) {
+            if (active && !isPetrified) {
+              child.getWorldPosition(tmpPos);
+              guardianLastPos.set(child.name, [tmpPos.x, tmpPos.y, tmpPos.z]);
+              guardianWasActive.set(child.name, true);
+            } else if (guardianWasActive.get(child.name) === true && layersNow.length === 0) {
+              // Crisp ice-shatter VFX burst when a Guado Guardian is Petrified or KO'd
+              guardianWasActive.set(child.name, false);
+              child.getWorldPosition(tmpPos);
+              const burstPos = guardianLastPos.get(child.name) ?? [tmpPos.x, tmpPos.y, tmpPos.z];
+              vfx.spawn('ice', [burstPos[0], burstPos[1] + 0.92, burstPos[2]], isPetrified ? 1.35 : 1.15);
+              vfx.spawn('ice', [burstPos[0], burstPos[1] + 1.48, burstPos[2]], 0.9);
+              glyphs.spawnCastGlyph([burstPos[0], burstPos[1], burstPos[2]], 'black', 0.95, 0.85);
+            }
+          }
+
           if (!active) {
             vfx.syncStatusAura(child.name, null, null);
             continue;
           }
           child.getWorldPosition(tmpPos);
-          const r = child.name === WENDIGO_ID ? 1.25 : child.name === LAKE_GUARDIAN_A_ID || child.name === LAKE_GUARDIAN_B_ID ? 0.8 : 0.66;
+          if (child.name === WENDIGO_ID) {
+            wendigoActor = child;
+            if (wendigoBaseY === null) wendigoBaseY = child.position.y;
+            wendigoPos = [tmpPos.x, wendigoBaseY, tmpPos.z];
+          }
+          const r = child.name === WENDIGO_ID ? 1.25 : isGuardian ? 0.8 : 0.66;
           shadows.sync(child.name, tmpPos.x, tmpPos.y, tmpPos.z, r, child.alpha);
 
-          const actorStatuses = liveStatuses?.[child.name];
           const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
           let found: SpiraStatusAuraKind | null = null;
           if (actorStatuses && actorStatuses.length > 0) {
@@ -431,6 +616,16 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
           vfx.syncStatusAura(child.name, found ? [tmpPos.x, tmpPos.y, tmpPos.z] : null, found);
         }
       }
+      const counterState = wendigoCounterRig.update(dt, clock, wendigoArms, wendigoPos);
+      if (wendigoActor && wendigoBaseY !== null) {
+        wendigoActor.position.y = wendigoBaseY + counterState.liftY;
+        wendigoActor.scale.y = counterState.scaleY;
+      }
+      if (wendigoArms && !prevWendigoArms && wendigoPos) {
+        vfx.spawn('fire', [wendigoPos[0], wendigoPos[1] + 1.5, wendigoPos[2]], 1.05);
+        glyphs.spawnCastGlyph(wendigoPos, 'overdrive', 1.15, 1.0);
+      }
+      prevWendigoArms = wendigoArms;
       shadows.endFrame();
     },
     dispose(): void {
@@ -443,6 +638,9 @@ export const buildWendigoLakeScene: SceneFactory = async (opts: SceneBuildOption
       if (g.__lake3d?.skin === skin) delete g.__lake3d; // not a newer scene's handle
       director.dispose();
       skin.dispose(); // frees the models
+      guardianWasActive.clear();
+      guardianLastPos.clear();
+      wendigoCounterRig.dispose();
       livingWorld.dispose();
       shadows.dispose();
       glyphs.dispose();

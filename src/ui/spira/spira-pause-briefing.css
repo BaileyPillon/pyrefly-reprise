@@ -85,6 +85,18 @@
   scrollbar-color: rgba(240, 204, 118, 0.58) transparent;
 }
 
+.fe-title--spira3d .fe-info__scroll:focus:not(:focus-visible),
+.fe-title--spira3d .fe-info__body:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.fe-title--spira3d .fe-info__scroll:focus-visible,
+.fe-title--spira3d .fe-info__body:focus-visible {
+  outline: 1px solid rgba(240, 204, 118, 0.55);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+
 .fe-title--spira3d .fe-info__rel {
   border-bottom: 1px solid rgba(240, 204, 118, 0.16);
 }

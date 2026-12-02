@@ -53,7 +53,18 @@
 /* ---------------------------------------------------------------- the boss ribbon (top left; both games) */
 .f1-ribbon { left: 28px; top: 12.5px; width: 160px; height: 25px; }
 .f1-ribbon[hidden] { display: none; }
-.f1-ribbon__name { position: absolute; left: 10.5px; top: 1.2px; font-size: 13.5px; line-height: 1; color: var(--f1-paper); white-space: nowrap; }
+.f1-ribbon__head { position: absolute; left: 10.5px; right: 9px; top: 1.2px; height: 14px; display: flex; align-items: center; gap: 3px; min-width: 0; }
+.f1-ribbon__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; line-height: 1; color: var(--f1-paper); white-space: nowrap; }
+.f1-ribbon__pips { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 1.5px; }
+.f1-ribbon__pips[hidden], .f1-ribbon__state[hidden] { display: none; }
+.f1-ribbon__pip { font: 700 5.5px/1 var(--ig-font-display); font-style: normal; padding: 1px 2.2px; border-radius: 1px; letter-spacing: 0.04em; border: 0.5px solid transparent; }
+.f1-ribbon__pip--active { color: #120d04; background: linear-gradient(180deg, #ffe79b 0%, #e8b53e 100%); border-color: rgba(255, 246, 206, 0.9); box-shadow: 0 0 4px rgba(246, 206, 98, 0.75); }
+.f1-ribbon__pip--done { color: rgba(210, 224, 242, 0.48); background: rgba(120, 146, 178, 0.14); border-color: rgba(164, 190, 220, 0.2); }
+.f1-ribbon__pip--next { color: rgba(236, 244, 255, 0.34); background: rgba(10, 16, 32, 0.45); border-color: rgba(164, 204, 240, 0.16); }
+.f1-ribbon__state { flex: none; font: 700 5.2px/1 var(--ig-font-display); letter-spacing: 0.08em; text-transform: uppercase; padding: 1.4px 3px 1.2px; border-radius: 1px; white-space: nowrap; }
+.f1-ribbon__pips[hidden] + .f1-ribbon__state { margin-left: auto; }
+.f1-ribbon__state--warn { color: #ffe9a8; background: rgba(68, 38, 8, 0.86); border: 0.5px solid rgba(248, 196, 86, 0.78); box-shadow: 0 0 4px rgba(246, 184, 68, 0.36); }
+.f1-ribbon__state--crisis { color: #ffd4dc; background: rgba(78, 12, 24, 0.92); border: 0.55px solid rgba(255, 114, 134, 0.88); box-shadow: 0 0 5px rgba(255, 86, 112, 0.52); }
 .f1-ribbon--blind .f1-ribbon__bar { visibility: hidden; } /* r63-play: the enemy's HP is a secret in today's HUD of this game (FFX before Sensor): the name stands alone, the bar appears in place when it is read */
 .f1-ribbon__bar { position: absolute; left: 10.5px; top: 17.5px; width: 140.5px; height: 3px; border-radius: 1.5px; background: rgba(0, 0, 12, 0.55); box-shadow: inset 0 0 0 0.25px rgba(255, 255, 255, 0.12); overflow: hidden; }
 .f1-ribbon__fill, .f1-ribbon__drain { position: absolute; left: 0; top: 0; bottom: 0; display: block; border-radius: 1.5px; }

@@ -81,9 +81,14 @@
 }
 
 .dnum--critical {
-  background: linear-gradient(180deg, #fff0a8 0%, #f2c21e 100%);
+  color: #fff6bc;
+  background: linear-gradient(180deg, #fff6bc 0%, #f5c624 100%);
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 1px #0d0a04) drop-shadow(0 1px 0 #0d0a04) drop-shadow(1px 0 0 #0d0a04)
+    drop-shadow(-1px 0 0 #0d0a04) drop-shadow(0 -1px 0 #0d0a04) drop-shadow(0 2px 4px rgba(10, 6, 2, 0.78))
+    drop-shadow(0 0 7px rgba(246, 206, 72, 0.48));
 }
 .dnum--heal {
   background: linear-gradient(180deg, #8be8b0 0%, #3fa870 100%);
@@ -96,20 +101,37 @@
   background-clip: text;
 }
 .dnum--miss {
-  background: linear-gradient(180deg, #c8d4e4 0%, #8fa4bc 100%);
+  color: #e0ebf8;
+  background: linear-gradient(180deg, #e0ebf8 0%, #9ab0c8 100%);
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   font-style: normal;
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 1px #090c16) drop-shadow(0 1px 0 #090c16) drop-shadow(1px 0 0 #090c16)
+    drop-shadow(-1px 0 0 #090c16) drop-shadow(0 -1px 0 #090c16) drop-shadow(0 2px 4px rgba(4, 8, 18, 0.82));
 }
 .dnum--immune {
-  color: #6c7b90;
-  background: none;
-  -webkit-text-fill-color: #6c7b90;
-  font-style: normal;
-}
-.dnum--absorbed {
-  background: linear-gradient(180deg, #c8d4e4 0%, #8fa4bc 100%);
+  color: #dce8f6;
+  background: linear-gradient(180deg, #dce8f6 0%, #94abc4 100%);
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   font-style: normal;
+  letter-spacing: 0.05em;
+  filter: drop-shadow(0 0 1px #090c16) drop-shadow(0 1px 0 #090c16) drop-shadow(1px 0 0 #090c16)
+    drop-shadow(-1px 0 0 #090c16) drop-shadow(0 -1px 0 #090c16) drop-shadow(0 2px 4px rgba(4, 8, 18, 0.85))
+    drop-shadow(0 0 6px rgba(188, 218, 248, 0.36));
+}
+.dnum--absorbed {
+  color: #b6ffe0;
+  background: linear-gradient(180deg, #b6ffe0 0%, #52d49e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 1px #071410) drop-shadow(0 1px 0 #071410) drop-shadow(1px 0 0 #071410)
+    drop-shadow(-1px 0 0 #071410) drop-shadow(0 -1px 0 #071410) drop-shadow(0 2px 4px rgba(3, 14, 10, 0.82))
+    drop-shadow(0 0 6px rgba(102, 236, 178, 0.42));
 }

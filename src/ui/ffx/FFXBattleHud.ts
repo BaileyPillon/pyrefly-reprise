@@ -44,7 +44,7 @@ import { fitGroupLabel } from './groupLabelFit.ts';
 import { clipOffStack, commandRowBoxes } from './bracketClip.ts';
 import { clearHandOfCards } from './handClear.ts';
 import { publishOdHang } from './odHang.ts';
-import { FfxTargetPlate } from './targetPlateFfx.ts';
+import { FfxTargetPlate, buildFfxTargetMeta, type FfxTargetPlateMeta } from './targetPlateFfx.ts';
 import { TriggerPrompt } from './TriggerPrompt.ts';
 import { AirshipOrders } from './AirshipOrders.ts';
 import { AirshipOrderWidget } from './AirshipOrderWidget.ts';
@@ -283,6 +283,8 @@ export class FFXBattleHud implements HudPort {
   });
 
   private lastState: BattleState | null = null;
+  private targetingCmd: AvailableCommand | null = null;
+  private targetingActorId: CombatantId | null = null;
   /** Whoever's `turn-start`/`action-start` fired most recently, for the message banner's name slab. `message` events carry no actor of their own. */
   private currentActorId: CombatantId | null = null;
   /** Who the last `minigame-request` named: the actor on the Overdrive plate (PR-0128). */
@@ -622,6 +624,8 @@ export class FFXBattleHud implements HudPort {
     // document and does not follow the decision (it never reads the advisor).
     this.advisorDecisionSeq++;
     if (this.lastState) this.advisor.showDecision(actorId, commands, this.lastState);
+    this.targetingCmd = null;
+    this.targetingActorId = actorId;
     try {
       // Evrae only: the orders fold into one row (`AirshipOrders`); elsewhere `commands` as is.
       return await this.airship.choose(commands, this.lastState, (menuCommands) => this.commandMenu.open({
@@ -642,9 +646,14 @@ export class FFXBattleHud implements HudPort {
         onSelection: (sel) => this.applySelection(sel),
         letterTagOf: (id) => this.letterTagOf(id),
         // fb-0929: a Zombie ally says so, and what a restorative will do to it (`zombieTargetNote.ts`).
-        targetNoteOf: (id, cmd) => zombieTargetNote(this.lastState, actorId, id, cmd) ?? this.targetNoteOf(id, cmd),
+        targetNoteOf: (id, cmd) => {
+          this.targetingCmd = cmd;
+          return zombieTargetNote(this.lastState, actorId, id, cmd) ?? this.targetNoteOf(id, cmd);
+        },
       }));
     } finally {
+      this.targetingCmd = null;
+      this.targetingActorId = null;
       this.advisor.clearDecision();
       this.advisorDecisionSeq++;
     }
@@ -927,6 +936,15 @@ export class FFXBattleHud implements HudPort {
     if (text) this.infoEl.querySelector('[data-role="text"]')!.textContent = text;
   }
 
+  private targetPlateMeta(sel: CursorSelection): FfxTargetPlateMeta | null {
+    if (sel.mode !== 'single' || sel.ids.length !== 1) return null;
+    const id = sel.activeId ?? sel.ids[0];
+    const target = id ? this.lastState?.combatants[id] : undefined;
+    if (!target) return null;
+    const actor = this.targetingActorId ? (this.lastState?.combatants[this.targetingActorId] ?? null) : null;
+    return buildFfxTargetMeta(target, this.sensorPanel.isScanned(target.id), this.targetingCmd, actor);
+  }
+
   private nameOf(id: CombatantId): string {
     return this.lastState?.combatants[id]?.name ?? id;
   }
@@ -986,7 +1004,8 @@ export class FFXBattleHud implements HudPort {
   private applySelection(sel: CursorSelection | null): void {
     const ids = new Set(sel?.ids ?? []);
     const kind = sel?.kind ?? 'enemy';
-    this.targetPlate.show(sel ? sel.ids.map((id) => this.nameOf(id)) : null); // PR-0031: ON since D-249
+    if (!sel) this.targetingCmd = null;
+    this.targetPlate.show(sel ? sel.ids.map((id) => this.nameOf(id)) : null, sel ? this.targetPlateMeta(sel) : null); // PR-0031: ON since D-249
 
     // The same panel set the field measures against also decides which side of
     // the figure the name plate hangs off, so the plate can never be printed

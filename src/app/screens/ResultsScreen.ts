@@ -8,6 +8,7 @@ import { demoDefeatPanel } from '../demo/demoDefeat.ts';
 import type { ControlsHint } from '../../ui/common/ControlsHint.ts';
 import type { InputSnapshot } from '../Input.ts';
 import { audio } from '../../audio/index.ts';
+import { biomeForChapterId } from '../../audio/SpiraAmbience.ts';
 import { NO_FLOW, startFlow, type FlowHandle } from '../../audio/sfxV2/flowSlots.ts';
 import { voice } from '../../audio/voice/index.ts';
 import type { BattleResult } from '../../battle/common/types.ts';
@@ -136,6 +137,7 @@ export class ResultsScreen extends Screen {
     this.refresh();
     this.demoHint = mountDemoResultsHint(this.root, this.victory);
     audio.playSfx(this.victory && !this.silent ? 'menu-open' : 'menu-close');
+    const biome = biomeForChapterId(this.opts.chapterId); if (biome !== 'silent') audio.setSpiraAmbience?.(biome);
     if (this.victory && !this.silent) this.tally = startFlow(audio, this.gameId, 'results-count');
     void this.app.fade('clear', 400);
   }
@@ -242,6 +244,7 @@ export class ResultsScreen extends Screen {
   }
 
   override update(dt: number): void {
+    const biome = biomeForChapterId(this.opts.chapterId); if (!this.dismissed && biome !== 'silent' && audio.spiraAmbience && audio.spiraAmbience !== biome) audio.setSpiraAmbience?.(biome);
     this.victory3d?.backdrop.update(dt, document.documentElement.classList.contains('reduce-motion'));
     if (this.dismissed || this.silent) return;
     if (this.revealMs < COUNT_UP_MS) {

@@ -23,6 +23,8 @@ import { prepTipFor } from '../../data/chapter-prep-tips.ts';
 import { ART_INDEX_CACHE, loadArtManifest, manifestKnowsAssetNow, pause2xUrlFor, pauseStemOf } from '../../engine/ArtManifest.ts';
 import { sidecarUrlOf } from '../../engine/ArtShipped.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
+import { flagshipNumeralFor } from '../../app/screens/frontend/chapterGrid.ts';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { escapeHtml } from './html.ts';
 import { formatPlayTime, type EncounterProgress, type ObjectiveStatus } from './chapterObjectives.ts';
 import { chapterLostOnce, shownObjectiveLabel } from './objectiveReveal.ts';
@@ -376,8 +378,9 @@ export function wireImageFallbacks(root: ParentNode): void {
 
 /** `FFX · I` — the game label and chapter numeral, as the dossier's eyebrow. */
 export function eyebrowHtml(meta: ChapterMeta): string {
+  const numeral = (!classic2dForced() && flagshipNumeralFor(meta.id)) || meta.numeral;
   return `<span class="cpanel__game">${escapeHtml(meta.gameLabel)}</span><span class="cpanel__dot">&middot;</span><span class="cpanel__numeral">${escapeHtml(
-    meta.numeral,
+    numeral,
   )}</span>`;
 }
 

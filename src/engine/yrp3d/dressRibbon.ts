@@ -32,6 +32,12 @@ import type { Girl } from './dress.ts';
 /** Default total duration of one Garment Grid Dressphere swap ribbon vortex (seconds). */
 export const DRESS_RIBBON_DURATION_SEC = 1.1;
 
+/** Tuned radial/axial segment count for cached Dressphere ribbon helices (60 FPS locked). */
+export const DRESS_RIBBON_HELIX_SEGMENTS = 36;
+
+/** Fixed pooled slot count (Yuna, Rikku, Paine can all swap concurrently with zero allocations). */
+export const DRESS_RIBBON_POOL_SIZE = 3;
+
 const HEROINE_COLORS: Readonly<Record<Girl, readonly [number, number]>> = {
   yuna: [0x6ce8ff, 0xffa8e6],
   rikku: [0xffe066, 0x6ef5c8],
@@ -182,7 +188,7 @@ const CROWN_RING_FRAG = /* glsl */ `
   }
 `;
 
-/** Build a smooth helical silk ribbon `BufferGeometry` spiraling around Y from `0.06` up to `height * 1.08`. */
+/** Build a smooth unit-height helical silk ribbon `BufferGeometry` spiraling around Y from `0` up to `height`. */
 function createHelixRibbonGeometry(
   radiusBottom: number,
   radiusTop: number,
@@ -190,7 +196,7 @@ function createHelixRibbonGeometry(
   turns: number,
   ribbonWidth: number,
   phaseOffset: number,
-  segments = 64,
+  segments = DRESS_RIBBON_HELIX_SEGMENTS,
 ): BufferGeometry {
   const positions = new Float32Array((segments + 1) * 2 * 3);
   const uvs = new Float32Array((segments + 1) * 2 * 2);
@@ -201,7 +207,7 @@ function createHelixRibbonGeometry(
     const angle = phaseOffset + t * turns * Math.PI * 2;
     const waist = 1.0 - 0.14 * Math.sin(t * Math.PI);
     const r = (radiusBottom + (radiusTop - radiusBottom) * t) * waist;
-    const y = 0.06 + t * height;
+    const y = t * height;
     const taper = Math.sin(t * Math.PI);
     const halfW = ribbonWidth * (0.28 + 0.72 * taper) * 0.5;
     const cosA = Math.cos(angle);
@@ -246,142 +252,311 @@ function createHelixRibbonGeometry(
   return geo;
 }
 
-interface ActiveRibbonBurst {
+interface CachedRibbonGeometries {
+  readonly grid: PlaneGeometry;
+  readonly helices: readonly [BufferGeometry, BufferGeometry];
+  readonly crown: TorusGeometry;
+}
+
+interface PooledRibbonSlot {
   readonly group: Group;
-  readonly anchor: Object3D;
   readonly ribbonPivot: Group;
   readonly crownRing: Mesh;
-  readonly geometries: BufferGeometry[];
-  readonly materials: ShaderMaterial[];
-  readonly height: number;
-  readonly duration: number;
+  readonly gridMat: ShaderMaterial;
+  readonly helixMatA: ShaderMaterial;
+  readonly helixMatB: ShaderMaterial;
+  readonly crownMat: ShaderMaterial;
+  readonly materials: readonly [ShaderMaterial, ShaderMaterial, ShaderMaterial, ShaderMaterial];
+  active: boolean;
+  anchor: Object3D | null;
+  height: number;
+  duration: number;
   age: number;
+  seq: number;
+}
+
+const HELIX_SPECS = [
+  { rBot: 0.72, rTop: 0.56, turns: 2.35, width: 0.11, phase: 0, swapColors: false },
+  { rBot: 0.58, rTop: 0.78, turns: 2.05, width: 0.08, phase: Math.PI, swapColors: true },
+] as const;
+
+function makeGridMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader: GARMENT_GRID_VERT,
+    fragmentShader: GARMENT_GRID_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: {
+      uProgress: { value: 0 },
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uColorA: { value: new Color(0x6ce8ff) },
+      uColorB: { value: new Color(0xffa8e6) },
+    },
+  });
+}
+
+function makeHelixMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader: RIBBON_HELIX_VERT,
+    fragmentShader: RIBBON_HELIX_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: {
+      uProgress: { value: 0 },
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uColorA: { value: new Color(0x6ce8ff) },
+      uColorB: { value: new Color(0xffa8e6) },
+    },
+  });
+}
+
+function makeCrownMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader: CROWN_RING_VERT,
+    fragmentShader: CROWN_RING_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: {
+      uProgress: { value: 0 },
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uColorA: { value: new Color(0x6ce8ff) },
+      uColorB: { value: new Color(0xffa8e6) },
+    },
+  });
+}
+
+export interface DressRibbonPrewarmHandle {
+  readonly group: Group;
+  /** Advance boot warmup frame counter; hides after 2 rendered frames once D3D11/WebGL has compiled all 3 programs. */
+  tick(): void;
+  dispose(): void;
+}
+
+/**
+ * Tiny zero-texture boot pre-warm group carrying the exact 3 `DressRibbonSystem` shader programs
+ * (`GARMENT_GRID`, `RIBBON_HELIX`, `CROWN_RING`) at sub-pixel scale and near-zero alpha so ANGLE/D3D11
+ * compiles & caches every ribbon pipeline on stage boot rather than stalling Swap 1 mid-battle.
+ */
+export function createDressRibbonPrewarmGroup(): DressRibbonPrewarmHandle {
+  const group = new Group();
+  group.name = 'yrp-dress-ribbon-prewarm';
+  group.position.set(0, 1.2, -1.5);
+  group.scale.setScalar(0.0001);
+
+  const geo = new PlaneGeometry(0.1, 0.1);
+  const gridMat = makeGridMaterial();
+  const helixMat = makeHelixMaterial();
+  const crownMat = makeCrownMaterial();
+  for (const m of [gridMat, helixMat, crownMat]) {
+    m.uniforms['uProgress']!.value = 0.5;
+    m.uniforms['uTime']!.value = 0.25;
+    m.uniforms['uIntensity']!.value = 0.0001;
+  }
+
+  for (const m of [gridMat, helixMat, crownMat]) {
+    const probe = new Mesh(geo, m);
+    probe.frustumCulled = false;
+    group.add(probe);
+  }
+
+  let framesLeft = 2;
+  return {
+    group,
+    tick(): void {
+      if (framesLeft > 0) {
+        framesLeft--;
+        if (framesLeft === 0) group.visible = false;
+      }
+    },
+    dispose(): void {
+      geo.dispose();
+      gridMat.dispose();
+      helixMat.dispose();
+      crownMat.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
 }
 
 /**
  * Manages active 3D Garment Grid Dressphere Swap Ribbon Vortices for `YrpSkin`.
- * Pure procedural geometry & shaders — zero GPU textures allocated or leaked.
+ * Pools & reuses both unit geometries AND pre-built `ShaderMaterial`s across all swaps
+ * (zero per-swap `new ShaderMaterial` / `new BufferGeometry` / `dispose` churn; zero GPU textures).
  */
 export class DressRibbonSystem {
-  private readonly bursts: ActiveRibbonBurst[] = [];
+  private readonly pool: PooledRibbonSlot[] = [];
   private readonly worldPos = new Vector3();
+  private cachedGeos: CachedRibbonGeometries | null = null;
+  private poolHost: Object3D | null = null;
+  private spawnSeq = 0;
 
   /** Active burst count (read by unit tests). */
   get activeCount(): number {
-    return this.bursts.length;
+    let count = 0;
+    for (const slot of this.pool) {
+      if (slot.active) count++;
+    }
+    return count;
   }
 
-  /**
-   * Spawn a 1.1s luminous 3D Garment Grid Ring & Prismatic Ribbon Helix centered on `anchor`
-   * (the heroine's `PaintedActor`), parented under `host` (the scene's root group).
-   */
-  spawn(host: Object3D, anchor: Object3D, girl: Girl, height = 1.9, soft = false): void {
-    const [hexA, hexB] = HEROINE_COLORS[girl];
-    const colA = new Color(hexA);
-    const colB = new Color(hexB);
-    const intensity = soft ? 0.45 : 1.0;
-    const h = Number.isFinite(height) && height > 0.5 ? height : 1.9;
+  /** Number of cached shared unit geometries currently allocated (`0` before first spawn/prewarm or after `dispose()`, `4` while warm). */
+  get cachedGeometryCount(): number {
+    return this.cachedGeos ? 4 : 0;
+  }
 
+  /** Number of pre-built pooled ribbon slots currently allocated (`0` before warm or after `dispose()`, `DRESS_RIBBON_POOL_SIZE` while warm). */
+  get pooledSlotCount(): number {
+    return this.pool.length;
+  }
+
+  /** Number of pooled `ShaderMaterial` instances reused across swaps (`0` before warm/after `dispose()`, `DRESS_RIBBON_POOL_SIZE * 4` while warm). */
+  get pooledMaterialCount(): number {
+    return this.pool.length * 4;
+  }
+
+  private ensureGeometries(): CachedRibbonGeometries {
+    if (this.cachedGeos) return this.cachedGeos;
+    const grid = new PlaneGeometry(2.35, 2.35);
+    const h0 = HELIX_SPECS[0];
+    const h1 = HELIX_SPECS[1];
+    const helixA = createHelixRibbonGeometry(h0.rBot, h0.rTop, 1.0, h0.turns, h0.width, h0.phase, DRESS_RIBBON_HELIX_SEGMENTS);
+    const helixB = createHelixRibbonGeometry(h1.rBot, h1.rTop, 1.0, h1.turns, h1.width, h1.phase, DRESS_RIBBON_HELIX_SEGMENTS);
+    const crown = new TorusGeometry(0.74, 0.022, 8, DRESS_RIBBON_HELIX_SEGMENTS);
+    this.cachedGeos = { grid, helices: [helixA, helixB], crown };
+    return this.cachedGeos;
+  }
+
+  private createSlot(geos: CachedRibbonGeometries, index: number): PooledRibbonSlot {
     const group = new Group();
-    group.name = `yrp-dress-ribbon:${girl}`;
-    const geometries: BufferGeometry[] = [];
-    const materials: ShaderMaterial[] = [];
+    group.name = `yrp-dress-ribbon:slot-${index}`;
+    group.visible = false;
 
-    // 1. Grounded Garment Grid Hex-Node Floor Ring
-    const gridGeo = new PlaneGeometry(2.35, 2.35);
-    const gridMat = new ShaderMaterial({
-      vertexShader: GARMENT_GRID_VERT,
-      fragmentShader: GARMENT_GRID_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      side: DoubleSide,
-      uniforms: {
-        uProgress: { value: 0 },
-        uTime: { value: 0 },
-        uIntensity: { value: intensity },
-        uColorA: { value: colA.clone() },
-        uColorB: { value: colB.clone() },
-      },
-    });
-    const gridMesh = new Mesh(gridGeo, gridMat);
+    const gridMat = makeGridMaterial();
+    const gridMesh = new Mesh(geos.grid, gridMat);
     gridMesh.rotation.x = -Math.PI / 2;
     gridMesh.position.y = 0.035;
     gridMesh.renderOrder = 6;
     group.add(gridMesh);
-    geometries.push(gridGeo);
-    materials.push(gridMat);
 
-    // 2. Twin Counter-Spiraling Prismatic Silk Ribbon Helices
     const ribbonPivot = new Group();
-    const helixSpecs = [
-      { rBot: 0.72, rTop: 0.56, turns: 2.35, width: 0.22, phase: 0, swapColors: false },
-      { rBot: 0.58, rTop: 0.78, turns: 2.05, width: 0.16, phase: Math.PI, swapColors: true },
-    ];
-    for (const hs of helixSpecs) {
-      const rGeo = createHelixRibbonGeometry(hs.rBot, hs.rTop, h * 1.06, hs.turns, hs.width, hs.phase);
-      const rMat = new ShaderMaterial({
-        vertexShader: RIBBON_HELIX_VERT,
-        fragmentShader: RIBBON_HELIX_FRAG,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        side: DoubleSide,
-        uniforms: {
-          uProgress: { value: 0 },
-          uTime: { value: 0 },
-          uIntensity: { value: intensity },
-          uColorA: { value: (hs.swapColors ? colB : colA).clone() },
-          uColorB: { value: (hs.swapColors ? colA : colB).clone() },
-        },
-      });
-      const rMesh = new Mesh(rGeo, rMat);
-      rMesh.renderOrder = 7;
-      ribbonPivot.add(rMesh);
-      geometries.push(rGeo);
-      materials.push(rMat);
-    }
+    ribbonPivot.position.y = 0.06;
+    const helixMatA = makeHelixMaterial();
+    const helixMeshA = new Mesh(geos.helices[0], helixMatA);
+    helixMeshA.renderOrder = 7;
+    const helixMatB = makeHelixMaterial();
+    const helixMeshB = new Mesh(geos.helices[1], helixMatB);
+    helixMeshB.renderOrder = 7;
+    ribbonPivot.add(helixMeshA, helixMeshB);
     group.add(ribbonPivot);
 
-    // 3. Ascending Prism Crown Ring sweeping from boots to shoulders
-    const crownGeo = new TorusGeometry(0.74, 0.022, 8, 56);
-    const crownMat = new ShaderMaterial({
-      vertexShader: CROWN_RING_VERT,
-      fragmentShader: CROWN_RING_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      side: DoubleSide,
-      uniforms: {
-        uProgress: { value: 0 },
-        uTime: { value: 0 },
-        uIntensity: { value: intensity },
-        uColorA: { value: colA.clone() },
-        uColorB: { value: colB.clone() },
-      },
-    });
-    const crownRing = new Mesh(crownGeo, crownMat);
+    const crownMat = makeCrownMaterial();
+    const crownRing = new Mesh(geos.crown, crownMat);
     crownRing.rotation.x = Math.PI / 2;
     crownRing.position.y = 0.06;
     crownRing.renderOrder = 8;
     group.add(crownRing);
-    geometries.push(crownGeo);
-    materials.push(crownMat);
 
-    this.syncAnchorPosition(group, host, anchor);
-    host.add(group);
-
-    this.bursts.push({
+    return {
       group,
-      anchor,
       ribbonPivot,
       crownRing,
-      geometries,
-      materials,
-      height: h,
+      gridMat,
+      helixMatA,
+      helixMatB,
+      crownMat,
+      materials: [gridMat, helixMatA, helixMatB, crownMat],
+      active: false,
+      anchor: null,
+      height: 1.9,
       duration: DRESS_RIBBON_DURATION_SEC,
       age: 0,
-    });
+      seq: 0,
+    };
+  }
+
+  /** Pre-allocate & mount the fixed slot pool onto `host` so swaps perform zero material or geometry allocations. */
+  prewarm(host: Object3D): void {
+    const geos = this.ensureGeometries();
+    if (this.pool.length === 0) {
+      for (let i = 0; i < DRESS_RIBBON_POOL_SIZE; i++) {
+        const slot = this.createSlot(geos, i);
+        host.add(slot.group);
+        this.pool.push(slot);
+      }
+      this.poolHost = host;
+    } else if (this.poolHost !== host) {
+      for (const slot of this.pool) {
+        slot.group.removeFromParent();
+        host.add(slot.group);
+      }
+      this.poolHost = host;
+    }
+  }
+
+  private acquireSlot(host: Object3D): PooledRibbonSlot {
+    this.prewarm(host);
+    for (const slot of this.pool) {
+      if (!slot.active) return slot;
+    }
+    // All slots busy: recycle oldest active slot cleanly in place
+    let oldest = this.pool[0]!;
+    for (let i = 1; i < this.pool.length; i++) {
+      if (this.pool[i]!.seq < oldest.seq) oldest = this.pool[i]!;
+    }
+    return oldest;
+  }
+
+  /**
+   * Activate a pooled 1.1s luminous 3D Garment Grid Ring & Prismatic Ribbon Helix centered on `anchor`
+   * (the heroine's `PaintedActor`), parented under `host` (the scene's root group).
+   * Zero `ShaderMaterial` or `BufferGeometry` allocations on warm swaps!
+   */
+  spawn(host: Object3D, anchor: Object3D, girl: Girl, height = 1.9, soft = false): void {
+    const slot = this.acquireSlot(host);
+    const [hexA, hexB] = HEROINE_COLORS[girl];
+    const intensity = soft ? 0.45 : 1.0;
+    const h = Number.isFinite(height) && height > 0.5 ? height : 1.9;
+
+    slot.group.name = `yrp-dress-ribbon:${girl}`;
+    slot.ribbonPivot.rotation.y = 0;
+    slot.ribbonPivot.scale.set(1, h * 1.06, 1);
+    slot.crownRing.position.y = 0.06;
+    slot.crownRing.scale.setScalar(1);
+
+    // Update all 4 pooled ShaderMaterials in place (zero allocations!)
+    (slot.gridMat.uniforms['uColorA']!.value as Color).setHex(hexA);
+    (slot.gridMat.uniforms['uColorB']!.value as Color).setHex(hexB);
+    (slot.helixMatA.uniforms['uColorA']!.value as Color).setHex(hexA);
+    (slot.helixMatA.uniforms['uColorB']!.value as Color).setHex(hexB);
+    (slot.helixMatB.uniforms['uColorA']!.value as Color).setHex(hexB);
+    (slot.helixMatB.uniforms['uColorB']!.value as Color).setHex(hexA);
+    (slot.crownMat.uniforms['uColorA']!.value as Color).setHex(hexA);
+    (slot.crownMat.uniforms['uColorB']!.value as Color).setHex(hexB);
+
+    for (const mat of slot.materials) {
+      mat.uniforms['uProgress']!.value = 0;
+      mat.uniforms['uTime']!.value = 0;
+      mat.uniforms['uIntensity']!.value = intensity;
+    }
+
+    slot.anchor = anchor;
+    slot.height = h;
+    slot.duration = DRESS_RIBBON_DURATION_SEC;
+    slot.age = 0;
+    slot.seq = ++this.spawnSeq;
+    slot.active = true;
+    slot.group.visible = true;
+    this.syncAnchorPosition(slot.group, host, anchor);
   }
 
   private syncAnchorPosition(group: Group, host: Object3D, anchor: Object3D): void {
@@ -392,47 +567,56 @@ export class DressRibbonSystem {
     group.position.set(this.worldPos.x, 0, this.worldPos.z);
   }
 
-  /** Advance all active ribbon vortices and dispose any that finished their 1.1s lifespan. */
+  /** Advance all active pooled ribbon vortices and hide any that finished their 1.1s lifespan (zero disposal churn). */
   update(dt: number): void {
-    if (this.bursts.length === 0) return;
+    if (this.pool.length === 0) return;
     const step = Math.max(0, dt);
 
-    for (let i = this.bursts.length - 1; i >= 0; i--) {
-      const b = this.bursts[i]!;
-      b.age += step;
-      if (b.age >= b.duration) {
-        this.disposeBurst(b);
-        this.bursts.splice(i, 1);
+    for (const slot of this.pool) {
+      if (!slot.active) continue;
+      slot.age += step;
+      if (slot.age >= slot.duration) {
+        slot.active = false;
+        slot.anchor = null;
+        slot.group.visible = false;
         continue;
       }
 
-      const u = Math.min(1, b.age / b.duration);
-      if (b.group.parent) {
-        this.syncAnchorPosition(b.group, b.group.parent, b.anchor);
+      const u = Math.min(1, slot.age / slot.duration);
+      if (slot.group.parent && slot.anchor) {
+        this.syncAnchorPosition(slot.group, slot.group.parent, slot.anchor);
       }
 
-      b.ribbonPivot.rotation.y += step * (5.2 - u * 1.8);
+      slot.ribbonPivot.rotation.y += step * (5.2 - u * 1.8);
       const sweepEase = 1 - Math.pow(1 - Math.min(1, u / 0.82), 2.2);
-      b.crownRing.position.y = 0.06 + sweepEase * b.height * 1.04;
+      slot.crownRing.position.y = 0.06 + sweepEase * slot.height * 1.04;
       const crownScale = 1.0 + Math.sin(u * Math.PI) * 0.16;
-      b.crownRing.scale.setScalar(crownScale);
+      slot.crownRing.scale.setScalar(crownScale);
 
-      for (const mat of b.materials) {
+      for (const mat of slot.materials) {
         mat.uniforms['uProgress']!.value = u;
-        mat.uniforms['uTime']!.value = b.age;
+        mat.uniforms['uTime']!.value = slot.age;
       }
     }
   }
 
-  private disposeBurst(b: ActiveRibbonBurst): void {
-    b.group.removeFromParent();
-    for (const g of b.geometries) g.dispose();
-    for (const m of b.materials) m.dispose();
-  }
-
-  /** Dispose all active bursts immediately (called by `YrpSkin.dispose()`). */
+  /** Dispose all pooled materials, slots, and cached unit geometries cleanly (called by `YrpSkin.dispose()`). */
   dispose(): void {
-    for (const b of this.bursts) this.disposeBurst(b);
-    this.bursts.length = 0;
+    for (const slot of this.pool) {
+      slot.active = false;
+      slot.anchor = null;
+      slot.group.visible = false;
+      slot.group.removeFromParent();
+      for (const m of slot.materials) m.dispose();
+    }
+    this.pool.length = 0;
+    this.poolHost = null;
+    if (this.cachedGeos) {
+      this.cachedGeos.grid.dispose();
+      this.cachedGeos.helices[0].dispose();
+      this.cachedGeos.helices[1].dispose();
+      this.cachedGeos.crown.dispose();
+      this.cachedGeos = null;
+    }
   }
 }

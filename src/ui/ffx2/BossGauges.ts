@@ -73,6 +73,29 @@ function partRowHtml(c: AnyCombatant, revealed: boolean): string {
   </div>`;
 }
 
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
+
+function formPipsHtml(c: AnyCombatant): string {
+  const enemy = (c as { enemy?: { forms?: unknown[]; formIndex?: number } }).enemy;
+  const total = enemy?.forms?.length ?? 0;
+  if (total <= 1) return '';
+  const idx = Math.max(0, Math.min(total - 1, enemy?.formIndex ?? 0));
+  const pips = Array.from({ length: total }, (_, i) => {
+    const cls = i < idx ? 'done' : i === idx ? 'active' : 'next';
+    return `<i class="ffx2boss__pip ffx2boss__pip--${cls}">${ROMAN[i] ?? i + 1}</i>`;
+  }).join('');
+  return `<span class="ffx2boss__pips" aria-label="Phase ${idx + 1} of ${total}">${pips}</span>`;
+}
+
+function countdownBadgeHtml(state: BattleState, c: AnyCombatant, topLevelCount: number): string {
+  const cd = state.flags?.['bahamutCountdown'];
+  if (typeof cd !== 'number' || cd <= 0) return '';
+  const matches = c.id.includes('bahamut') || c.flags.isBoss || topLevelCount === 1;
+  if (!matches) return '';
+  const tone = cd <= 2 ? 'crisis' : 'warn';
+  return `<span class="ffx2boss__countdown ffx2boss__countdown--${tone}" data-role="boss-countdown">MEGA FLARE · ${cd}</span>`;
+}
+
 /**
  * One `.ig-bosshp` block per top-level enemy, each carrying its own parts.
  *
@@ -98,8 +121,8 @@ export function enemyGaugesHtml(
     parts.set(owner, list);
   }
 
-  return all
-    .filter((c) => !c.flags.isPart)
+  const topLevel = all.filter((c) => !c.flags.isPart);
+  return topLevel
     .map((c) => {
       const charge = opts.charging.get(c.id);
       const pip = charge
@@ -110,9 +133,9 @@ export function enemyGaugesHtml(
         .join('');
       return `<div class="ig-bosshp" data-actor-id="${c.id}">
         <div class="ffx2boss__head">
-          <div class="ig-bosshp__name">${escape(c.name)}</div>
+          <div class="ig-bosshp__name">${escape(c.name)}</div>${formPipsHtml(c)}
           ${trackHtml(pct(c.hp, c.stats.maxHp))}
-          ${numeralsHtml(c, opts.revealed.has(c.id))}${pip}
+          ${numeralsHtml(c, opts.revealed.has(c.id))}${countdownBadgeHtml(state, c, topLevel.length)}${pip}
         </div>
         ${ffx2BossTabHtml(c)}
         ${own ? `<div class="ffx2boss__parts">${own}</div>` : ''}

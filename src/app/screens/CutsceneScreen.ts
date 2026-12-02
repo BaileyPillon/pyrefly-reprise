@@ -24,6 +24,7 @@ import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/ind
 import { setPauseMusic } from '../../ui/common/pauseMusic.ts';
 import { readSetting } from '../SaveData.ts';
 import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
+import { flagshipNumeralFor } from './frontend/chapterGrid.ts';
 import { has3dCutsceneStage, Spira3dCutsceneStage } from '../../engine/spira3d/Spira3dCutsceneStage.ts';
 import { PauseScreen } from './PauseScreen.ts';
 import { createPauseKeyLatch, type PauseKeyLatch } from './pause/keys.ts';
@@ -226,9 +227,9 @@ export class CutsceneScreen extends Screen {
     if (chapter) {
       this.eyebrowEl = document.createElement('div');
       this.eyebrowEl.className = 'cutscene__eyebrow';
-      this.eyebrowEl.innerHTML = `<span class="cutscene__eyebrow-rule"></span><span class="cutscene__eyebrow-label">${chapterLabel(
-        chapter,
-      )} &middot; ${escapeHtml(chapter.location.toUpperCase())}</span>`;
+      const flagshipNum = !classic2dForced() ? flagshipNumeralFor(chapter.id) : undefined;
+      const label = flagshipNum ? `CHAPTER ${flagshipNum}` : chapterLabel(chapter);
+      this.eyebrowEl.innerHTML = `<span class="cutscene__eyebrow-rule"></span><span class="cutscene__eyebrow-label">${label} &middot; ${escapeHtml(chapter.location.toUpperCase())}</span>`;
       this.root.appendChild(this.eyebrowEl);
     }
 

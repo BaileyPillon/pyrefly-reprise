@@ -19,8 +19,10 @@ import {
   AnimationClip,
   AnimationMixer,
   Box3,
+  BoxGeometry,
   CircleGeometry,
   Color,
+  ConeGeometry,
   DataTexture,
   DirectionalLight,
   DoubleSide,
@@ -839,33 +841,668 @@ class SpiraAnimatedModel {
   }
 }
 
-function makeSpiritCore(colorHex: number, height: number): { root: Group; update(t: number): void; dispose(): void } {
+export interface MortiorchisVisualState {
+  readonly stage: 0 | 1 | 2;
+  readonly coreScale: number;
+  readonly spinSpeed: number;
+  readonly ringSpread: number;
+  readonly flareColorHex: number;
+  readonly glowOpacity: number;
+  readonly lightIntensity: number;
+}
+
+/** Resolve Mortiorchis multi-ring spectral halo core escalation across `spiraMortiorchisCharge` (`0 | 1 | 2`). */
+export function computeMortiorchisVisualState(chargeStage: unknown): MortiorchisVisualState {
+  const s = typeof chargeStage === 'number' && Number.isFinite(chargeStage) ? Math.floor(chargeStage) : 0;
+  if (s >= 2) {
+    return {
+      stage: 2,
+      coreScale: 1.48,
+      spinSpeed: 4.1,
+      ringSpread: 1.38,
+      flareColorHex: 0xff2f66,
+      glowOpacity: 0.96,
+      lightIntensity: 8.2,
+    };
+  }
+  if (s === 1) {
+    return {
+      stage: 1,
+      coreScale: 1.24,
+      spinSpeed: 2.35,
+      ringSpread: 1.18,
+      flareColorHex: 0xd94cff,
+      glowOpacity: 0.84,
+      lightIntensity: 5.4,
+    };
+  }
+  return {
+    stage: 0,
+    coreScale: 1.0,
+    spinSpeed: 1.15,
+    ringSpread: 1.0,
+    flareColorHex: 0xb670ff,
+    glowOpacity: 0.68,
+    lightIntensity: 3.2,
+  };
+}
+
+export interface YunalescaFormVisualState {
+  readonly form: 0 | 1 | 2;
+  readonly liftY: number;
+  readonly scale: number;
+  readonly rimColorHex: number | null;
+  readonly fillColorHex: number | null;
+  readonly rimBoost: number;
+  readonly dreadHaloOpacity: number;
+  readonly dreadHaloScale: number;
+}
+
+/** Resolve Lady Yunalesca's 3D form staging across Forms I (`0`), II (`1`), and III (`2`). */
+export function computeYunalescaFormPose(formIndex: unknown): YunalescaFormVisualState {
+  const f = typeof formIndex === 'number' && Number.isFinite(formIndex) ? Math.floor(formIndex) : 0;
+  if (f >= 2) {
+    return {
+      form: 2,
+      liftY: 0.70,
+      scale: 1.14,
+      rimColorHex: 0xe23c7a,
+      fillColorHex: 0x7b2d68,
+      rimBoost: 1.48,
+      dreadHaloOpacity: 0.92,
+      dreadHaloScale: 1.28,
+    };
+  }
+  if (f === 1) {
+    return {
+      form: 1,
+      liftY: 0.35,
+      scale: 1.06,
+      rimColorHex: 0xb968ff,
+      fillColorHex: 0x8f58d6,
+      rimBoost: 1.24,
+      dreadHaloOpacity: 0.24,
+      dreadHaloScale: 1.04,
+    };
+  }
+  return {
+    form: 0,
+    liftY: 0,
+    scale: 1.0,
+    rimColorHex: null,
+    fillColorHex: null,
+    rimBoost: 1.0,
+    dreadHaloOpacity: 0,
+    dreadHaloScale: 1.0,
+  };
+}
+
+export interface BfaStagingVisualState {
+  readonly form: 0 | 1;
+  readonly swordActive: boolean;
+  readonly swordGlow: number;
+  readonly emberGlare: number;
+  readonly lightingShift: number;
+  readonly pagodaPulse: number;
+  readonly calmFactor: number;
+}
+
+/** Resolve Braska's Final Aeon Form II Jecht's Sword, Yu Pagoda pulse, and Tidus `Talk` dampening. */
+export function computeBfaStagingState(
+  formIndex: unknown,
+  bfaGauge: unknown,
+  talkPending: boolean,
+  talkCalmBlend = 0,
+): BfaStagingVisualState {
+  const isForm2 = typeof formIndex === 'number' && Number.isFinite(formIndex) && formIndex >= 1;
+  const gRaw = typeof bfaGauge === 'number' && Number.isFinite(bfaGauge) ? bfaGauge : 0;
+  const gaugeNorm = Math.max(0, Math.min(1, gRaw / 100));
+  const rawCalm = Number.isFinite(talkCalmBlend) ? Math.max(0, Math.min(1, talkCalmBlend)) : 0;
+  const calmFactor = talkPending ? Math.max(0.78, rawCalm) : rawCalm;
+  const baseGlare = isForm2 ? 1.0 : 0.32 + gaugeNorm * 0.48;
+  const emberGlare = Math.max(0.14, baseGlare * (1 - calmFactor * 0.68));
+  const swordGlow = isForm2 ? Math.max(0.28, (0.88 + gaugeNorm * 0.32) * (1 - calmFactor * 0.58)) : 0;
+  const lightingShift = isForm2 ? Math.max(0.22, 1.0 - calmFactor * 0.56) : 0;
+  const pagodaPulse = Math.max(0.18, (0.30 + gaugeNorm * 0.70) * (1 - calmFactor * 0.35));
+  return {
+    form: isForm2 ? 1 : 0,
+    swordActive: isForm2,
+    swordGlow,
+    emberGlare,
+    lightingShift,
+    pagodaPulse,
+    calmFactor,
+  };
+}
+
+interface SpiritCoreHandle {
+  readonly root: Group;
+  update(clock: number, dt: number, chargeStage?: number): void;
+  dispose(): void;
+}
+
+/** Multi-ring spectral Mortiorchis halo core that escalates spin, scale, and violet-crimson flare with charge (`0 -> 1 -> 2`). */
+function makeSpiritCore(colorHex: number, height: number): SpiritCoreHandle {
   const root = new Group();
-  const geo = new SphereGeometry(0.14, 16, 16);
-  const mat = new MeshBasicMaterial({
+  root.name = 'mortiorchis-spectral-halo-core';
+  const baseY = Math.max(1.65, height * 0.74);
+
+  const coreGeo = new SphereGeometry(0.28, 18, 18);
+  const coreMat = new MeshBasicMaterial({
     color: colorHex,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.82,
     blending: AdditiveBlending,
     depthWrite: false,
   });
-  const orb = new Mesh(geo, mat);
-  orb.position.y = Math.max(1.35, height * 0.62);
-  const light = new PointLight(colorHex, 2.2, 6);
-  light.position.copy(orb.position);
-  root.add(orb, light);
+  const coreOrb = new Mesh(coreGeo, coreMat);
+  coreOrb.position.y = baseY;
+
+  const auraGeo = new SphereGeometry(0.46, 16, 16);
+  const auraMat = new MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.36,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const auraShell = new Mesh(auraGeo, auraMat);
+  auraShell.position.y = baseY;
+
+  const innerRingGeo = new TorusGeometry(0.68, 0.036, 8, 40);
+  const innerRingMat = new MeshBasicMaterial({
+    color: 0xe6b4ff,
+    transparent: true,
+    opacity: 0.76,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const innerRing = new Mesh(innerRingGeo, innerRingMat);
+  innerRing.position.y = baseY;
+
+  const midRingGeo = new TorusGeometry(0.96, 0.028, 8, 44);
+  const midRingMat = new MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.68,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const midRing = new Mesh(midRingGeo, midRingMat);
+  midRing.position.y = baseY;
+
+  const outerRingGeo = new TorusGeometry(1.24, 0.022, 8, 44);
+  const outerRingMat = new MeshBasicMaterial({
+    color: 0xff5a8a,
+    transparent: true,
+    opacity: 0.42,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerRing = new Mesh(outerRingGeo, outerRingMat);
+  outerRing.position.y = baseY;
+
+  const light = new PointLight(colorHex, 3.2, 9.5, 1.45);
+  light.position.set(0, baseY, 0);
+  root.add(coreOrb, auraShell, innerRing, midRing, outerRing, light);
+
+  let spinAccum = 0;
+  let smoothScale = 1.0;
+  const flareCol = new Color(colorHex);
+  const baseCol = new Color(colorHex);
+  const hotCol = new Color(0xffd2ee);
+
   return {
     root,
-    update(t: number): void {
-      const s = 0.85 + Math.sin(t * 3.8) * 0.16;
-      orb.scale.setScalar(s);
-      orb.position.y = Math.max(1.35, height * 0.62) + Math.sin(t * 2.2) * 0.12;
-      light.position.copy(orb.position);
+    update(t: number, dt: number, chargeStage = 0): void {
+      const st = computeMortiorchisVisualState(chargeStage);
+      const step = Math.max(0, dt);
+      smoothScale += (st.coreScale - smoothScale) * (1 - Math.exp(-step * 5.0));
+      spinAccum += step * st.spinSpeed;
+
+      const hoverY = baseY + Math.sin(t * (2.2 + st.stage * 0.95)) * (0.12 + st.stage * 0.04);
+      const pulse = 0.88 + Math.sin(t * (3.8 + st.stage * 3.4)) * (0.12 + st.stage * 0.05);
+      flareCol.setHex(st.flareColorHex);
+
+      coreOrb.position.y = hoverY;
+      coreOrb.scale.setScalar(smoothScale * pulse);
+      coreMat.color.copy(flareCol).lerp(hotCol, st.stage === 2 ? 0.32 : 0.14);
+      coreMat.opacity = Math.min(0.98, st.glowOpacity);
+
+      auraShell.position.y = hoverY;
+      auraShell.scale.setScalar(smoothScale * (1.06 + 0.18 * pulse));
+      auraMat.color.copy(flareCol);
+      auraMat.opacity = 0.28 + st.stage * 0.16;
+
+      innerRing.position.y = hoverY;
+      innerRing.scale.setScalar(st.ringSpread * (0.94 + 0.08 * pulse));
+      innerRing.rotation.set(Math.PI * 0.36 + spinAccum * 0.65, spinAccum * 1.15, Math.sin(t * 1.9) * 0.3);
+      innerRingMat.color.copy(baseCol).lerp(flareCol, 0.55 + st.stage * 0.2);
+      innerRingMat.opacity = Math.min(0.95, 0.62 + st.stage * 0.16);
+
+      midRing.position.y = hoverY;
+      midRing.scale.setScalar(st.ringSpread * (0.96 + 0.1 * pulse));
+      midRing.rotation.set(Math.PI * 0.62 - spinAccum * 0.45, -spinAccum * 0.88, spinAccum * 0.42);
+      midRingMat.color.copy(flareCol);
+      midRingMat.opacity = Math.min(0.92, 0.52 + st.stage * 0.2);
+
+      outerRing.position.y = hoverY;
+      outerRing.scale.setScalar(st.ringSpread * (0.92 + 0.14 * pulse));
+      outerRing.rotation.set(Math.PI * 0.5 + Math.cos(t * 2.4) * 0.24, spinAccum * 0.52, -spinAccum * 1.25);
+      outerRingMat.color.copy(flareCol).lerp(hotCol, st.stage === 2 ? 0.25 : 0);
+      outerRingMat.opacity = st.stage === 0 ? 0.26 : st.stage === 1 ? 0.64 * pulse : 0.94 * pulse;
+
+      light.position.set(0, hoverY, 0);
+      light.color.copy(flareCol);
+      light.intensity = st.lightIntensity * pulse;
     },
     dispose(): void {
-      geo.dispose();
-      mat.dispose();
+      light.intensity = 0;
+      light.dispose();
+      coreGeo.dispose();
+      coreMat.dispose();
+      auraGeo.dispose();
+      auraMat.dispose();
+      innerRingGeo.dispose();
+      innerRingMat.dispose();
+      midRingGeo.dispose();
+      midRingMat.dispose();
+      outerRingGeo.dispose();
+      outerRingMat.dispose();
       root.removeFromParent();
+      root.clear();
+    },
+  };
+}
+
+/** Procedural pulsing Mega-Death dread halo ring for Lady Yunalesca Form II/III (zero textures). */
+function createYunalescaDreadHalo(): {
+  readonly group: Group;
+  update(clock: number, opacity: number, scale: number, pos: readonly [number, number, number], liftY: number): void;
+  dispose(): void;
+} {
+  const group = new Group();
+  group.name = 'yunalesca-dread-halo';
+  group.visible = false;
+
+  const outerGeo = new TorusGeometry(1.78, 0.056, 8, 48);
+  const outerMat = new MeshBasicMaterial({
+    color: 0xe63676,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerRing = new Mesh(outerGeo, outerMat);
+
+  const innerGeo = new TorusGeometry(1.24, 0.034, 8, 40);
+  const innerMat = new MeshBasicMaterial({
+    color: 0xb968ff,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const innerRing = new Mesh(innerGeo, innerMat);
+
+  const floorGeo = new TorusGeometry(2.15, 0.044, 8, 48);
+  const floorMat = new MeshBasicMaterial({
+    color: 0xc23c84,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const floorRing = new Mesh(floorGeo, floorMat);
+  floorRing.rotation.x = Math.PI / 2;
+
+  group.add(outerRing, innerRing, floorRing);
+
+  return {
+    group,
+    update(clock: number, opacity: number, scale: number, pos: readonly [number, number, number], liftY: number): void {
+      if (opacity < 0.01) {
+        group.visible = false;
+        return;
+      }
+      group.visible = true;
+      group.position.set(pos[0], pos[1], pos[2]);
+      const pulse = 0.84 + 0.16 * Math.sin(clock * 4.6);
+      const haloY = 2.65 + liftY;
+
+      outerRing.position.set(0.12, haloY, -0.35);
+      outerRing.scale.setScalar(scale * (0.94 + 0.08 * pulse));
+      outerRing.rotation.set(0.18 * Math.sin(clock * 1.4), -0.55 + Math.cos(clock * 0.9) * 0.14, clock * 1.1);
+      outerMat.opacity = Math.min(0.92, opacity * pulse);
+
+      innerRing.position.set(0.12, haloY, -0.32);
+      innerRing.scale.setScalar(scale * (0.92 + 0.1 * pulse));
+      innerRing.rotation.set(-0.22 * Math.cos(clock * 1.8), -0.55, -clock * 1.85);
+      innerMat.opacity = Math.min(0.88, opacity * 0.85 * pulse);
+
+      floorRing.position.set(0, 0.075, 0);
+      floorRing.scale.setScalar(scale * (0.96 + 0.06 * pulse));
+      floorRing.rotation.z = clock * 0.95;
+      floorMat.opacity = Math.min(0.72, opacity * 0.68 * pulse);
+    },
+    dispose(): void {
+      outerGeo.dispose();
+      outerMat.dispose();
+      innerGeo.dispose();
+      innerMat.dispose();
+      floorGeo.dispose();
+      floorMat.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
+
+/** Procedural blazing 3D Jecht's Sword + volcanic Sin-ember aura + Brotherhood Talk wave for Braska's Final Aeon (zero textures). */
+function createBfaVisualRig(): {
+  readonly group: Group;
+  update(
+    clock: number,
+    dt: number,
+    bfaPos: readonly [number, number, number] | null,
+    state: BfaStagingVisualState,
+    talkWaveProgress: number,
+  ): void;
+  dispose(): void;
+} {
+  const group = new Group();
+  group.name = 'bfa-form2-jecht-sword-rig';
+  group.visible = false;
+
+  // Monumental procedural Jecht's Sword anchored to BFA's right-hand silhouette
+  const swordGroup = new Group();
+  swordGroup.name = 'jecht-sword-3d';
+  const bladeGeo = new BoxGeometry(0.32, 3.35, 0.09);
+  const bladeMat = new MeshStandardMaterial({
+    color: 0x3b1b18,
+    emissive: 0xff5a1f,
+    emissiveIntensity: 1.6,
+    roughness: 0.32,
+    metalness: 0.78,
+  });
+  const blade = new Mesh(bladeGeo, bladeMat);
+  blade.position.set(0, 1.95, 0);
+
+  const tipGeo = new ConeGeometry(0.24, 0.85, 4);
+  const tip = new Mesh(tipGeo, bladeMat);
+  tip.rotation.y = Math.PI / 4;
+  tip.position.set(0, 4.02, 0);
+
+  const emberEdgeGeo = new BoxGeometry(0.42, 3.48, 0.045);
+  const emberEdgeMat = new MeshBasicMaterial({
+    color: 0xff8c32,
+    transparent: true,
+    opacity: 0.78,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const emberEdge = new Mesh(emberEdgeGeo, emberEdgeMat);
+  emberEdge.position.set(0, 2.0, 0);
+
+  const guardGeo = new BoxGeometry(0.88, 0.16, 0.24);
+  const guardMat = new MeshStandardMaterial({
+    color: 0x261414,
+    emissive: 0xd94218,
+    emissiveIntensity: 0.9,
+    roughness: 0.42,
+    metalness: 0.82,
+  });
+  const guard = new Mesh(guardGeo, guardMat);
+  guard.position.set(0, 0.25, 0);
+
+  const gripGeo = new BoxGeometry(0.14, 0.72, 0.14);
+  const grip = new Mesh(gripGeo, guardMat);
+  grip.position.set(0, -0.18, 0);
+
+  swordGroup.add(blade, tip, emberEdge, guard, grip);
+  swordGroup.position.set(-1.35, 1.35, 0.72);
+  swordGroup.rotation.set(0.24, -0.35, 0.42);
+
+  // Volcanic Sin-ember floor & shoulder halo rings
+  const emberFloorGeo = new TorusGeometry(2.15, 0.065, 8, 48);
+  const emberFloorMat = new MeshBasicMaterial({
+    color: 0xff521c,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const emberFloorRing = new Mesh(emberFloorGeo, emberFloorMat);
+  emberFloorRing.rotation.x = Math.PI / 2;
+  emberFloorRing.position.y = 0.08;
+
+  const emberHaloGeo = new TorusGeometry(1.52, 0.042, 8, 40);
+  const emberHaloMat = new MeshBasicMaterial({
+    color: 0xff9a38,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const emberHalo = new Mesh(emberHaloGeo, emberHaloMat);
+  emberHalo.position.set(0, 2.55, -0.2);
+
+  // Calming Cyan-Gold Brotherhood Resonance Wave (Tidus `Talk`)
+  const talkWaveGeo = new TorusGeometry(1.25, 0.055, 8, 44);
+  const talkWaveMat = new MeshBasicMaterial({
+    color: 0x5beaff,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const talkWaveRing = new Mesh(talkWaveGeo, talkWaveMat);
+  talkWaveRing.rotation.x = Math.PI / 2;
+  talkWaveRing.position.y = 1.65;
+  talkWaveRing.visible = false;
+
+  const talkHaloGeo = new TorusGeometry(1.65, 0.036, 8, 44);
+  const talkHaloMat = new MeshBasicMaterial({
+    color: 0xffe07a,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const talkHaloRing = new Mesh(talkHaloGeo, talkHaloMat);
+  talkHaloRing.rotation.x = Math.PI / 2;
+  talkHaloRing.position.y = 0.14;
+  talkHaloRing.visible = false;
+
+  // Pre-mounted pooled volcanic sword light (`intensity = 0` in Form I) -> zero shader recompiles!
+  const swordLight = new PointLight(0xff6224, 0, 14, 1.4);
+  swordLight.name = 'bfa-jecht-sword-light';
+  swordLight.position.set(-1.1, 2.8, 0.65);
+
+  group.add(swordGroup, emberFloorRing, emberHalo, talkWaveRing, talkHaloRing, swordLight);
+
+  let swordReveal = 0;
+  const moltenCol = new Color(0xff521c);
+  const amberCol = new Color(0xffa438);
+  const cyanCol = new Color(0x5beaff);
+  const goldCol = new Color(0xffe07a);
+
+  return {
+    group,
+    update(
+      clock: number,
+      dt: number,
+      bfaPos: readonly [number, number, number] | null,
+      state: BfaStagingVisualState,
+      talkWaveProgress: number,
+    ): void {
+      if (!bfaPos) {
+        group.visible = false;
+        swordLight.intensity = 0;
+        return;
+      }
+      const targetReveal = state.swordActive ? 1 : 0;
+      swordReveal += (targetReveal - swordReveal) * (1 - Math.exp(-Math.max(0, dt) * 4.5));
+      const hasTalkVisual = state.calmFactor > 0.02 || (talkWaveProgress > 0 && talkWaveProgress < 1);
+      if (swordReveal < 0.005 && !hasTalkVisual && state.emberGlare < 0.18) {
+        group.visible = false;
+        swordLight.intensity = 0;
+        return;
+      }
+      group.visible = true;
+      group.position.set(bfaPos[0], bfaPos[1], bfaPos[2]);
+
+      const pulse = 0.86 + 0.14 * Math.sin(clock * 5.2);
+      swordGroup.visible = swordReveal > 0.01;
+      if (swordGroup.visible) {
+        const s = 0.25 + swordReveal * 0.75;
+        swordGroup.scale.setScalar(s);
+        swordGroup.rotation.z = 0.42 + Math.sin(clock * 2.3) * 0.06;
+        swordGroup.position.y = 1.35 + Math.sin(clock * 1.9) * 0.08;
+        bladeMat.emissive.copy(moltenCol).lerp(cyanCol, state.calmFactor * 0.35);
+        bladeMat.emissiveIntensity = Math.max(0.25, state.swordGlow * 1.85 * pulse);
+        emberEdgeMat.color.copy(amberCol).lerp(cyanCol, state.calmFactor * 0.4);
+        emberEdgeMat.opacity = Math.min(0.88, swordReveal * state.swordGlow * 0.85 * pulse);
+      }
+
+      emberFloorMat.color.copy(moltenCol).lerp(amberCol, 0.32 + 0.2 * Math.sin(clock * 3.6));
+      emberFloorMat.opacity = Math.min(0.84, (swordReveal * 0.72 + state.emberGlare * 0.25) * (1 - state.calmFactor * 0.6) * pulse);
+      emberFloorRing.rotation.z = clock * 1.15;
+      emberFloorRing.scale.setScalar(0.95 + swordReveal * 0.16 * pulse);
+
+      emberHaloMat.color.copy(amberCol).lerp(moltenCol, 0.45);
+      emberHaloMat.opacity = Math.min(0.82, swordReveal * state.swordGlow * 0.76 * pulse);
+      emberHalo.rotation.set(0.2 * Math.sin(clock * 1.8), -0.45, -clock * 1.5);
+      emberHalo.scale.setScalar(0.92 + swordReveal * 0.18 * pulse);
+
+      // Calming Brotherhood cyan-gold wave on Tidus `Talk`
+      const waveActive = talkWaveProgress > 0 && talkWaveProgress < 1;
+      talkWaveRing.visible = waveActive;
+      if (waveActive) {
+        const env = Math.sin(talkWaveProgress * Math.PI);
+        talkWaveRing.scale.setScalar(0.85 + talkWaveProgress * 2.45);
+        talkWaveRing.position.y = 1.45 + Math.sin(talkWaveProgress * Math.PI) * 0.85;
+        talkWaveMat.color.copy(cyanCol).lerp(goldCol, talkWaveProgress * 0.65);
+        talkWaveMat.opacity = env * 0.92;
+      }
+
+      talkHaloRing.visible = state.calmFactor > 0.03;
+      if (talkHaloRing.visible) {
+        talkHaloRing.rotation.z = -clock * 1.65;
+        talkHaloRing.scale.setScalar(0.96 + 0.08 * Math.sin(clock * 3.8));
+        talkHaloMat.color.copy(goldCol).lerp(cyanCol, 0.48 + 0.25 * Math.sin(clock * 2.8));
+        talkHaloMat.opacity = Math.min(0.82, state.calmFactor * 0.75);
+      }
+
+      swordLight.color.copy(moltenCol).lerp(cyanCol, state.calmFactor * 0.72);
+      swordLight.intensity = swordReveal * state.swordGlow * 6.4 * pulse + state.calmFactor * 3.2;
+    },
+    dispose(): void {
+      swordLight.intensity = 0;
+      swordLight.dispose();
+      bladeGeo.dispose();
+      bladeMat.dispose();
+      tipGeo.dispose();
+      emberEdgeGeo.dispose();
+      emberEdgeMat.dispose();
+      guardGeo.dispose();
+      guardMat.dispose();
+      gripGeo.dispose();
+      emberFloorGeo.dispose();
+      emberFloorMat.dispose();
+      emberHaloGeo.dispose();
+      emberHaloMat.dispose();
+      talkWaveGeo.dispose();
+      talkWaveMat.dispose();
+      talkHaloGeo.dispose();
+      talkHaloMat.dispose();
+      group.removeFromParent();
+      group.clear();
+    },
+  };
+}
+
+/** Luminous golden-ember energy pulse ring for each Yu Pagoda (scales with `spiraBfaGauge`, dims on down, flashes on revive). */
+function createPagodaPulseRig(name: string): {
+  readonly group: Group;
+  triggerReviveFlash(): void;
+  update(clock: number, dt: number, pos: readonly [number, number, number] | null, pulseStrength: number): void;
+  dispose(): void;
+} {
+  const group = new Group();
+  group.name = `pagoda-pulse:${name}`;
+  group.visible = false;
+
+  const ringGeo = new TorusGeometry(0.92, 0.038, 8, 36);
+  const ringMat = new MeshBasicMaterial({
+    color: 0xffc652,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const ring = new Mesh(ringGeo, ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 1.25;
+
+  const baseGeo = new TorusGeometry(1.12, 0.03, 8, 36);
+  const baseMat = new MeshBasicMaterial({
+    color: 0xff8c2b,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const baseRing = new Mesh(baseGeo, baseMat);
+  baseRing.rotation.x = Math.PI / 2;
+  baseRing.position.y = 0.08;
+
+  group.add(ring, baseRing);
+
+  let reviveFlash = 0;
+  let visibleBlend = 0;
+  const gold = new Color(0xffd66b);
+  const ember = new Color(0xff7824);
+  const whiteGold = new Color(0xfff4c2);
+
+  return {
+    group,
+    triggerReviveFlash(): void {
+      reviveFlash = 1.0;
+    },
+    update(clock: number, dt: number, pos: readonly [number, number, number] | null, pulseStrength: number): void {
+      const step = Math.max(0, dt);
+      reviveFlash = Math.max(0, reviveFlash - step * 1.35);
+      const targetVis = pos ? 1 : 0;
+      visibleBlend += (targetVis - visibleBlend) * (1 - Math.exp(-step * 6.5));
+      if (visibleBlend < 0.01 && targetVis === 0) {
+        visibleBlend = 0;
+        group.visible = false;
+        return;
+      }
+      group.visible = true;
+      if (pos) group.position.set(pos[0], pos[1], pos[2]);
+
+      const wave = 0.78 + 0.22 * Math.sin(clock * (3.2 + pulseStrength * 4.5));
+      const flashBoost = reviveFlash * 0.85;
+      ringMat.color.copy(gold).lerp(ember, 0.35 * pulseStrength).lerp(whiteGold, reviveFlash * 0.7);
+      ringMat.opacity = Math.min(0.95, visibleBlend * (pulseStrength * 0.76 * wave + flashBoost));
+      ring.position.y = 1.22 + Math.sin(clock * 2.6) * 0.14;
+      ring.rotation.z = clock * (1.4 + pulseStrength * 2.2);
+      ring.scale.setScalar(0.88 + pulseStrength * 0.24 * wave + reviveFlash * 0.42);
+
+      baseMat.color.copy(ember).lerp(gold, 0.45 + reviveFlash * 0.5);
+      baseMat.opacity = Math.min(0.86, visibleBlend * (pulseStrength * 0.62 * wave + flashBoost * 0.7));
+      baseRing.rotation.z = -clock * (1.1 + pulseStrength * 1.4);
+      baseRing.scale.setScalar(0.92 + pulseStrength * 0.16 * wave + reviveFlash * 0.35);
+    },
+    dispose(): void {
+      ringGeo.dispose();
+      ringMat.dispose();
+      baseGeo.dispose();
+      baseMat.dispose();
+      group.removeFromParent();
+      group.clear();
     },
   };
 }
@@ -1221,9 +1858,48 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const baseKeyIntensity = key.intensity;
   const baseHemiIntensity = hemi.intensity;
   const baseRimIntensity = rim.intensity;
+  const baseFillIntensity = fill.intensity;
+  const baseRimColor = rim.color.clone();
+  const baseFillColor = fill.color.clone();
+  const baseHeroRimSpotColor = heroRimSpot.color.clone();
+  const shiftRimTmp = new Color();
+  const shiftFillTmp = new Color();
+  const bfaCrimsonRim = new Color(0xff5a24);
+  const bfaAmberFill = new Color(0xff8a3c);
+  const bfaTalkCyan = new Color(0x66e6ff);
   let worldLightEnergy = 0;
   let worldEclipse = 0;
   let crisisBlend = 0;
+
+  const isZanarkandStage = stageBiome === 'zanarkand';
+  const isDreamsEndStage = stageBiome === 'dreams-end';
+  const yunalescaDreadHalo = isZanarkandStage ? createYunalescaDreadHalo() : null;
+  const bfaVisualRig = isDreamsEndStage ? createBfaVisualRig() : null;
+  const pagodaPulseRigs = isDreamsEndStage
+    ? new Map<string, ReturnType<typeof createPagodaPulseRig>>([
+        ['yu-pagoda-left', createPagodaPulseRig('left')],
+        ['yu-pagoda-right', createPagodaPulseRig('right')],
+      ])
+    : null;
+  if (yunalescaDreadHalo) group.add(yunalescaDreadHalo.group);
+  if (bfaVisualRig) group.add(bfaVisualRig.group);
+  if (pagodaPulseRigs) {
+    for (const rig of pagodaPulseRigs.values()) group.add(rig.group);
+  }
+
+  let yunalescaLastForm = 0;
+  let yunalescaSmoothLift = 0;
+  let yunalescaSmoothScale = 1.0;
+  let yunalescaSmoothHalo = 0;
+  let yunalescaFormState: YunalescaFormVisualState = computeYunalescaFormPose(0);
+
+  let bfaLastForm = 0;
+  let bfaLastTalkCount = 0;
+  let bfaPrevTalkPending = false;
+  let bfaTalkCalmBlend = 0;
+  let bfaTalkWaveAge = -1;
+  let bfaStagingState: BfaStagingVisualState = computeBfaStagingState(0, 0, false, 0);
+  const pagodaPrevAlive = new Map<string, boolean>();
 
   const bossIdSet = new Set<string>(spec.bosses.map((b) => b.id));
   const bossShownIds = new Set<string>();
@@ -1348,6 +2024,41 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     if (!scene) return;
     shadows.beginFrame();
     seenSummonedAeons.clear();
+    const bossForms = scene.userData['spiraBossForms'] as Record<string, number> | undefined;
+    const mortiorchisCharge = Number(scene.userData['spiraMortiorchisCharge'] ?? 0);
+    const bfaGauge = Number(scene.userData['spiraBfaGauge'] ?? 0);
+    const bfaTalkCount = Number(scene.userData['spiraBfaTalkCount'] ?? 0);
+    const bfaTalkPending = scene.userData['spiraBfaTalkPending'] === true;
+    const stepDt = Math.max(0, dt);
+
+    let bfaWorldPos: [number, number, number] | null = null;
+    const pagodaPositions = pagodaPulseRigs ? new Map<string, [number, number, number] | null>() : null;
+    if (pagodaPositions) {
+      pagodaPositions.set('yu-pagoda-left', null);
+      pagodaPositions.set('yu-pagoda-right', null);
+    }
+
+    // Advance Tidus `Talk` calming decay & Brotherhood wave clock on Dream's End
+    if (isDreamsEndStage) {
+      if (bfaTalkWaveAge >= 0) {
+        bfaTalkWaveAge += stepDt;
+        if (bfaTalkWaveAge >= 1.35) bfaTalkWaveAge = -1;
+      }
+      if (bfaTalkPending) {
+        bfaTalkCalmBlend += (1 - bfaTalkCalmBlend) * (1 - Math.exp(-stepDt * 5.0));
+      } else if (bfaTalkCalmBlend > 0.005) {
+        bfaTalkCalmBlend *= Math.exp(-stepDt * 0.55);
+      } else {
+        bfaTalkCalmBlend = 0;
+      }
+      bfaStagingState = computeBfaStagingState(
+        bossForms?.['braskas-final-aeon'] ?? 0,
+        bfaGauge,
+        bfaTalkPending,
+        bfaTalkCalmBlend,
+      );
+    }
+
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
       const id = child.name;
@@ -1381,6 +2092,10 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         hidePaintedFigure(child);
         const core = spiritCores.get(id);
         if (core) {
+          if (id === 'mortiorchis' && spec.enemySpots?.['mortiorchis']) {
+            const spot = spec.enemySpots['mortiorchis'];
+            child.position.set(spot[0], spot[1], spot[2]);
+          }
           const existing = boundCores.get(id);
           if (!existing || existing.actor !== child) {
             const parts = internalsOf(child);
@@ -1390,7 +2105,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
             }
           }
           core.root.visible = child.visible && child.lifeState !== 'down' && child.alpha > 0.05;
-          core.update(clock);
+          core.update(clock, dt, id === 'mortiorchis' ? mortiorchisCharge : 0);
         } else {
           // Untargetable off-deck helper actors (e.g. Cid piloting the Fahrenheit): never render on deck
           child.visible = false;
@@ -1419,7 +2134,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           evraeRangeBlend = desiredBlend;
           evraeRangePrimed = true;
         } else {
-          evraeRangeBlend += (desiredBlend - evraeRangeBlend) * (1 - Math.exp(-Math.max(0, dt) * 2.8));
+          evraeRangeBlend += (desiredBlend - evraeRangeBlend) * (1 - Math.exp(-stepDt * 2.8));
           if (Math.abs(desiredBlend - evraeRangeBlend) < 0.001) evraeRangeBlend = desiredBlend;
         }
         const swoop = computeEvraeSwoopPose(evraeRangeBlend, evraeBaseLiftY);
@@ -1430,6 +2145,91 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           bossPortraitFill.position.set(swoop.worldPos[0] - 0.85, swoop.worldPos[1] + 2.65, swoop.worldPos[2] + 2.3);
         }
       }
+
+      // Ch. IV Lady Yunalesca Forms I -> II -> III smooth elevation, scale, dread halo & one-shot dark-fayth burst
+      if (isZanarkandStage && id === 'yunalesca') {
+        const yForm = bossForms?.['yunalesca'] ?? 0;
+        yunalescaFormState = computeYunalescaFormPose(yForm);
+        const lerpRate = 1 - Math.exp(-stepDt * 3.8);
+        yunalescaSmoothLift += (yunalescaFormState.liftY - yunalescaSmoothLift) * lerpRate;
+        yunalescaSmoothScale += (yunalescaFormState.scale - yunalescaSmoothScale) * lerpRate;
+        yunalescaSmoothHalo += (yunalescaFormState.dreadHaloOpacity - yunalescaSmoothHalo) * lerpRate;
+        const hoverBob = yunalescaFormState.form >= 2 ? Math.sin(clock * 2.15) * 0.08 : yunalescaFormState.form === 1 ? Math.sin(clock * 1.55) * 0.035 : 0;
+        b.model.root.position.y = yunalescaSmoothLift + hoverBob;
+        b.model.root.scale.setScalar(yunalescaSmoothScale);
+        child.getWorldPosition(shadowPosTmp);
+        const yPos: [number, number, number] = [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z];
+        if (yunalescaFormState.form > yunalescaLastForm) {
+          const isForm3 = yunalescaFormState.form >= 2;
+          glyphs.spawnCastGlyph(yPos, 'dark', isForm3 ? 1.95 : 1.65, isForm3 ? 1.6 : 1.35);
+          vfx.spawn('dark', [yPos[0], yPos[1] + (isForm3 ? 2.4 : 1.9), yPos[2]], isForm3 ? 1.75 : 1.45);
+          worldActionLight.color.setHex(isForm3 ? 0xe23c7a : 0xb968ff);
+          worldActionLight.position.set(yPos[0], yPos[1] + 2.8, yPos[2]);
+          worldLightEnergy = Math.max(worldLightEnergy, isForm3 ? 9.5 : 7.0);
+          worldEclipse = Math.max(worldEclipse, isForm3 ? 0.52 : 0.32);
+        }
+        yunalescaLastForm = yunalescaFormState.form;
+        yunalescaDreadHalo?.update(
+          clock,
+          child.lifeState === 'down' ? 0 : yunalescaSmoothHalo,
+          yunalescaFormState.dreadHaloScale,
+          yPos,
+          yunalescaSmoothLift + hoverBob,
+        );
+      }
+
+      // Ch. V Braska's Final Aeon Form II Jecht's Sword, Yu Pagoda pulse/revive & Tidus `Talk` resonance wave
+      if (isDreamsEndStage && id === 'braskas-final-aeon') {
+        const bfaAlive = child.visible && child.lifeState !== 'down' && child.alpha > 0.05;
+        child.getWorldPosition(shadowPosTmp);
+        const bPos: [number, number, number] = [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z];
+        if (bfaAlive) bfaWorldPos = bPos;
+        if (bfaStagingState.form >= 1 && bfaLastForm < 1) {
+          vfx.spawn('fire', [bPos[0], bPos[1] + 2.0, bPos[2]], 1.85);
+          glyphs.spawnCastGlyph(bPos, 'overdrive', 1.9, 1.5);
+          worldActionLight.color.setHex(0xff5a22);
+          worldActionLight.position.set(bPos[0], bPos[1] + 2.6, bPos[2]);
+          worldLightEnergy = Math.max(worldLightEnergy, 10.5);
+          worldEclipse = Math.max(worldEclipse, 0.45);
+          const curImpact = Number(scene.userData['spiraImpactPulse'] ?? 0);
+          scene.userData['spiraImpactPulse'] = Math.max(curImpact, 0.95);
+        }
+        bfaLastForm = bfaStagingState.form;
+
+        if (bfaTalkCount > bfaLastTalkCount || (bfaTalkPending && !bfaPrevTalkPending)) {
+          bfaTalkCalmBlend = 1.0;
+          bfaTalkWaveAge = 0;
+          bfaStagingState = computeBfaStagingState(
+            bossForms?.['braskas-final-aeon'] ?? 0,
+            bfaGauge,
+            bfaTalkPending,
+            bfaTalkCalmBlend,
+          );
+          glyphs.spawnCastGlyph(bPos, 'white', 1.75, 1.45);
+          vfx.spawn('water', [bPos[0], bPos[1] + 1.85, bPos[2]], 1.2);
+          worldActionLight.color.setHex(0x5beaff);
+          worldActionLight.position.set(bPos[0], bPos[1] + 2.4, bPos[2]);
+          worldLightEnergy = Math.max(worldLightEnergy, 7.5);
+        }
+        bfaLastTalkCount = bfaTalkCount;
+        bfaPrevTalkPending = bfaTalkPending;
+      }
+
+      if (pagodaPulseRigs && pagodaPulseRigs.has(id)) {
+        const pagodaAlive = child.visible && child.lifeState !== 'down' && child.alpha > 0.05;
+        child.getWorldPosition(shadowPosTmp);
+        const pPos: [number, number, number] = [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z];
+        if (pagodaAlive) {
+          pagodaPositions?.set(id, pPos);
+          if (pagodaPrevAlive.get(id) === false) {
+            pagodaPulseRigs.get(id)?.triggerReviveFlash();
+            vfx.spawn('holy', [pPos[0], pPos[1] + 1.2, pPos[2]], 1.05);
+            glyphs.spawnCastGlyph(pPos, 'overdrive', 0.92, 0.85);
+          }
+        }
+        pagodaPrevAlive.set(id, pagodaAlive);
+      }
+
       const dissolve = Number.isFinite(child.dissolveLevel) ? Math.min(1, Math.max(0, child.dissolveLevel)) : 0;
       const down = child.lifeState === 'down';
       if (bossIdSet.has(id) && child.alpha > 0.5 && dissolve < 0.05) {
@@ -1465,6 +2265,16 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       b.model.notePose(pose, down);
       const still = (child as unknown as { still?: () => boolean }).still?.() === true;
       b.model.update(dt, still);
+    }
+
+    if (bfaVisualRig) {
+      const waveProgress = bfaTalkWaveAge >= 0 ? Math.min(1, bfaTalkWaveAge / 1.35) : 0;
+      bfaVisualRig.update(clock, stepDt, bfaWorldPos, bfaStagingState, waveProgress);
+    }
+    if (pagodaPulseRigs && pagodaPositions) {
+      for (const [pid, rig] of pagodaPulseRigs) {
+        rig.update(clock, stepDt, pagodaPositions.get(pid) ?? null, bfaStagingState.pagodaPulse);
+      }
     }
 
     // Reset summoned-Aeon tracking when an Aeon is dismissed or KO'd so a subsequent summon triggers fresh FX
@@ -1626,12 +2436,43 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         key.intensity = baseKeyIntensity;
         hemi.intensity = baseHemiIntensity;
       }
-      // Dynamic Boss Crisis atmosphere evolution: pyreflies accelerate & glow while arena rim intensifies
+      // Dynamic Boss Crisis + Form-Specific Sanctuary/Volcanic Atmosphere Evolution
       const targetCrisis = Math.max(0, Math.min(1, Number(group.parent?.userData['spiraBossCrisis'] ?? 0)));
       crisisBlend += (targetCrisis - crisisBlend) * (1 - Math.exp(-dt * 2.4));
       pyreflies.setIntensity(1 + crisisBlend * 1.15, 1 + crisisBlend * 0.45);
-      rim.intensity = baseRimIntensity * (1 + crisisBlend * 0.55);
-      heroRimSpot.intensity = baseHeroRimSpotIntensity * (1 + 0.08 * Math.sin(clock * 1.15) + crisisBlend * 0.28);
+      let formRimBoost = 1.0;
+      if (isZanarkandStage) {
+        const yFormBlend = yunalescaFormState.form >= 2 ? 0.78 : yunalescaFormState.form === 1 ? 0.52 : 0;
+        shiftRimTmp.copy(baseRimColor);
+        shiftFillTmp.copy(baseFillColor);
+        if (yunalescaFormState.rimColorHex !== null) {
+          shiftRimTmp.lerp(colorTmp.setHex(yunalescaFormState.rimColorHex), yFormBlend);
+        }
+        if (yunalescaFormState.fillColorHex !== null) {
+          shiftFillTmp.lerp(colorTmp.setHex(yunalescaFormState.fillColorHex), yFormBlend * 0.85);
+        }
+        const lightLerp = 1 - Math.exp(-Math.max(0, dt) * 2.6);
+        rim.color.lerp(shiftRimTmp, lightLerp);
+        fill.color.lerp(shiftFillTmp, lightLerp);
+        heroRimSpot.color.lerp(
+          yunalescaFormState.rimColorHex !== null ? shiftRimTmp : baseHeroRimSpotColor,
+          lightLerp,
+        );
+        formRimBoost = yunalescaFormState.rimBoost;
+      } else if (isDreamsEndStage) {
+        const shift = bfaStagingState.lightingShift;
+        const calm = bfaStagingState.calmFactor;
+        shiftRimTmp.copy(baseRimColor).lerp(bfaCrimsonRim, shift * 0.78).lerp(bfaTalkCyan, calm * 0.55);
+        shiftFillTmp.copy(baseFillColor).lerp(bfaAmberFill, shift * 0.58).lerp(bfaTalkCyan, calm * 0.45);
+        const lightLerp = 1 - Math.exp(-Math.max(0, dt) * 3.0);
+        rim.color.lerp(shiftRimTmp, lightLerp);
+        fill.color.lerp(shiftFillTmp, lightLerp);
+        heroRimSpot.color.lerp(shiftRimTmp, lightLerp);
+        fill.intensity = baseFillIntensity * (1 + shift * 0.24 - calm * 0.14);
+        formRimBoost = 1 + shift * 0.42 - calm * 0.26;
+      }
+      rim.intensity = baseRimIntensity * (1 + crisisBlend * 0.55) * formRimBoost;
+      heroRimSpot.intensity = baseHeroRimSpotIntensity * (1 + 0.08 * Math.sin(clock * 1.15) + crisisBlend * 0.28) * formRimBoost;
       pyreflies.update(clock);
       glyphs.update(dt);
       vfx.update(dt);
@@ -1657,6 +2498,13 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       seenSummonedAeons.clear();
       activeOverdriveAuraIds.clear();
       seenOverdriveAuraIds.clear();
+      pagodaPrevAlive.clear();
+      yunalescaDreadHalo?.dispose();
+      bfaVisualRig?.dispose();
+      if (pagodaPulseRigs) {
+        for (const rig of pagodaPulseRigs.values()) rig.dispose();
+        pagodaPulseRigs.clear();
+      }
       camDirector.dispose();
       partySkin.dispose();
       for (const m of customModels.values()) m.dispose();

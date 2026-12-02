@@ -19,7 +19,7 @@
  * With the switch off ({@link hudF1On}) this class puts no class on the root and shows nothing: the layer's ~25 nodes are mounted but hidden (`display: none !important`), and no `hudf1` rule matches
  * (every one hangs from `.hud-f1`). TEXT SIZE no longer turns it off ({@link hudF1On}; a11y-text, 2026-10-29): at 115 and 130 the layer stays and `hudf1-textsize.css` grows its zones. Only `F1_GROWS_WITH_TEXT_SIZE = false` or `?f1text=today` hands those sizes back to today's HUD, as release 67 did.
  */
-import type { BattleEvent, BattleState } from '../../battle/common/types.ts';
+import type { BattleEvent, BattleState, Combatant } from '../../battle/common/types.ts';
 import type { ActingSignal } from '../../engine/HudPort.ts';
 import { headlineEnemy } from '../../battle/common/headlineEnemy.ts';
 import { headlineBoss } from '../../engine/HeadlineBoss.ts';
@@ -79,10 +79,23 @@ const PROMPTS: Record<'ffx' | 'ffx2', ReadonlyArray<readonly [key: string, pad: 
 /** The layer's own main-thread cost per frame, in ms, for `__pyrefly.hudF1Cost()` (recorded only while `profile` is on: off, `update` pays one boolean). */
 export const f1Cost = { profile: false, samples: [] as number[] };
 
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
+function bossTacticalPill(state: Readonly<BattleState>, chargeStage: 0 | 1 | 2): { label: string; tone: 'warn' | 'crisis' } | null {
+  const f = state.flags;
+  if (f?.['wendigo.arms'] === true) return { label: 'COUNTER STANCE', tone: 'warn' };
+  const cd = f?.['bahamutCountdown'];
+  if (typeof cd === 'number' && cd > 0) return { label: `MEGA FLARE · ${cd}`, tone: cd <= 2 ? 'crisis' : 'warn' };
+  const mort = state.combatants?.['mortiorchis'] as ({ alive?: boolean; charge?: { stage?: number } } | undefined);
+  const st = mort?.charge?.stage ?? (mort?.alive !== false ? chargeStage : 0);
+  return st >= 2 ? { label: 'ANNIHILATE', tone: 'crisis' } : st === 1 ? { label: 'CHARGING', tone: 'warn' } : null;
+}
+
 export class HudF1 {
   private readonly layer = document.createElement('div');
   private readonly ribbonEl: HTMLElement;
   private readonly ribbonName: HTMLElement;
+  private readonly ribbonPips: HTMLElement;
+  private readonly ribbonState: HTMLElement;
   private readonly ribbonFill: HTMLElement;
   private readonly ribbonDrain: HTMLElement;
   private readonly heroFace: HTMLElement;
@@ -104,6 +117,9 @@ export class HudF1 {
   /** The headline enemy the ribbon follows, and whether its bar is hidden because today's HUD would not show that enemy's HP (see {@link HudF1Host.hpKnown}). */
   private bossId = '';
   private blind = false;
+  private lastPipsKey = '';
+  private lastStateKey = '';
+  private chargeStage: 0 | 1 | 2 = 0;
   private heroId = '';
   /** Whose menu is open (`HudPort.chooseCommand`'s actor): the hero over the block is this one, whoever the party list marks as acting (a Switch changes the actor under the menu). */
   private menuActor: string | null = null;
@@ -118,7 +134,7 @@ export class HudF1 {
     const prompts = PROMPTS[game].map(([k, p, l]) => `<span class="f1-pr"><b>${keyHint(k, p)}</b><span class="f1-pr__t">${escapeHtml(l)}</span></span>`).join('');
     this.layer.innerHTML = `
       <div class="f1-ribbon f1-slab f1-ink" data-zone="boss-ribbon"><i class="f1-stripe f1-stripe--iv"></i><div class="f1-in">
-        <div class="f1-ribbon__name sr"></div>
+        <div class="f1-ribbon__head"><div class="f1-ribbon__name sr"></div><span class="f1-ribbon__pips" hidden></span><span class="f1-ribbon__state" hidden></span></div>
         <div class="f1-ribbon__bar"><i class="f1-ribbon__drain"></i><i class="f1-ribbon__fill"></i></div>
       </div></div>
       <div class="f1-hero" data-zone="command-block"><span class="f1-hero__face"></span><span class="f1-hero__name sr"></span><span class="f1-hero__role" hidden></span></div>
@@ -129,6 +145,8 @@ export class HudF1 {
     const q = (s: string): HTMLElement => this.layer.querySelector<HTMLElement>(s)!;
     this.ribbonEl = q('.f1-ribbon');
     this.ribbonName = q('.f1-ribbon__name');
+    this.ribbonPips = q('.f1-ribbon__pips');
+    this.ribbonState = q('.f1-ribbon__state');
     this.ribbonFill = q('.f1-ribbon__fill');
     this.ribbonDrain = q('.f1-ribbon__drain');
     this.heroFace = q('.f1-hero__face');
@@ -210,6 +228,7 @@ export class HudF1 {
     this.syncBlind();
     if (!boss) return;
     if (this.ribbonName.textContent !== boss.name) this.ribbonName.textContent = boss.name;
+    this.syncRibbonMeta(state, boss);
     const pct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.stats.maxHp)) * 100));
     if (pct === this.lastPct) return;
     if (this.lastPct >= 0 && pct < this.lastPct) {
@@ -222,6 +241,27 @@ export class HudF1 {
     this.ribbonFill.style.width = `${pct}%`;
     this.ribbonDrain.style.width = `${pct}%`;
     this.lastPct = pct;
+  }
+
+  private syncRibbonMeta(state: Readonly<BattleState>, boss: Readonly<Combatant>): void {
+    const enemy = (boss as { enemy?: { forms?: unknown[]; formIndex?: number } }).enemy;
+    const total = enemy?.forms?.length ?? 0;
+    const idx = total > 1 ? Math.max(0, Math.min(total - 1, enemy?.formIndex ?? 0)) : -1;
+    const pipsKey = total > 1 ? `${idx}/${total}` : '';
+    if (pipsKey !== this.lastPipsKey) {
+      this.lastPipsKey = pipsKey;
+      this.ribbonPips.hidden = total <= 1;
+      this.ribbonPips.innerHTML = total > 1 ? Array.from({ length: total }, (_, i) => `<i class="f1-ribbon__pip f1-ribbon__pip--${i < idx ? 'done' : i === idx ? 'active' : 'next'}">${ROMAN[i] ?? i + 1}</i>`).join('') : '';
+      if (total > 1) this.ribbonPips.setAttribute('aria-label', `Phase ${idx + 1} of ${total}`);
+    }
+    const pill = bossTacticalPill(state, this.chargeStage);
+    const stateKey = pill ? `${pill.tone}:${pill.label}` : '';
+    if (stateKey !== this.lastStateKey) {
+      this.lastStateKey = stateKey;
+      this.ribbonState.hidden = !pill;
+      this.ribbonState.className = pill ? `f1-ribbon__state f1-ribbon__state--${pill.tone}` : 'f1-ribbon__state';
+      this.ribbonState.textContent = pill ? pill.label : '';
+    }
   }
 
   /** The ribbon's bar follows today's rule for this game (see {@link HudF1Host.hpKnown}): hidden while the HP of the headline enemy is a secret, drawn in place (no pop, already current) once it is not. */
@@ -248,7 +288,9 @@ export class HudF1 {
   onEvent(event: BattleEvent): void {
     if (!this.applied) return;
     this.step.observe(event);
-    if (event.type === 'victory' || event.type === 'defeat') this.host?.root.classList.add(F1_OVER);
+    if (event.type === 'charge' && event.enemyId === 'mortiorchis') { this.chargeStage = event.stage; if (this.lastState) this.sync(this.lastState); }
+    else if (event.type === 'action-start' && event.actorId === 'mortiorchis' && event.command.kind === 'ability' && event.command.id === 'total-annihilation') { this.chargeStage = 0; if (this.lastState) this.sync(this.lastState); }
+    if (event.type === 'victory' || event.type === 'defeat') { this.chargeStage = 0; this.host?.root.classList.add(F1_OVER); }
   }
 
   /** Once per frame (the HUD's `update`). */

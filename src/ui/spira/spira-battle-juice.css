@@ -640,3 +640,234 @@ body:not([data-hud='classic']) .ffxhud .ig-ctb__row--shift-down .ig-ctb__name {
       0 2px 8px rgba(0, 0, 0, 0.58);
   }
 }
+
+/* ============= 5. TACTICAL TARGET NAMEPLATES, BOSS PIPS & LUMINOUS CALLOUTS */
+
+.ffx-tplate__meta[hidden],
+.ffx2-tplate__chips[hidden] {
+  display: none !important;
+}
+
+.ffx-tplate__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3.2px * var(--lb-scale, 2.5));
+  padding-left: calc(4.2px * var(--lb-scale, 2.5));
+  border-left: 1px solid rgba(240, 204, 118, 0.36);
+}
+
+.ffx-tplate__hp {
+  font-family: var(--ig-font-numeral, 'Chakra Petch', sans-serif);
+  font-weight: 700;
+  font-size: max(12px, calc(5.2px * var(--lb-scale, 2.5)));
+  letter-spacing: 0.04em;
+  color: #e8f6ff;
+  text-shadow: 0 1px 4px rgba(2, 8, 22, 0.92);
+  white-space: nowrap;
+}
+
+.ffx-tplate__st,
+.ffx-tplate__aff {
+  display: inline-flex;
+  align-items: center;
+  padding: max(2px, calc(0.8px * var(--lb-scale, 2.5))) max(5px, calc(2.2px * var(--lb-scale, 2.5)));
+  border-radius: 2px;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-weight: 700;
+  font-size: max(10px, calc(4.4px * var(--lb-scale, 2.5)));
+  letter-spacing: 0.1em;
+  line-height: 1.05;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ffx-tplate__st--debuff,
+.ffx2-tplate__st--debuff {
+  color: #ffd6de;
+  background: rgba(96, 16, 34, 0.88);
+  border: 0.65px solid rgba(255, 118, 142, 0.78);
+  box-shadow: 0 0 6px rgba(255, 92, 122, 0.28);
+}
+
+.ffx-tplate__st--buff,
+.ffx2-tplate__st--buff {
+  color: #dcfaff;
+  background: rgba(10, 44, 68, 0.88);
+  border: 0.65px solid rgba(132, 232, 255, 0.76);
+  box-shadow: 0 0 6px rgba(126, 232, 255, 0.24);
+}
+
+.ffx-tplate__aff--weak,
+.ffx2-tplate__aff--weak {
+  color: #161004;
+  background: linear-gradient(120deg, #ffe896 0%, #f2bf3c 100%);
+  border: 0.65px solid rgba(255, 248, 212, 0.9);
+  box-shadow: 0 0 8px rgba(246, 206, 86, 0.45);
+}
+
+.ffx-tplate__aff--resist,
+.ffx2-tplate__aff--resist {
+  color: #d6e4f4;
+  background: rgba(30, 44, 66, 0.9);
+  border: 0.65px solid rgba(154, 184, 216, 0.68);
+}
+
+.ffx-tplate__aff--immune,
+.ffx2-tplate__aff--immune {
+  color: #eef6ff;
+  background: rgba(34, 52, 78, 0.92);
+  border: 0.65px solid rgba(212, 230, 248, 0.82);
+  box-shadow: 0 0 6px rgba(196, 224, 252, 0.3);
+}
+
+.ffx-tplate__aff--absorb,
+.ffx2-tplate__aff--absorb {
+  color: #c8ffe6;
+  background: rgba(10, 56, 40, 0.9);
+  border: 0.65px solid rgba(114, 238, 182, 0.82);
+  box-shadow: 0 0 6px rgba(102, 234, 174, 0.34);
+}
+
+.ffx2-tplate__chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  flex: none;
+}
+
+.ffx2-tplate__st,
+.ffx2-tplate__aff {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 3px;
+  border-radius: 1.5px;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-weight: 700;
+  font-size: 4.8px;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* FFX-2 Boss Gauge Phase Pips & Mega Flare Countdown Badge */
+.ffx2boss__pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+  flex: none;
+}
+
+.ffx2boss__pip {
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-style: normal;
+  font-weight: 700;
+  font-size: 5px;
+  line-height: 1;
+  padding: 1px 2.2px;
+  border-radius: 1px;
+  border: 0.5px solid transparent;
+}
+
+.ffx2boss__pip--active {
+  color: #180822;
+  background: linear-gradient(180deg, #ffe2f3 0%, #f7a6d4 100%);
+  border-color: rgba(255, 240, 249, 0.92);
+  box-shadow: 0 0 4px rgba(255, 168, 218, 0.72);
+}
+
+.ffx2boss__pip--done {
+  color: rgba(224, 206, 242, 0.45);
+  background: rgba(128, 96, 160, 0.16);
+}
+
+.ffx2boss__pip--next {
+  color: rgba(242, 226, 255, 0.34);
+  background: rgba(20, 10, 36, 0.5);
+}
+
+.ffx2boss__countdown {
+  flex: none;
+  padding: 1.2px 3.5px 1px;
+  border-radius: 1.2px;
+  font-family: var(--ig-font-display, 'Chakra Petch', sans-serif);
+  font-weight: 700;
+  font-size: 5.2px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ffx2boss__countdown--warn {
+  color: #ffe9b0;
+  background: rgba(68, 36, 10, 0.88);
+  border: 0.55px solid rgba(248, 198, 92, 0.8);
+  box-shadow: 0 0 5px rgba(248, 192, 74, 0.36);
+}
+
+.ffx2boss__countdown--crisis {
+  color: #ffd6df;
+  background: rgba(84, 12, 28, 0.94);
+  border: 0.6px solid rgba(255, 114, 138, 0.9);
+  box-shadow: 0 0 6px rgba(255, 84, 116, 0.56);
+}
+
+/* Dark-Stage Luminous Damage Numerals & Status Callout Legibility */
+.screen--spira3d .dnum--immune {
+  background: linear-gradient(180deg, #e4effc 0%, #9db6d0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 1px #060912) drop-shadow(0 1px 0 #060912) drop-shadow(1px 0 0 #060912)
+    drop-shadow(-1px 0 0 #060912) drop-shadow(0 -1px 0 #060912) drop-shadow(0 2px 5px rgba(2, 6, 16, 0.92))
+    drop-shadow(0 0 8px rgba(196, 224, 255, 0.44));
+}
+
+.screen--spira3d .dnum--miss {
+  background: linear-gradient(180deg, #eaf3ff 0%, #a4bad2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 1px #060912) drop-shadow(0 1px 0 #060912) drop-shadow(1px 0 0 #060912)
+    drop-shadow(-1px 0 0 #060912) drop-shadow(0 -1px 0 #060912) drop-shadow(0 2px 5px rgba(2, 6, 16, 0.9));
+}
+
+.screen--spira3d .dnum--absorbed {
+  background: linear-gradient(180deg, #c4ffe6 0%, #58dfa6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 1px #04120c) drop-shadow(0 1px 0 #04120c) drop-shadow(1px 0 0 #04120c)
+    drop-shadow(-1px 0 0 #04120c) drop-shadow(0 -1px 0 #04120c) drop-shadow(0 2px 5px rgba(2, 12, 8, 0.9))
+    drop-shadow(0 0 8px rgba(108, 242, 184, 0.48));
+}
+
+.screen--spira3d .dnum--critical {
+  background: linear-gradient(180deg, #fff8c6 0%, #ffcf3a 58%, #f09c14 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 1px #100902) drop-shadow(0 1px 0 #100902) drop-shadow(1px 0 0 #100902)
+    drop-shadow(-1px 0 0 #100902) drop-shadow(0 -1px 0 #100902) drop-shadow(0 2px 5px rgba(10, 6, 2, 0.88))
+    drop-shadow(0 0 9px rgba(255, 210, 76, 0.56));
+}
+
+.screen--spira3d .stcap {
+  padding: 0.8px 3.2px;
+  border-radius: 1.5px;
+  background: rgba(6, 14, 30, 0.86);
+  border: 0.55px solid rgba(255, 134, 152, 0.72);
+  color: #ffe4ea;
+  text-shadow: 0 1px 3px rgba(2, 6, 16, 0.95);
+  box-shadow: 0 1px 4px rgba(2, 6, 16, 0.72);
+}
+
+.spira-callout--status {
+  --sc-accent: #ff94aa;
+  --sc-secondary: #8ceeff;
+  --sc-bg-a: rgba(34, 12, 34, 0.86);
+  --sc-bg-b: rgba(12, 8, 26, 0.94);
+  --sc-border: rgba(255, 148, 174, 0.72);
+  --sc-glow: rgba(255, 122, 152, 0.36);
+}

@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '98',
+    date: '2026-12-02',
+    lines: [
+      { tag: 'FFX', text: 'Added 3D multi-form staging for Yunalesca, Jecht\'s Sword, Yu Pagoda pulses, and Talk waves for Braska\'s Final Aeon, Mortiorchis halos, Wendigo counter ice bursts, and Dark Bahamut charge rings.' },
+      { tag: 'Both', text: 'Pooled 3D Garment Grid ribbons and Fayth glyph lights with boot-frame warmup, locking mid-vortex Bevelle Spherechanges near 60 FPS with zero shader hitches.' },
+      { tag: 'Both', text: 'Added Roman Phase Pips and tactical boss pills (COUNTER STANCE, MEGA FLARE, CHARGING), Sensor-gated HP and elemental affinity target chips, and frosted-silver IMMUNE battle callouts.' },
+      { tag: 'Both', text: 'Unified FFX and FFX-2 target plates, DEFEND pills, Sensor and G Intel panels, Spherechange cards, cut-in slabs, Pilgrimage cards, and the Title Chronicle focus ring in Spira obsidian glass.' },
+      { tag: 'Both', text: 'Locked every battle and Results screen to its chapter\'s authentic Spira biome ambience, added an orchestral boss phase-shift sting, and synced the last chapter numerals in Cutscenes and Party Prep.' },
+    ],
+  },
+  {
     release: '97',
     date: '2026-12-02',
     lines: [

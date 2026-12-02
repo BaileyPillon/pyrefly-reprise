@@ -17,6 +17,7 @@
 import { Vector3, type Camera, type Scene } from 'three';
 import { addExperimentPlayTime } from '../experiments/experimentRecords.ts';
 import { audio } from '../../audio/index.ts';
+import { biomeForChapterId } from '../../audio/SpiraAmbience.ts';
 import { hasSfx } from '../../audio/sfx/index.ts';
 import { NO_FLOW } from '../../audio/sfxV2/flowSlots.ts';
 import { releaseLead } from '../../engine/BeatClock.ts'; // MF-08: the presenter's beats are counted in this screen's frame clock
@@ -66,6 +67,7 @@ export class BattleScreen extends BattleScreenEncounter {
   private readonly overkillWatcher = createOverkillWatcher();
   private readonly phaseShiftWatcher = createPhaseShiftWatcher();
   private unbindIntroPreview: (() => void) | null = null;
+  private phaseIntensityFloor = 0; private lastAudioIntensity = -1;
 
   override async enter(): Promise<void> {
     this.unbindIntroPreview?.();
@@ -101,6 +103,7 @@ export class BattleScreen extends BattleScreenEncounter {
       },
     });
     await super.enter();
+    const biome = biomeForChapterId(this.opts.chapter.id); if (!this.exited && biome !== 'silent') audio.setSpiraAmbience?.(biome);
   }
 
   protected override async showBattleStart(): Promise<void> {
@@ -127,17 +130,12 @@ export class BattleScreen extends BattleScreenEncounter {
     const bossPos = bossSpot ? new Vector3(bossSpot[0], bossSpot[1], bossSpot[2]) : undefined;
     let partyCenter: Vector3 | undefined;
     if (slots?.party && slots.party.length > 0) {
-      let sx = 0;
-      let sz = 0;
-      for (const s of slots.party) {
-        sx += s[0];
-        sz += s[2];
-      }
+      let sx = 0, sz = 0;
+      for (const s of slots.party) { sx += s[0]; sz += s[2]; }
       partyCenter = new Vector3(sx / slots.party.length, 0, sz / slots.party.length);
     }
     director.playBossIntroSweep(bossPos, partyCenter);
   }
-
 
   override update(frameDt: number): void {
     // Two clocks (W5, `battleFrameClocks`): `dt` counts the battle's timers (the stall watchdog, the play time, the settle window) at App's 1/20 s clamp; `animDt` is the same frame clamped
@@ -155,10 +153,12 @@ export class BattleScreen extends BattleScreenEncounter {
     else if (!this.preview && !this.opts.attract) this.app.save.addPlayTime(this.opts.chapter.id, dt * 1000); // R61: the attract reel is no one's play time
 
     let fieldDt = this.spectacle?.stageDt(animDt) ?? animDt; // option C's hit-stop holds the field, never the engine or the HUD
+    const chapterBiome = biomeForChapterId(this.opts.chapter.id);
+    if (chapterBiome !== 'silent' && audio.spiraAmbience && audio.spiraAmbience !== chapterBiome) audio.setSpiraAmbience?.(chapterBiome);
     if (this.scene?.scene?.userData && this.engine) {
       const liveState = this.engine.state();
       const { enemyHp, crisis } = syncBattleSpiraUserData(this.scene.scene.userData, liveState);
-      audio.setBattleIntensity?.(crisis);
+      let phaseIntensity: number | null = null;
       if (!this.preview && this.opts.speed !== 'skip' && this.opts.chapter.game !== 'ff7') {
         const reducedMotion = this.app.save?.settings?.reduceMotion === true;
         const hit = this.overkillWatcher.scan(liveState, this.group?.bossId, enemyHp);
@@ -174,8 +174,14 @@ export class BattleScreen extends BattleScreenEncounter {
         if (phase) {
           this.phaseShiftCleanup?.();
           this.phaseShiftCleanup = showPhaseShiftBanner(this.root, { ...phase, reducedMotion });
+          audio.pulseHeroicSting?.('phase-shift');
+          phaseIntensity = phase.tone === 'crisis' ? 1.0 : 0.78;
+          this.phaseIntensityFloor = Math.max(this.phaseIntensityFloor, phaseIntensity);
         }
       }
+      const nextIntensity = Math.max(crisis, this.phaseIntensityFloor);
+      if (phaseIntensity !== null) { this.lastAudioIntensity = nextIntensity; audio.setBattleIntensity?.(phaseIntensity, 0.9); }
+      else if (Math.abs(nextIntensity - this.lastAudioIntensity) > 0.01) { this.lastAudioIntensity = nextIntensity; audio.setBattleIntensity?.(nextIntensity); }
     }
     if (this.scene?.scene?.userData) {
       const slowRem = Number(this.scene.scene.userData['spiraSlowMoMs'] ?? 0);
@@ -334,6 +340,7 @@ export class BattleScreen extends BattleScreenEncounter {
     releaseLead(this); // MF-08: the lead goes back
     this.finish({ kind: 'aborted' });
     this.releaseParts();
+    this.phaseIntensityFloor = 0; this.lastAudioIntensity = -1;
     audio.setBattleIntensity?.(0);
     audio.stopMusic(0.6);
   }

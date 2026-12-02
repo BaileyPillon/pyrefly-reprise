@@ -22,6 +22,8 @@ export type SpiraBiome =
   | 'bevelle'
   | 'silent';
 
+export type SpiraBiomeId = SpiraBiome;
+
 export const SPIRA_BIOMES: readonly SpiraBiome[] = [
   'campfire',
   'kilika',
@@ -67,7 +69,7 @@ export const CRISIS_INTENSITY_THRESHOLD = 0.15;
 /** Duration of the lush crystalline heroic shimmer sting swell (seconds). */
 export const HEROIC_STING_DURATION_SEC = 1.4;
 
-export type HeroicStingKind = 'overdrive' | 'summon' | 'victory';
+export type HeroicStingKind = 'overdrive' | 'summon' | 'victory' | 'phase-shift';
 
 const CURVE_STEPS = 32;
 const NOISE_DURATION_SEC = 4;
@@ -87,6 +89,7 @@ interface BiomeHarmony {
   readonly overdriveHz: readonly [number, number, number, number];
   readonly summonHz: readonly [number, number, number, number];
   readonly victoryHz: readonly [number, number, number, number];
+  readonly phaseShiftHz: readonly [number, number, number, number];
 }
 
 const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
@@ -97,6 +100,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [493.88, 739.99, 987.77, 1479.98],
     summonHz: [246.94, 369.99, 739.99, 1108.73],
     victoryHz: [493.88, 622.25, 739.99, 987.77],
+    phaseShiftHz: [123.47, 246.94, 369.99, 587.33],
   },
   // F# minor (Frozen Lake Macalania aurora key)
   macalania: {
@@ -105,6 +109,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [369.99, 554.37, 739.99, 1108.73],
     summonHz: [185.0, 277.18, 554.37, 830.61],
     victoryHz: [369.99, 466.16, 554.37, 739.99],
+    phaseShiftHz: [92.5, 185.0, 277.18, 440.0],
   },
   // A minor (The Fahrenheit airship turbine key)
   fahrenheit: {
@@ -113,6 +118,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [440.0, 659.25, 880.0, 1318.51],
     summonHz: [220.0, 329.63, 659.25, 987.77],
     victoryHz: [440.0, 554.37, 659.25, 880.0],
+    phaseShiftHz: [110.0, 220.0, 329.63, 523.25],
   },
   // D minor (Mt. Gagazet / heroic alpine key)
   gagazet: {
@@ -121,6 +127,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [587.33, 880.0, 1174.66, 1760.0],
     summonHz: [293.66, 440.0, 880.0, 1318.51],
     victoryHz: [587.33, 739.99, 880.0, 1174.66],
+    phaseShiftHz: [146.83, 293.66, 440.0, 698.46],
   },
   // E minor (Dream's End / Inside Sin gravity key)
   'dreams-end': {
@@ -129,6 +136,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [659.25, 987.77, 1318.51, 1975.53],
     summonHz: [329.63, 493.88, 987.77, 1479.98],
     victoryHz: [659.25, 830.61, 987.77, 1318.51],
+    phaseShiftHz: [82.41, 164.81, 246.94, 392.0],
   },
   // D major / B minor luminous prism (Bevelle Underground / FFX-2)
   bevelle: {
@@ -137,6 +145,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [587.33, 880.0, 1174.66, 1479.98],
     summonHz: [293.66, 440.0, 739.99, 1174.66],
     victoryHz: [587.33, 739.99, 880.0, 1174.66],
+    phaseShiftHz: [146.83, 293.66, 440.0, 659.25],
   },
   // G major / E minor moonlit coastal tide (Kilika Bay · The Sending)
   kilika: {
@@ -145,6 +154,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [392.0, 587.33, 783.99, 1174.66],
     summonHz: [196.0, 293.66, 587.33, 880.0],
     victoryHz: [392.0, 493.88, 587.33, 783.99],
+    phaseShiftHz: [98.0, 196.0, 293.66, 493.88],
   },
   // Fallbacks when called on campfire or silent (B minor)
   campfire: {
@@ -153,6 +163,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [493.88, 739.99, 987.77, 1479.98],
     summonHz: [246.94, 369.99, 739.99, 1108.73],
     victoryHz: [493.88, 622.25, 739.99, 987.77],
+    phaseShiftHz: [123.47, 246.94, 369.99, 587.33],
   },
   silent: {
     rootHz: 61.74,
@@ -160,6 +171,7 @@ const BIOME_HARMONY: Record<SpiraBiome, BiomeHarmony> = {
     overdriveHz: [493.88, 739.99, 987.77, 1479.98],
     summonHz: [246.94, 369.99, 739.99, 1108.73],
     victoryHz: [493.88, 622.25, 739.99, 987.77],
+    phaseShiftHz: [123.47, 246.94, 369.99, 587.33],
   },
 };
 
@@ -283,6 +295,63 @@ export function biomeForTrack(trackKey: string | null | undefined): SpiraBiome {
   }
 
   return 'silent';
+}
+
+const CHAPTER_BIOME_MAP: Readonly<Record<string, SpiraBiomeId>> = {
+  wendigo: 'macalania',
+  'wendigo-lake': 'macalania',
+  'seymour-anima-macalania': 'macalania',
+  spherimorph: 'macalania',
+  'evrae-airship': 'fahrenheit',
+  'exp-fayth': 'fahrenheit',
+  'sin-fins-core': 'fahrenheit',
+  'sin-face': 'fahrenheit',
+  penance: 'fahrenheit',
+  'seymour-flux': 'gagazet',
+  'biran-yenke': 'gagazet',
+  'sanctuary-keeper': 'gagazet',
+  'ffx2-garik-ronso': 'gagazet',
+  yunalesca: 'zanarkand',
+  'spectral-keeper': 'zanarkand',
+  'yojimbo-cavern': 'zanarkand',
+  'mirror-aeons': 'zanarkand',
+  'braskas-final-aeon': 'dreams-end',
+  'last-summoning': 'dreams-end',
+  'seymour-omnis': 'dreams-end',
+  'omega-ruins': 'dreams-end',
+  'ffx2-bahamut': 'bevelle',
+  'exp-yrp-3d': 'bevelle',
+  'isaaru-via-purifico': 'bevelle',
+  'seymour-natus': 'bevelle',
+  'ffx2-bevelle-guardians': 'bevelle',
+  'ffx2-fallen-maesters': 'bevelle',
+  'ffx2-trema': 'bevelle',
+  'ffx2-ifrit-kilika': 'kilika',
+  'ffx2-valefor-besaid': 'kilika',
+  'flooded-ways': 'kilika',
+  shinryu: 'kilika',
+  oblitzerator: 'kilika',
+};
+
+/**
+ * Resolve the exact Spira biome ambience for a chapter id across all 6 Flagship
+ * chapters (`wendigo`, `evrae-airship`, `seymour-flux`, `yunalesca`,
+ * `braskas-final-aeon`, `ffx2-bahamut` / `exp-yrp-3d`) and archive chapters.
+ */
+export function biomeForChapterId(chapterId?: string | null): SpiraBiomeId {
+  if (typeof chapterId !== 'string') return 'silent';
+  const key = chapterId.trim().toLowerCase();
+  if (!key) return 'silent';
+  const exact = CHAPTER_BIOME_MAP[key];
+  if (exact) return exact;
+  if (key.includes('wendigo') || key.includes('macalania')) return 'macalania';
+  if (key.includes('evrae') || key.includes('airship') || key.includes('fahrenheit')) return 'fahrenheit';
+  if (key.includes('gagazet') || key.includes('seymour-flux')) return 'gagazet';
+  if (key.includes('yunalesca') || key.includes('zanarkand')) return 'zanarkand';
+  if (key.includes('braska') || key.includes('dreams-end') || key.includes('final-aeon')) return 'dreams-end';
+  if (key.includes('bahamut') || key.includes('yrp-3d') || key.includes('bevelle')) return 'bevelle';
+  if (key.includes('kilika') || key.includes('besaid')) return 'kilika';
+  return biomeForTrack(key);
 }
 
 // ------------------------------------------------------------------ curves ---
@@ -741,7 +810,9 @@ export class SpiraAmbience {
     const dest = this.destination;
     if (!ctx || !dest || ctx.state !== 'running') return;
     const safeKind: HeroicStingKind =
-      kind === 'summon' || kind === 'victory' || kind === 'overdrive' ? kind : 'overdrive';
+      kind === 'summon' || kind === 'victory' || kind === 'overdrive' || kind === 'phase-shift'
+        ? kind
+        : 'overdrive';
     this.triggerHeroicSting(ctx, dest, ctx.currentTime, safeKind);
   }
 
@@ -1307,16 +1378,22 @@ export class SpiraAmbience {
         ? harmony.summonHz
         : kind === 'victory'
           ? harmony.victoryHz
-          : harmony.overdriveHz;
-    const staggerSec = kind === 'summon' ? 0.085 : kind === 'victory' ? 0.065 : 0.055;
-    const attackSec = kind === 'summon' ? 0.11 : 0.065;
+          : kind === 'phase-shift'
+            ? harmony.phaseShiftHz
+            : harmony.overdriveHz;
+    const staggerSec =
+      kind === 'phase-shift' ? 0.09 : kind === 'summon' ? 0.085 : kind === 'victory' ? 0.065 : 0.055;
+    const attackSec = kind === 'phase-shift' ? 0.16 : kind === 'summon' ? 0.11 : 0.065;
     const totalDur = HEROIC_STING_DURATION_SEC;
     const pans = [-0.46, -0.14, 0.2, 0.48] as const;
 
     try {
       const stingLp = ctx.createBiquadFilter();
       stingLp.type = 'lowpass';
-      stingLp.frequency.setValueAtTime(kind === 'summon' ? 4800 : 6200, now);
+      stingLp.frequency.setValueAtTime(
+        kind === 'phase-shift' ? 3800 : kind === 'summon' ? 4800 : 6200,
+        now,
+      );
       stingLp.Q.value = 0.7;
 
       const stingBus = ctx.createGain();
@@ -1345,7 +1422,10 @@ export class SpiraAmbience {
         const voiceDur = Math.max(0.45, totalDur - idx * staggerSec);
 
         const osc = ctx.createOscillator();
-        osc.type = idx === 0 && kind === 'summon' ? 'triangle' : 'sine';
+        osc.type =
+          (idx <= 1 && kind === 'phase-shift') || (idx === 0 && kind === 'summon')
+            ? 'triangle'
+            : 'sine';
         osc.frequency.setValueAtTime(hz, startAt);
 
         // Subtle crystalline octave sparkle harmonic
@@ -1354,7 +1434,7 @@ export class SpiraAmbience {
         sparkle.frequency.setValueAtTime(hz * 2.002, startAt);
 
         const sparkleGain = ctx.createGain();
-        sparkleGain.gain.value = kind === 'summon' ? 0.22 : 0.3;
+        sparkleGain.gain.value = kind === 'phase-shift' ? 0.2 : kind === 'summon' ? 0.22 : 0.3;
 
         const env = ctx.createGain();
         const peak = 0.42 - idx * 0.05;

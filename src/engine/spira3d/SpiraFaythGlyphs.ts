@@ -129,11 +129,21 @@ const PILLAR_FRAG = /* glsl */ `
   }
 `;
 
+interface GlyphLightContribution {
+  color: number;
+  x: number;
+  y: number;
+  z: number;
+  intensity: number;
+  distance: number;
+}
+
 interface ActiveGlyphEffect {
   readonly group: Group;
   age: number;
   readonly duration: number;
   readonly update: (progress: number, clock: number) => void;
+  readonly light?: GlyphLightContribution;
   readonly dispose: () => void;
 }
 
@@ -151,26 +161,49 @@ export function classifyFaythSchool(abilityId: string | undefined, kind: string,
   return game === 'ffx2' ? 'gullwings' : 'black';
 }
 
+interface PooledCastGlyphSlot {
+  readonly mesh: Mesh;
+  readonly mat: ShaderMaterial;
+  readonly light: GlyphLightContribution;
+  active: boolean;
+  age: number;
+  duration: number;
+}
+
 export class SpiraFaythGlyphs {
   readonly group = new Group();
   private readonly active: ActiveGlyphEffect[] = [];
+  private readonly castPool: PooledCastGlyphSlot[] = [];
   private readonly planeGeo = new PlaneGeometry(1, 1);
-  private readonly pillarGeo = new CylinderGeometry(0.95, 1.35, 6.2, 28, 1, true);
-  private readonly ribbonGeo = new TorusGeometry(1.05, 0.045, 8, 42);
+  private readonly pillarGeo = new CylinderGeometry(0.95, 1.35, 6.2, 24, 1, true);
+  private readonly ribbonGeo = new TorusGeometry(1.05, 0.045, 8, 36);
+  /** Persistent pre-mounted pooled PointLight (`intensity = 0` when idle) — zero mid-frame PBR shader recompiles! */
+  readonly pooledLight = new PointLight(0xffffff, 0, 14);
   private clock = 0;
+  private warmupFrames = 2;
 
   constructor() {
     this.group.name = 'spira-fayth-glyphs';
+    this.pooledLight.name = 'spira-fayth-pooled-light';
+    this.pooledLight.intensity = 0;
+    this.group.add(this.pooledLight);
+    // Pre-allocate 3 pooled cast-glyph slots; slot 0 runs a 2-frame sub-pixel near-zero boot warmup so D3D11/WebGL compiles GLYPH_FRAG at boot.
+    for (let i = 0; i < 3; i++) {
+      const slot = this.createCastSlot();
+      if (i === 0) {
+        slot.mesh.visible = true;
+        slot.mesh.frustumCulled = false;
+        slot.mesh.position.set(0, 1.2, -1.5);
+        slot.mesh.scale.setScalar(0.0001);
+        (slot.mat.uniforms['uPrimary']!.value as Color).setHex(0x000000);
+        (slot.mat.uniforms['uSecondary']!.value as Color).setHex(0x000000);
+        slot.mat.uniforms['uProgress']!.value = 0.5;
+      }
+      this.castPool.push(slot);
+    }
   }
 
-  get activeCount(): number {
-    return this.active.length;
-  }
-
-  /** Project a counter-rotating Spiran Fayth glyph circle onto the floor beneath a caster or summoner. */
-  spawnCastGlyph(at: readonly [number, number, number], school: FaythGlyphSchool = 'black', scale = 1.0, duration = 1.15): void {
-    const pal = SCHOOL_PALETTE[school];
-    const g = new Group();
+  private createCastSlot(): PooledCastGlyphSlot {
     const mat = new ShaderMaterial({
       vertexShader: GLYPH_VERT,
       fragmentShader: GLYPH_FRAG,
@@ -179,36 +212,62 @@ export class SpiraFaythGlyphs {
       blending: AdditiveBlending,
       side: DoubleSide,
       uniforms: {
-        uPrimary: { value: new Color(pal.primary) },
-        uSecondary: { value: new Color(pal.secondary) },
+        uPrimary: { value: new Color(0x73d4ff) },
+        uSecondary: { value: new Color(0xb99aff) },
         uTime: { value: 0 },
         uProgress: { value: 0 },
-        uHexMode: { value: school === 'gullwings' ? 1.0 : 0.0 },
+        uHexMode: { value: 0 },
       },
     });
     const mesh = new Mesh(this.planeGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(at[0], at[1] + 0.045, at[2]);
-    mesh.scale.setScalar(2.45 * scale);
-    g.add(mesh);
-
-    const light = new PointLight(pal.primary, 4.5, 8 * scale);
-    light.position.set(at[0], at[1] + 0.85, at[2]);
-    g.add(light);
-
-    this.push({
-      group: g,
+    mesh.visible = false;
+    this.group.add(mesh);
+    return {
+      mesh,
+      mat,
+      light: { color: 0x73d4ff, x: 0, y: 0.85, z: 0, intensity: 0, distance: 8 },
+      active: false,
       age: 0,
-      duration,
-      update: (p, clk) => {
-        mat.uniforms['uTime']!.value = clk;
-        mat.uniforms['uProgress']!.value = p;
-        light.intensity = 4.5 * Math.sin(p * Math.PI);
-      },
-      dispose: () => {
-        mat.dispose();
-      },
-    });
+      duration: 1.15,
+    };
+  }
+
+  get activeCount(): number {
+    let castActive = 0;
+    for (const s of this.castPool) {
+      if (s.active) castActive++;
+    }
+    return castActive + this.active.length;
+  }
+
+  /** Project a counter-rotating Spiran Fayth glyph circle onto the floor beneath a caster or summoner (zero material churn via pool). */
+  spawnCastGlyph(at: readonly [number, number, number], school: FaythGlyphSchool = 'black', scale = 1.0, duration = 1.15): void {
+    const pal = SCHOOL_PALETTE[school];
+    let slot = this.castPool.find((s) => !s.active);
+    if (!slot) {
+      slot = this.createCastSlot();
+      this.castPool.push(slot);
+    }
+    this.warmupFrames = 0;
+    slot.mesh.frustumCulled = true;
+    slot.mesh.position.set(at[0], at[1] + 0.045, at[2]);
+    slot.mesh.scale.setScalar(2.45 * scale);
+    slot.mesh.visible = true;
+    (slot.mat.uniforms['uPrimary']!.value as Color).setHex(pal.primary);
+    (slot.mat.uniforms['uSecondary']!.value as Color).setHex(pal.secondary);
+    slot.mat.uniforms['uTime']!.value = 0;
+    slot.mat.uniforms['uProgress']!.value = 0;
+    slot.mat.uniforms['uHexMode']!.value = school === 'gullwings' ? 1.0 : 0.0;
+    slot.light.color = pal.primary;
+    slot.light.x = at[0];
+    slot.light.y = at[1] + 0.85;
+    slot.light.z = at[2];
+    slot.light.intensity = 0;
+    slot.light.distance = 8 * scale;
+    slot.age = 0;
+    slot.duration = duration;
+    slot.active = true;
   }
 
   /** Rising FFX Aeon Summon / Sending light pillar + wide golden Fayth floor circle. */
@@ -236,14 +295,20 @@ export class SpiraFaythGlyphs {
     pillar.scale.set(scale, scale, scale);
     g.add(pillar);
 
-    const light = new PointLight(pal.primary, 9.0, 16 * scale);
-    light.position.set(at[0], at[1] + 2.2, at[2]);
-    g.add(light);
+    const light: GlyphLightContribution = {
+      color: pal.primary,
+      x: at[0],
+      y: at[1] + 2.2,
+      z: at[2],
+      intensity: 0,
+      distance: 16 * scale,
+    };
 
     this.push({
       group: g,
       age: 0,
       duration: 1.55,
+      light,
       update: (p, clk) => {
         mat.uniforms['uTime']!.value = clk;
         mat.uniforms['uProgress']!.value = p;
@@ -258,9 +323,14 @@ export class SpiraFaythGlyphs {
     });
   }
 
-  /** Iridescent FFX-2 Gullwings Garment Grid light ribbons swirling around a girl on Dressphere swap. */
-  spawnSpherechangeRibbon(at: readonly [number, number, number], scale = 1.0): void {
-    this.spawnCastGlyph(at, 'gullwings', scale * 1.15, 1.25);
+  /**
+   * Iridescent FFX-2 Gullwings Garment Grid light ribbons swirling around a girl on Dressphere swap.
+   * Pass `floorOnly = true` when `DressRibbonSystem` already drives the primary 3D ribbon helices so
+   * we emit only a crisp lightweight Gullwings ground glyph flash (zero redundant ribbon churn).
+   */
+  spawnSpherechangeRibbon(at: readonly [number, number, number], scale = 1.0, floorOnly = false): void {
+    this.spawnCastGlyph(at, 'gullwings', scale * (floorOnly ? 1.05 : 1.15), floorOnly ? 0.95 : 1.25);
+    if (floorOnly) return;
 
     const g = new Group();
     const colors = [0xf7a2e2, 0x80e8ff, 0xc98eff];
@@ -291,14 +361,20 @@ export class SpiraFaythGlyphs {
       rings.push(ring);
     }
 
-    const light = new PointLight(0xf4a2e6, 7.5, 11 * scale);
-    light.position.set(at[0], at[1] + 1.2, at[2]);
-    g.add(light);
+    const light: GlyphLightContribution = {
+      color: 0xf4a2e6,
+      x: at[0],
+      y: at[1] + 1.2,
+      z: at[2],
+      intensity: 0,
+      distance: 11 * scale,
+    };
 
     this.push({
       group: g,
       age: 0,
       duration: 1.15,
+      light,
       update: (p, clk) => {
         for (let i = 0; i < rings.length; i++) {
           const r = rings[i]!;
@@ -324,26 +400,70 @@ export class SpiraFaythGlyphs {
   }
 
   update(dt: number): void {
-    this.clock += Math.max(0, dt);
+    const step = Math.max(0, dt);
+    this.clock += step;
+    if (this.warmupFrames > 0) {
+      this.warmupFrames--;
+      if (this.warmupFrames === 0 && this.castPool[0] && !this.castPool[0].active) {
+        this.castPool[0].mesh.visible = false;
+        this.castPool[0].mesh.frustumCulled = true;
+      }
+    }
+    let bestLight: GlyphLightContribution | null = null;
+    for (const s of this.castPool) {
+      if (!s.active) continue;
+      s.age += step;
+      const p = Math.min(1, s.age / Math.max(0.05, s.duration));
+      s.mat.uniforms['uTime']!.value = this.clock;
+      s.mat.uniforms['uProgress']!.value = p;
+      s.light.intensity = 4.5 * Math.sin(p * Math.PI);
+      if (s.age >= s.duration) {
+        s.active = false;
+        s.mesh.visible = false;
+        s.light.intensity = 0;
+      } else if (s.light.intensity > (bestLight?.intensity ?? 0.01)) {
+        bestLight = s.light;
+      }
+    }
     for (let i = this.active.length - 1; i >= 0; i--) {
       const e = this.active[i]!;
-      e.age += Math.max(0, dt);
+      e.age += step;
       const p = Math.min(1, e.age / Math.max(0.05, e.duration));
       e.update(p, this.clock);
       if (e.age >= e.duration) {
         e.group.removeFromParent();
         e.dispose();
         this.active.splice(i, 1);
+      } else if (e.light && e.light.intensity > (bestLight?.intensity ?? 0.01)) {
+        bestLight = e.light;
       }
+    }
+    if (bestLight) {
+      this.pooledLight.color.setHex(bestLight.color);
+      this.pooledLight.position.set(bestLight.x, bestLight.y, bestLight.z);
+      this.pooledLight.distance = bestLight.distance;
+      this.pooledLight.intensity = bestLight.intensity;
+    } else if (this.pooledLight.intensity !== 0) {
+      this.pooledLight.intensity = 0;
     }
   }
 
   dispose(): void {
+    for (const s of this.castPool) {
+      s.active = false;
+      s.mesh.visible = false;
+      s.mesh.removeFromParent();
+      s.mat.dispose();
+    }
+    this.castPool.length = 0;
     for (const e of this.active) {
       e.group.removeFromParent();
       e.dispose();
     }
     this.active.length = 0;
+    this.pooledLight.intensity = 0;
+    this.pooledLight.removeFromParent();
+    this.pooledLight.dispose();
     this.planeGeo.dispose();
     this.pillarGeo.dispose();
     this.ribbonGeo.dispose();
