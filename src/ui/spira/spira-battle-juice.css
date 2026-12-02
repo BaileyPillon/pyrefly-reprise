@@ -367,7 +367,8 @@
 }
 
 .rres.ig.ig--ffx2.rres--spira3d-live .rres__stripe {
-  background: linear-gradient(180deg, rgba(255, 162, 214, 0.92) 0%, rgba(156, 224, 255, 0.90) 52%, rgba(246, 212, 126, 0.90) 100%) !important;
+  background: linear-gradient(180deg, rgba(255, 154, 216, 0.94) 0%, rgba(190, 160, 255, 0.92) 52%, rgba(255, 186, 228, 0.92) 100%) !important;
+  box-shadow: 0 0 24px rgba(255, 154, 216, 0.52);
 }
 
 .rres.ig.rres--silent.rres--spira3d-live .rres__stripe {
@@ -375,9 +376,21 @@
   box-shadow: 0 0 16px rgba(142, 184, 240, 0.35);
 }
 
+.rres.ig.rres--spira3d-live .rres__caption {
+  text-shadow: 0 1px 10px rgba(4, 10, 24, 0.92);
+}
+
 .rres.ig.rres--spira3d-live .rres__confirm {
   background: linear-gradient(125deg, rgba(246, 212, 122, 0.95) 0%, rgba(154, 236, 255, 0.95) 100%) !important;
   box-shadow: 0 4px 20px rgba(2, 10, 26, 0.58), 0 0 20px rgba(126, 232, 255, 0.45);
+  cursor: pointer;
+}
+
+.rres.ig.ig--ffx2.rres--spira3d-live .rres__confirm {
+  background: linear-gradient(125deg, rgba(255, 154, 216, 0.96) 0%, rgba(206, 174, 255, 0.96) 100%) !important;
+  color: #160824 !important;
+  border: 1px solid rgba(255, 222, 244, 0.65);
+  box-shadow: 0 4px 20px rgba(14, 4, 26, 0.62), 0 0 22px rgba(255, 154, 216, 0.48);
   cursor: pointer;
 }
 
@@ -390,6 +403,10 @@
   background: linear-gradient(180deg, rgba(6, 16, 36, 0.25) 0%, rgba(5, 13, 30, 0.84) 36%, rgba(4, 10, 24, 0.94) 100%) !important;
   backdrop-filter: blur(10px) saturate(1.25);
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
+}
+
+.rres.ig.ig--ffx2.rres--phone.rres--spira3d-live .rresp__sheet {
+  background: linear-gradient(180deg, rgba(24, 9, 42, 0.28) 0%, rgba(18, 7, 34, 0.86) 36%, rgba(10, 4, 22, 0.95) 100%) !important;
 }
 
 /* =============================== 3. FFX CTB TURN-SHIFT CLARITY INDICATORS */

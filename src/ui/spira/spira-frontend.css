@@ -1306,10 +1306,130 @@ body:has(.coach-brief, .brf, .ti-backdrop) .spira-sending-hint {
   border-color: rgba(132, 224, 255, 0.45) !important;
 }
 
+.rres.ig .rres__level-up {
+  background: linear-gradient(125deg, rgba(243, 205, 110, 0.28) 0%, rgba(126, 232, 255, 0.22) 100%) !important;
+  border: 1px solid rgba(243, 205, 110, 0.78);
+  color: #fff2c4 !important;
+  text-shadow: 0 1px 6px rgba(6, 14, 30, 0.85);
+  box-shadow: 0 0 10px rgba(243, 205, 110, 0.28);
+}
+
 .rres.ig .rres__confirm {
   background: linear-gradient(125deg, #f3cd6e 0%, #9cecff 100%) !important;
   color: #061224 !important;
   box-shadow: 0 0 18px rgba(126, 232, 255, 0.42);
+}
+
+/* FFX-2 Obsidian-Plum-Rose Crystal Glass Results */
+
+.rres.ig.ig--ffx2 {
+  color: #faf4fc !important;
+}
+
+.rres.ig.ig--ffx2 .rres__stage {
+  color: #faf4fc !important;
+}
+
+.rres.ig.ig--ffx2 .rres__stripe {
+  box-shadow: 0 0 20px rgba(255, 154, 216, 0.48);
+}
+
+.rres.ig.ig--ffx2 .rres__chip {
+  background: rgba(34, 14, 52, 0.90) !important;
+  border: 1px solid rgba(255, 154, 216, 0.48);
+  color: #ffb4e4 !important;
+}
+
+.rres.ig.ig--ffx2 .rres__heading {
+  background: linear-gradient(120deg, #fffafd 0%, #ffb6e4 44%, #d6c2ff 78%, #ffffff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  filter: drop-shadow(0 4px 18px rgba(14, 4, 24, 0.84));
+}
+
+.rres.ig.ig--ffx2 .rres__rule {
+  background: linear-gradient(90deg, #ff9ad8 0%, #b8a4ff 62%, transparent 100%) !important;
+}
+
+.rres.ig.ig--ffx2 .rres__tag {
+  background: rgba(255, 154, 216, 0.18) !important;
+  border: 1px solid rgba(255, 154, 216, 0.68);
+  color: #ffd4f0 !important;
+}
+
+.rres.ig.ig--ffx2 .rres__quip {
+  color: rgba(246, 226, 244, 0.88) !important;
+}
+
+.rres.ig.ig--ffx2 .rres__line {
+  border-bottom-color: rgba(255, 154, 216, 0.28) !important;
+}
+
+.rres.ig.ig--ffx2 .rres__k {
+  color: #ff9ad8 !important;
+}
+
+.rres.ig.ig--ffx2 .rres__v {
+  color: #fff8fd !important;
+}
+
+.rres.ig.ig--ffx2 .rres__d,
+.rres.ig.ig--ffx2 .rres__member-detail {
+  color: rgba(232, 208, 236, 0.84) !important;
+}
+
+.rres.ig.ig--ffx2 .rres__member-name,
+.rres.ig.ig--ffx2 .rres__member-ap {
+  color: #fcf4fa !important;
+}
+
+.rres.ig.ig--ffx2 .rres__member-ap small {
+  color: #ff9ad8 !important;
+}
+
+.rres.ig.ig--ffx2 .rres__face {
+  background: #1a0b2c !important;
+  border-color: rgba(255, 154, 216, 0.52) !important;
+}
+
+.rres.ig.ig--ffx2 .rres__caption {
+  color: #ffb0e2 !important;
+}
+
+.rres.ig.ig--ffx2 .rres__level-up {
+  background: linear-gradient(125deg, rgba(255, 154, 216, 0.28) 0%, rgba(190, 142, 255, 0.24) 100%) !important;
+  border: 1px solid rgba(255, 154, 216, 0.80);
+  color: #ffe6f6 !important;
+  text-shadow: 0 1px 6px rgba(18, 6, 30, 0.85);
+  box-shadow: 0 0 10px rgba(255, 154, 216, 0.30);
+}
+
+.rres.ig.ig--ffx2 .rres__confirm {
+  background: linear-gradient(125deg, #ff9ad8 0%, #c8a8ff 100%) !important;
+  color: #160824 !important;
+  border: 1px solid rgba(255, 218, 242, 0.65);
+  box-shadow: 0 0 18px rgba(255, 154, 216, 0.46);
+}
+
+.rres.ig.rres--silent .rres__caption {
+  color: rgba(216, 208, 236, 0.86) !important;
+}
+
+.rres.ig.rres--silent .rres__chip {
+  border-color: rgba(206, 192, 236, 0.48);
+  color: #ddd4f2 !important;
+}
+
+.rres.ig.rres--silent .rres__rule {
+  background: linear-gradient(90deg, rgba(214, 198, 240, 0.85) 0%, rgba(176, 196, 238, 0.55) 68%, transparent 100%) !important;
+}
+
+.rres.ig.rres--silent .rres__level-up {
+  background: rgba(186, 178, 216, 0.20) !important;
+  border: 1px solid rgba(196, 188, 224, 0.56);
+  color: #ece8f8 !important;
+  box-shadow: none;
 }
 
 /* ========================================== 4. SPIRA CRYSTAL BATTLE-START CARD */

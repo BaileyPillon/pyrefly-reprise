@@ -8,14 +8,38 @@
  * Game case: FFX only.
  */
 
-import { getChapter } from '../../data/encounters.ts';
+import { getChapter, type ChapterId } from '../../data/encounters.ts';
 import { getChapterMeta } from '../../data/chapter-meta.ts';
 import { escapeHtml as esc } from '../../ui/common/html.ts';
 import { boonById, type BoonDef, type BoonId } from './boons.ts';
 import { plateHtml, portraitUrl } from './pilgrimArt.ts';
 import type { PilgrimRecord } from './runStore.ts';
-import { ROUTE, ROUTE_LENGTH, stopById, type RouteStop } from './route.ts';
+import { ROUTE, ROUTE_LENGTH, stopById, type RouteStop, type StopId } from './route.ts';
 import { currentStop, nextOptions, reached, type RunState, type RunSummary } from './runState.ts';
+
+/** Sequential Pilgrimage stop labels so the route never jumps backwards across archive numerals. */
+export const PILGRIM_STOP_LABELS: Readonly<Record<StopId, string>> = {
+  macalania: 'STOP 1',
+  evrae: 'STOP 2A',
+  yojimbo: 'STOP 2B',
+  natus: 'STOP 3A',
+  mirror: 'STOP 3B',
+  braska: 'STOP 4',
+};
+
+/** Pilgrimage stops backed by a Flagship 3D battle stage (all other stops run Classic 2D archive stages). */
+const FLAGSHIP_3D_STOP_CHAPTERS: ReadonlySet<ChapterId> = new Set<ChapterId>([
+  'evrae-airship',
+  'braskas-final-aeon',
+]);
+
+export function pilgrimStopLabel(id: StopId): string {
+  return PILGRIM_STOP_LABELS[id];
+}
+
+export function isFlagship3dStop(chapter: ChapterId): boolean {
+  return FLAGSHIP_3D_STOP_CHAPTERS.has(chapter);
+}
 
 /** "1:07:05" for an hour and over, "41:15" below. */
 export function clock(ms: number): string {
@@ -39,12 +63,15 @@ export function wearerLine(def: BoonDef): string {
   return `${e.kind === 'overdrive' ? 'Ally' : 'Wearer'}: the first of ${e.prefer.slice(0, 3).map(cap).join(', ')} on the field`;
 }
 
+function stageModeTag(stop: RouteStop): string {
+  return isFlagship3dStop(stop.chapter) ? tag('3D STAGE', 'pgx-tag--3d') : tag('CLASSIC 2D', 'pgx-tag--classic');
+}
+
 function nodeHtml(stop: RouteStop, opts: { start?: boolean; sel?: boolean }): string {
-  const meta = getChapterMeta(stop.chapter);
   const tags = stop.elite ? tag('Elite · Dark Mirror', 'pgx-tag--elite') : opts.start ? tag('Start', 'pgx-tag--new') : stop.pays === 0 ? tag('Finale', 'pgx-tag--gold') : '';
   return `<div class="pgx-node${stop.elite ? ' pgx-node--elite' : ''}${opts.start ? ' pgx-node--now' : ''}" data-stop="${stop.id}" tabindex="0">
     <div class="pgx-node__art">${plateHtml(stop.chapter)}</div>
-    <span class="pgx-node__no">${esc(meta?.numeral ?? stop.numeral)}</span><span class="pgx-node__tag">${tags}</span>
+    <span class="pgx-node__no pgx-node__num">${esc(pilgrimStopLabel(stop.id))}</span><span class="pgx-node__stage">${stageModeTag(stop)}</span><span class="pgx-node__tag">${tags}</span>
     <div class="pgx-node__cap"><span class="pgx-node__name">${esc(stop.title)}</span><span class="pgx-node__sub">${esc(place(stop))}</span></div></div>`;
 }
 
@@ -86,10 +113,10 @@ function boonCard(id: BoonId, i: number, sel: boolean): string {
 }
 
 function forkCard(stop: RouteStop, i: number, sel: boolean, live: boolean): string {
-  const tags = `${stop.elite ? tag('Elite · Dark Mirror', 'pgx-tag--elite') : ''}${stop.pays > 1 ? tag(`Pays ${stop.pays} boons`, 'pgx-tag--gold') : ''}${stop.fixedParty ? tag('Its own party', 'pgx-tag--gold') : ''}`;
+  const tags = `${stageModeTag(stop)}${stop.elite ? tag('Elite · Dark Mirror', 'pgx-tag--elite') : ''}${stop.pays > 1 ? tag(`Pays ${stop.pays} boons`, 'pgx-tag--gold') : ''}${stop.fixedParty ? tag('Its own party', 'pgx-tag--gold') : ''}`;
   return `<div class="pgx-fork${sel ? ' pgx-fork--sel' : ''}${stop.elite ? ' pgx-fork--elite' : ''}${live ? '' : ' pgx-fork--wait'}" data-action="pg:road:${i}" data-stop="${stop.id}" role="button" tabindex="0">
     <div class="pgx-fork__art">${plateHtml(stop.chapter)}</div><div class="pgx-fork__tags">${tags}</div>
-    <div class="pgx-fork__cap"><div class="n">${esc(stop.title)}</div><div class="l">${esc(stop.numeral)} · ${esc(place(stop))}</div></div></div>`;
+    <div class="pgx-fork__cap"><div class="n">${esc(stop.title)}</div><div class="l">${esc(pilgrimStopLabel(stop.id))} · ${esc(place(stop))}</div></div></div>`;
 }
 
 const down = (title: string): string => (/( and |Aeons$)/.test(title) ? `${title} are down` : `${title} is down`);
@@ -97,7 +124,6 @@ const down = (title: string): string => (/( and |Aeons$)/.test(title) ? `${title
 /** (b) After a win: the recap, the road so far, three boons, then the road. */
 export function boonHtml(run: RunState, view: BoonView): string {
   const stop = currentStop(run);
-  const meta = getChapterMeta(stop.chapter);
   const picking = run.phase === 'boons';
   const options = picking ? ROUTE[run.road.length] ?? [] : nextOptions(run);
   const done = stop.pays - run.owed;
@@ -109,7 +135,7 @@ export function boonHtml(run: RunState, view: BoonView): string {
     <div class="pgx-page pgx-page--boons">
       <div class="pgx-top"><div class="pgx-eyebrow"><i></i>Spira 3D Pilgrimage · after fight ${reached(run)} of ${ROUTE_LENGTH}</div><div class="pgx-hud">${chip('Fight', String(run.won), `/ ${ROUTE_LENGTH} done`)}${chip('Boons', String(run.pack.length), 'in the pack')}</div></div>
       <aside class="pgx-side">
-        <div class="pgx-recap"><div class="k">Chapter ${esc(meta?.numeral ?? stop.numeral)} · cleared</div><div class="t">${esc(down(stop.title))}</div>
+        <div class="pgx-recap"><div class="k">${esc(pilgrimStopLabel(stop.id))} · cleared</div><div class="t">${esc(down(stop.title))}</div>
           <div class="row">No gil to count</div><div class="src">One pick, then the road. A boon lasts the next fight only.</div></div>
         <div class="pgx-h pgx-h--flat">Your road so far<i></i></div><ul class="pgx-obj">${so}</ul>
         <div class="pgx-tip"><b>Road</b>Faithful party at every stop. Unused boons are gone when the fight ends.</div>
@@ -172,6 +198,6 @@ export function runPanelHtml(run: RunState, lines: readonly { boon: BoonId; line
     ? lines.map((l) => { const def = boonById(l.boon); return `<div class="pgx-prow"><span class="pgx-prow__kind${def.isNew ? ' pgx-prow__kind--new' : ''}">${def.kind === 'NEW' ? 'NEW' : def.kind === 'ITEM' ? 'ITEM' : 'ARMOUR'}</span><div><div class="pgx-prow__name">${esc(def.name)}</div><div class="pgx-prow__fx">${esc(l.line)}</div></div></div>`; }).join('')
     : `<div class="pgx-prow"><span class="pgx-prow__kind">NONE</span><div><div class="pgx-prow__name">No boon for this fight</div><div class="pgx-prow__fx">${run.road.length === 1 ? 'The first stop is the chapter as it ships.' : 'The pack is empty.'}</div></div></div>`;
   return `<div class="pgx-run"><div class="pgx-run__main"><div class="pgx-run__k">Pilgrimage · fight ${reached(run)} of ${ROUTE_LENGTH}</div><div class="pgx-run__t">Boons for ${esc(stop.title)}</div>${rows}</div>
-    <div class="pgx-run__side"><div class="pgx-run__k">The rest is faithful</div><p>Chapter ${esc(stop.numeral)}’s own party at its own numbers, and its own boss. Nothing is tuned.</p><p>A boon lasts this fight only. Esc leaves the road: the run ends.</p>
+    <div class="pgx-run__side"><div class="pgx-run__k">The rest is faithful</div><p>${esc(pilgrimStopLabel(stop.id))} fights with ${esc(stop.title)}’s own party at its own numbers, and its own boss. Nothing is tuned.</p><p>A boon lasts this fight only. Esc leaves the road: the run ends.</p>
     <div class="pgx-run__k pgx-run__k--gold">${run.pack.length} in the pack · ${run.used.length} used</div></div></div>`;
 }

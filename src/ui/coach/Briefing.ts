@@ -47,6 +47,8 @@
  */
 
 import './coach.css';
+import '../spira/spira-pause-briefing.css';
+import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { artUrl } from '../../engine/PaintedArt.ts';
 import { escapeHtml } from '../common/html.ts';
 import { keyHint } from '../common/padGlyphs.ts';
@@ -133,7 +135,7 @@ export class Briefing {
     this.clearTick = opts.clearInterval ?? ((h) => globalThis.clearInterval(h));
 
     const el = document.createElement('div');
-    el.className = 'coach-brief ig';
+    el.className = classic2dForced() ? 'coach-brief ig' : 'coach-brief coach-brief--spira3d ig';
     el.dataset['role'] = 'coach-briefing';
     if (opts.reduceMotion) el.dataset['still'] = '1';
     el.innerHTML = this.markup();

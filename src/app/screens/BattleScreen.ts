@@ -52,6 +52,7 @@ import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
 import { demoModeOn } from '../demoMode.ts';
 import { SETTLE_CAM_EPSILON } from './BattleScreenTypes.ts';
 import { BattleScreenEncounter } from './BattleScreenEncounter.ts';
+import { syncBattleSpiraUserData } from './battleSpiraSync.ts';
 
 // Split out by a pure move (2026-10-28): the options and the result still come from here.
 export type { BattleScreenOptions, BattleScreenResult } from './BattleScreenTypes.ts';
@@ -156,30 +157,7 @@ export class BattleScreen extends BattleScreenEncounter {
     let fieldDt = this.spectacle?.stageDt(animDt) ?? animDt; // option C's hit-stop holds the field, never the engine or the HUD
     if (this.scene?.scene?.userData && this.engine) {
       const liveState = this.engine.state();
-      const statusMap: Record<string, readonly string[]> = {};
-      let enemyHp = 0;
-      let enemyMaxHp = 0;
-      for (const [cid, c] of Object.entries(liveState.combatants)) {
-        if (c.side === 'enemy' && c.stats.maxHp > 0) {
-          enemyHp += Math.max(0, c.hp);
-          enemyMaxHp += c.stats.maxHp;
-        }
-        const raw = (c as unknown as { statuses?: unknown }).statuses;
-        if (Array.isArray(raw) && raw.length > 0) {
-          statusMap[cid] = raw
-            .map((s) => (typeof s === 'string' ? s : String((s as { id?: string } | null)?.id ?? '')))
-            .filter(Boolean);
-        } else if (raw && typeof raw === 'object') {
-          const keys = Object.entries(raw as Record<string, unknown>)
-            .filter(([, v]) => v != null && v !== false)
-            .map(([k]) => k);
-          if (keys.length > 0) statusMap[cid] = keys;
-        }
-      }
-      this.scene.scene.userData['spiraStatuses'] = statusMap;
-      const enemyRatio = enemyMaxHp > 0 ? enemyHp / enemyMaxHp : 1;
-      const crisis = Math.max(0, Math.min(1, (0.65 - enemyRatio) / 0.5));
-      this.scene.scene.userData['spiraBossCrisis'] = crisis;
+      const { enemyHp, crisis } = syncBattleSpiraUserData(this.scene.scene.userData, liveState);
       audio.setBattleIntensity?.(crisis);
       if (!this.preview && this.opts.speed !== 'skip' && this.opts.chapter.game !== 'ff7') {
         const reducedMotion = this.app.save?.settings?.reduceMotion === true;

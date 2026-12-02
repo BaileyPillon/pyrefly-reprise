@@ -48,7 +48,7 @@ export const PRESENTATION_ROWS: readonly PresentationRow[] = [
   {
     id: 'titleArt',
     label: 'TITLE SCREEN',
-    help: 'THE ECHO is Yuna kneeling in still water, with its own lettering: the title screen you start on. FARPLANE is the Gullwings in the Farplane field. T on the title screen switches them too. It shows the next time the title is drawn.',
+    help: 'THE ECHO is Yuna kneeling in still water, with its own lettering: the Classic 2D title you start on. FARPLANE is the Gullwings in the Farplane field. On the live 3D title screen, T cycles live 3D vistas (Zanarkand Campfire, Lake Macalania, Fahrenheit Airship, Kilika Bay); in Classic 2D mode, T switches those two paintings. Shows the next time the title is drawn.',
     value: (s) => TITLE_ART_LABELS[titleArtOf(s.titleArt)],
   },
   {

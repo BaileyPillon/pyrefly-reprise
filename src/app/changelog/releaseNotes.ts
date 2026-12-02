@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '97',
+    date: '2026-12-02',
+    lines: [
+      { tag: 'FFX', text: 'Wired Evrae to physically swoop between Close prow and Far cloud-sea range on Cid\'s orders, adding an AIRSHIP · CLOSE / FAR missile-volley badge and obsidian-gold Airship Orders glass.' },
+      { tag: 'Both', text: 'Restored the 3D Garment Grid ribbon vortex on Spherechanges, themed FFX-2 Dressphere menus in obsidian plum-rose glass, and fixed the FFX Overdrive-ready HUD pulse with a 3D golden floor aura.' },
+      { tag: 'Both', text: 'Carried Switches and final Dresspheres onto the 3D Victory Dais, held Chapter VI\'s somber standing stance, and added FFX-2 plum-rose glass, luminous level-up badges, and CHAPTER I–VI captions.' },
+      { tag: 'Both', text: 'Restyled Title Chronicle and Auron Briefing in obsidian-gold glass, unified Pause under Chapter I–VI labels with crisp 3D contrast and FFX-2 plum-rose theming, and updated T-key vista help.' },
+      { tag: 'Both', text: 'Replaced archive numbers on Pilgrimage with STOP 1–4 badges and honest 3D STAGE / CLASSIC 2D tags, stamped CHAPTER I–VI across all 6 Flagship Bestiary bosses, and aligned Music Sphere subtitles.' },
+    ],
+  },
+  {
     release: '96',
     date: '2026-12-02',
     lines: [

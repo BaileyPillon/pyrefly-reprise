@@ -1,0 +1,389 @@
+/*
+ * SPIRA 2026 OBSIDIAN-GOLD GLASS — Chronicle Modal, Auron Briefing & In-Battle Pause Continuity
+ * (`src/ui/spira/spira-pause-briefing.css`)
+ *
+ * Scoped strictly to 3D surfaces (`.fe-title--spira3d .fe-info`, `.pause.pause--spira3d`,
+ * `.coach-brief.coach-brief--spira3d`) so legacy 2D stylesheets (`title-info.css`,
+ * `pause-screen.css`, `coach.css`) and `.screen` stacking constraints remain untouched.
+ */
+
+/* =================================================== 1. CHRONICLE / RELEASE NOTES (3D TITLE) */
+
+.fe-title--spira3d .fe-info {
+  color: #f3efe6;
+}
+
+.fe-title--spira3d .fe-info__scrim {
+  background: rgba(4, 7, 16, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.fe-title--spira3d .fe-info__wrap {
+  filter: drop-shadow(0 18px 44px rgba(2, 5, 14, 0.82));
+}
+
+.fe-title--spira3d .fe-info__panel {
+  background:
+    radial-gradient(120% 90% at 8% 0%, rgba(240, 204, 118, 0.11) 0%, transparent 56%),
+    linear-gradient(160deg, rgba(12, 18, 34, 0.94) 0%, rgba(9, 13, 24, 0.92) 62%, rgba(14, 16, 30, 0.95) 100%);
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  border: 1px solid rgba(240, 204, 118, 0.28);
+  border-left: 3px solid #f0cc76;
+  border-radius: 4px;
+  clip-path: none;
+  box-shadow:
+    0 22px 58px rgba(2, 5, 16, 0.76),
+    inset 0 1px 0 rgba(255, 244, 212, 0.16),
+    inset 0 -1px 0 rgba(240, 204, 118, 0.12);
+}
+
+.fe-title--spira3d .fe-info__head {
+  border-bottom: 1px solid rgba(240, 204, 118, 0.26);
+}
+
+.fe-title--spira3d .fe-info__eyebrow {
+  color: #f0cc76;
+  text-shadow: 0 0 16px rgba(240, 204, 118, 0.28);
+}
+
+.fe-title--spira3d .fe-info__title {
+  color: #f0cc76;
+  text-shadow: 0 2px 16px rgba(4, 7, 16, 0.65);
+}
+
+.fe-title--spira3d .fe-info__close {
+  background: rgba(14, 22, 42, 0.90);
+  border: 1px solid rgba(240, 204, 118, 0.48);
+  border-radius: 3px;
+  color: #f0cc76;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.fe-title--spira3d .fe-info__close b {
+  color: #f3efe6;
+  opacity: 0.9;
+}
+
+.fe-title--spira3d .fe-info__close:hover,
+.fe-title--spira3d .fe-info__close:focus-visible {
+  background: #f0cc76;
+  border-color: #ffe29a;
+  color: #090d18;
+  box-shadow: 0 0 18px rgba(240, 204, 118, 0.36);
+  outline: none;
+}
+
+.fe-title--spira3d .fe-info__close:hover b,
+.fe-title--spira3d .fe-info__close:focus-visible b {
+  color: #090d18;
+  opacity: 1;
+}
+
+.fe-title--spira3d .fe-info__scroll {
+  scrollbar-color: rgba(240, 204, 118, 0.58) transparent;
+}
+
+.fe-title--spira3d .fe-info__rel {
+  border-bottom: 1px solid rgba(240, 204, 118, 0.16);
+}
+
+.fe-title--spira3d .fe-info__rel:last-child {
+  border-bottom: 0;
+}
+
+.fe-title--spira3d .fe-info__relname {
+  color: #f0cc76;
+}
+
+.fe-title--spira3d .fe-info__relmeta {
+  color: rgba(243, 239, 230, 0.78);
+}
+
+.fe-title--spira3d .fe-info__li {
+  color: #f3efe6;
+}
+
+.fe-title--spira3d .fe-info__none {
+  color: rgba(243, 239, 230, 0.78);
+}
+
+/* Luminous FFX cyan/gold default tag, plus authentic FFX-2 plum-rose & Both obsidian-gold variants */
+.fe-title--spira3d .fe-info__chip {
+  background: linear-gradient(135deg, rgba(16, 40, 74, 0.90), rgba(10, 24, 48, 0.94));
+  border: 1px solid rgba(138, 226, 255, 0.44);
+  border-radius: 3px;
+  color: #9cebff;
+  box-shadow: inset 0 1px 0 rgba(210, 244, 255, 0.18);
+}
+
+.fe-title--spira3d .fe-info__chip[data-tag='ffx2'] {
+  background: linear-gradient(135deg, rgba(56, 20, 74, 0.90), rgba(28, 12, 42, 0.94));
+  border-color: rgba(255, 154, 216, 0.52);
+  color: #ff9ad8;
+  box-shadow: inset 0 1px 0 rgba(255, 212, 238, 0.18);
+}
+
+.fe-title--spira3d .fe-info__chip[data-tag='both'] {
+  background: linear-gradient(135deg, rgba(42, 32, 16, 0.90), rgba(20, 16, 12, 0.94));
+  border-color: rgba(240, 204, 118, 0.52);
+  color: #f0cc76;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.18);
+}
+
+.fe-title--spira3d .fe-info__foot {
+  border-top: 1px solid rgba(240, 204, 118, 0.22);
+  background: rgba(6, 10, 20, 0.52);
+  color: rgba(243, 239, 230, 0.86);
+}
+
+.fe-title--spira3d .fe-info__foot b {
+  color: #f0cc76;
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 3 / 4) {
+  .fe-title--spira3d .fe-info__panel {
+    border-left: 1px solid rgba(240, 204, 118, 0.24);
+    border-top: 3px solid #f0cc76;
+    border-radius: 6px 6px 0 0;
+  }
+}
+
+/* =================================================== 2. IN-BATTLE PAUSE 2026 CLARITY & FFX-2 PLUM-ROSE */
+
+.pause.pause--spira3d:not([data-photo-active='on']) {
+  background: rgba(7, 13, 26, 0.72) !important;
+  color: rgba(243, 239, 230, 0.94) !important;
+}
+
+.pause.pause--spira3d .pause__col > h3,
+.pause.pause--spira3d .pause__ec-h {
+  color: rgba(240, 204, 118, 0.92);
+  text-shadow: 0 1px 8px rgba(4, 7, 16, 0.78);
+}
+
+.pause.pause--spira3d .pause__ec-h b {
+  color: rgba(243, 239, 230, 0.84);
+}
+
+.pause.pause--spira3d .pause__k {
+  color: rgba(243, 239, 230, 0.84);
+  text-shadow: 0 1px 6px rgba(4, 7, 16, 0.68);
+}
+
+.pause.pause--spira3d .pause__v,
+.pause.pause--spira3d .pause__row--word .pause__v,
+.pause.pause--spira3d .pause__row--cmd .pause__k,
+.pause.pause--spira3d .pause__row--head .pause__k {
+  color: rgba(243, 239, 230, 0.94);
+  text-shadow: 0 1px 6px rgba(4, 7, 16, 0.68);
+}
+
+.pause.pause--spira3d .pause__v em {
+  color: rgba(243, 239, 230, 0.78);
+}
+
+.pause.pause--spira3d .pause__tab {
+  color: rgba(243, 239, 230, 0.78);
+  text-shadow: 0 1px 6px rgba(4, 7, 16, 0.72);
+}
+
+.pause.pause--spira3d .pause__tab:hover {
+  color: rgba(243, 239, 230, 0.96);
+}
+
+.pause.pause--spira3d .pause__bump,
+.pause.pause--spira3d .pause__bump i {
+  color: rgba(243, 239, 230, 0.82);
+}
+
+.pause.pause--spira3d .pause__bump b,
+.pause.pause--spira3d .pause__key {
+  color: rgba(243, 239, 230, 0.92);
+  border-color: rgba(243, 239, 230, 0.54);
+  background: rgba(9, 13, 24, 0.48);
+}
+
+.pause.pause--spira3d .pause__quote-who,
+.pause.pause--spira3d .pause__hand,
+.pause.pause--spira3d .pause__snap figcaption {
+  color: rgba(243, 239, 230, 0.82);
+  text-shadow: 0 1px 6px rgba(4, 7, 16, 0.72);
+}
+
+.pause.pause--spira3d .pause__eyebrow {
+  color: #f0cc76;
+  text-shadow: 0 1px 10px rgba(4, 7, 16, 0.82);
+}
+
+.pause.pause--spira3d .pause__line {
+  color: rgba(243, 239, 230, 0.96);
+  text-shadow: 0 2px 14px rgba(4, 7, 16, 0.82);
+}
+
+.pause.pause--spira3d .pause__back {
+  color: rgba(243, 239, 230, 0.92);
+  text-shadow: 0 1px 8px rgba(4, 7, 16, 0.76);
+}
+
+.pause.pause--spira3d .pause__hide,
+.pause.pause--spira3d .pause__baseline {
+  color: rgba(243, 239, 230, 0.80);
+  text-shadow: 0 1px 8px rgba(4, 7, 16, 0.78);
+}
+
+.pause.pause--spira3d .pause__baseline b {
+  color: #f0cc76;
+}
+
+.pause.pause--spira3d .pause__ec-help-b,
+.pause.pause--spira3d .pause__ec-help-g,
+.pause.pause--spira3d .pause__ec-row--part .pause__k,
+.pause.pause--spira3d .pause__ec-row--off .pause__v,
+.pause.pause--spira3d .pause__ec-row--dim .pause__k,
+.pause.pause--spira3d .pause__ec-row--dim .pause__v {
+  color: rgba(243, 239, 230, 0.82);
+}
+
+.pause.pause--spira3d .pause__ec-row--sel .pause__k,
+.pause.pause--spira3d .pause__ec-row--sel .pause__v,
+.pause.pause--spira3d .pause__row--sel .pause__k,
+.pause.pause--spira3d .pause__row--sel .pause__v {
+  color: rgba(255, 252, 245, 0.96);
+}
+
+/* FFX-2 3D Pause — Authentic Plum-Rose Obsidian Glass */
+.pause.pause--spira3d.ig--ffx2:not([data-photo-active='on']) {
+  --pu-accent: #ff9ad8;
+  background: rgba(24, 11, 36, 0.90) !important;
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__brand {
+  color: #ff9ad8 !important;
+  text-shadow: 0 0 14px rgba(255, 154, 216, 0.42);
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__tab[aria-selected='true'] {
+  color: #fff6fb !important;
+  text-shadow: 0 0 14px rgba(255, 154, 216, 0.62) !important;
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__tab--on::after,
+.pause.pause--spira3d.ig--ffx2 .pause__dot,
+.pause.pause--spira3d.ig--ffx2 .pause__bar i,
+.pause.pause--spira3d.ig--ffx2 .pause__row--sel::before {
+  background: #ff9ad8;
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__col > h3,
+.pause.pause--spira3d.ig--ffx2 .pause__ec-h,
+.pause.pause--spira3d.ig--ffx2 .pause__eyebrow,
+.pause.pause--spira3d.ig--ffx2 .pause__baseline b,
+.pause.pause--spira3d.ig--ffx2 .pause__row--done .pause__v {
+  color: #ff9ad8;
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__photo-hint {
+  background: rgba(24, 11, 36, 0.84);
+  border-color: rgba(255, 154, 216, 0.44);
+}
+
+.pause.pause--spira3d.ig--ffx2 .pause__photo-hint b {
+  color: #ff9ad8;
+}
+
+/* =================================================== 3. BRIEFING · AURON (2026 OBSIDIAN-GOLD GLASS) */
+
+.coach-brief.coach-brief--spira3d {
+  background: #060914;
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__bg {
+  opacity: 0.56;
+  filter: saturate(0.86) brightness(0.76);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__grade {
+  background:
+    linear-gradient(100deg, rgba(6, 9, 20, 0.30) 0%, rgba(7, 11, 24, 0.70) 40%, rgba(6, 9, 20, 0.92) 100%),
+    radial-gradient(90% 76% at 24% 48%, rgba(240, 204, 118, 0.08) 0%, rgba(6, 9, 20, 0.78) 100%);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__text {
+  padding: clamp(20px, 2.8vh, 32px) clamp(24px, 2.8vw, 38px);
+  background:
+    radial-gradient(120% 100% at 6% 0%, rgba(240, 204, 118, 0.10) 0%, transparent 56%),
+    linear-gradient(156deg, rgba(12, 18, 34, 0.88) 0%, rgba(9, 13, 24, 0.92) 100%);
+  backdrop-filter: blur(16px) saturate(1.28);
+  -webkit-backdrop-filter: blur(16px) saturate(1.28);
+  border: 1px solid rgba(240, 204, 118, 0.28);
+  border-left: 3px solid #f0cc76;
+  border-radius: 4px;
+  box-shadow:
+    0 20px 52px rgba(2, 5, 16, 0.72),
+    inset 0 1px 0 rgba(255, 244, 212, 0.14);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__who {
+  color: #f0cc76;
+  text-shadow: 0 0 14px rgba(240, 204, 118, 0.28);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__who::before {
+  background: linear-gradient(90deg, #f0cc76, rgba(240, 204, 118, 0.38));
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__line {
+  color: #f3efe6;
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__line b {
+  color: #f0cc76;
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__timer {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(244, 241, 232, 0.28);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__timer i {
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e3b94a, #f8e09b);
+  box-shadow: 0 0 12px rgba(240, 204, 118, 0.55);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__foot {
+  color: rgba(244, 241, 232, 0.88);
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 3px;
+  background: rgba(9, 13, 24, 0.72);
+  border: 1px solid rgba(240, 204, 118, 0.24);
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__foot span:hover,
+.coach-brief.coach-brief--spira3d .coach-brief__foot span:focus-visible {
+  border-color: rgba(240, 204, 118, 0.72);
+  background: rgba(16, 24, 44, 0.90);
+  color: #ffffff;
+  outline: none;
+}
+
+.coach-brief.coach-brief--spira3d .coach-brief__foot b {
+  color: #f0cc76;
+}
+
+@media (max-width: 700px) {
+  .coach-brief.coach-brief--spira3d .coach-brief__text {
+    top: 38%;
+    padding: 14px 16px;
+  }
+}

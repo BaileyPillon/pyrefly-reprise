@@ -112,6 +112,20 @@ export const EXP_YRP_SLOTS: SceneSlots = {
   ...STAGING,
 };
 
+/** Detect a live mid-battle Dressphere art change on Yuna, Rikku, or Paine via `artOf(actor)`. */
+export function detectDressphereChange(
+  actor: PaintedActor,
+  lastDress: Map<string, string>,
+  readArt: (a: PaintedActor) => string | undefined,
+): string | null {
+  if (actor.name !== 'yuna' && actor.name !== 'rikku' && actor.name !== 'paine') return null;
+  const art = readArt(actor) ?? '';
+  if (!art) return null;
+  const prev = lastDress.get(actor.name);
+  lastDress.set(actor.name, art);
+  return prev !== undefined && prev !== art ? art : null;
+}
+
 /** The query switch: `?yrp=painted` keeps every figure a painted billboard (the comparison); anything else, or nothing, loads the models that are on disk. */
 export function paintedForced(search: string): boolean {
   return new URLSearchParams(search).get('yrp') === 'painted';
@@ -269,6 +283,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   let livingWorld: SpiraLivingWorld | null = null;
   let vfx: Spira3dVfx | null = null;
   let glyphs: SpiraFaythGlyphs | null = null;
+  let artOf: ((actor: PaintedActor) => string | undefined) | null = null;
   const lastDress = new Map<string, string>();
   let clock = 0;
   let directed: SceneStaging['shotDirector'] = YRP_SHOT_DIRECTOR;
@@ -284,7 +299,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
   ];
   const tmpActorPos = new Vector3();
   if (!paintedForced(search)) {
-    const [{ YrpSkin }, { loadYrpModels, modelDirs }, { applyStage, putOnLayer }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
+    const [{ YrpSkin, artOf: readYrpArt }, { loadYrpModels, modelDirs }, { applyStage, putOnLayer }, rig, { openDressLibrary }, { reachFor }, { dressOff }] = await Promise.all([
       import('../engine/yrp3d/skin.ts'),
       import('../engine/yrp3d/load.ts'),
       import('../engine/yrp3d/stageLook.ts'),
@@ -293,6 +308,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       import('../engine/yrp3d/dressReach.ts'),
       import('../engine/yrp3d/dress.ts'),
     ]);
+    artOf = readYrpArt;
     const heights = { yuna: PARTY_HEIGHT, rikku: PARTY_HEIGHT, paine: PARTY_HEIGHT, bahamut: BOSS_HEIGHT };
     const dirs = modelDirs(search, YRP_MODEL_DIRS);
     const dress = dressOff(search) ? null : await openDressLibrary({ base: import.meta.env.BASE_URL, modelsDir: YRP_MODEL_DIRS.base, preferHd: dirs.length > 1, heights, reach: reachFor(bevelleBuild.members), warn: (m) => console.warn(m) });
@@ -542,14 +558,9 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
         const liveStatuses = base.group.parent.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
         for (const child of base.group.parent.children) {
           if (!(child instanceof PaintedActor)) continue;
-          if (glyphs && (child.name === 'yuna' || child.name === 'rikku' || child.name === 'paine')) {
-            const art = (child as unknown as { artId?: string }).artId ?? '';
-            const prev = lastDress.get(child.name);
-            if (prev !== undefined && prev !== art && art) {
-              child.getWorldPosition(tmpActorPos);
-              glyphs.spawnSpherechangeRibbon([tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], 1.1);
-            }
-            if (art) lastDress.set(child.name, art);
+          if (glyphs && artOf && detectDressphereChange(child, lastDress, artOf)) {
+            child.getWorldPosition(tmpActorPos);
+            glyphs.spawnSpherechangeRibbon([tmpActorPos.x, tmpActorPos.y, tmpActorPos.z], 1.1);
           }
           if (vfx) {
             if (child.lifeState === 'down' || !child.visible || child.alpha < 0.05) {
@@ -598,6 +609,7 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
       holeShaftMats.length = 0;
       const g = globalThis as { __yrp3d?: { skin?: unknown } };
       if (skin && g.__yrp3d?.skin === skin) delete g.__yrp3d;
+      lastDress.clear();
       glyphs?.dispose();
       vfx?.dispose();
       livingWorld?.dispose();

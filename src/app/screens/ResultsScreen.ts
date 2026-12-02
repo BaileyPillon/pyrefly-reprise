@@ -28,7 +28,7 @@ import {
 import { isPhoneResults, phoneHeroFigure, phoneHeroHtml, phonePageHtml, phoneShellHtml, RESULTS_PHONE_QUERY } from '../../ui/common/resultsPhone.ts';
 import { victoryLine, victoryTurn, wedgeFallenArt, wedgeFigureId, wedgePortraitId, type VictoryLine } from '../../ui/common/victoryLine.ts';
 import { quietResultsOf } from '../../ui/common/quietResults.ts';
-import { FLAGSHIP_3D_SET } from './frontend/chapterGrid.ts';
+import { FLAGSHIP_3D_SET, flagshipNumeralFor } from './frontend/chapterGrid.ts';
 import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { spira3dPortraitUrl } from '../../ui/ffx/portraits.ts';
 
@@ -43,6 +43,8 @@ export interface ResultsScreenOptions {
   elapsedMs?: number;
   previousBestMs?: number | null;
   withdrawLine?: string;
+  finalActiveIds?: readonly string[];
+  finalDresspheres?: Readonly<Record<string, string>>;
   onContinue?: () => void;
   onChoice?: (choice: ResultsChoice) => void;
 }
@@ -108,7 +110,7 @@ export class ResultsScreen extends Screen {
       const turn = victoryTurn(this.app.save.value.chapters);
       this.quip = victoryLine(banks, this.rows.map((r) => r.id), turn);
     }
-    this.victory3d = mountVictory3dBackdrop(this.app, this.opts.chapterId, this.victory, this.silent, chapter);
+    this.victory3d = mountVictory3dBackdrop(this.app, this.opts.chapterId, this.victory, this.silent, chapter, this.opts);
     this.mountStage();
     if (this.quip) {
       try {
@@ -170,14 +172,14 @@ export class ResultsScreen extends Screen {
     this.stage.el.classList.add('ig');
     const chapter = getChapter(this.opts.chapterId);
     if (chapter?.game === 'ffx2') this.stage.el.classList.add('ig--ffx2');
-    if (FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced()) {
-      this.stage.el.classList.add('rres--spira3d');
-    }
+    const flagship3d = FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced();
+    if (flagship3d) this.stage.el.classList.add('rres--spira3d');
     if (this.victory3d) this.stage.el.classList.add('rres--spira3d-live');
     if (this.silent) this.stage.el.classList.add('rres--silent');
     if (!this.victory) this.stage.el.classList.add('rres--defeat');
     const withdrew = this.opts.result.outcome === 'escape';
-    this.caption = chapter ? resultsCaptionHtml(chapter.location, this.victory, withdrew) : '';
+    const numeral = flagship3d ? flagshipNumeralFor(this.opts.chapterId) : undefined;
+    this.caption = chapter ? resultsCaptionHtml(chapter.location, this.victory, withdrew, numeral ? `CHAPTER ${numeral}` : undefined) : '';
     if (this.phone) {
       this.stage.el.classList.add('rres--phone');
       const { width, height } = this.phoneSize();

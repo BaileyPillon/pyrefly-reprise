@@ -870,6 +870,51 @@ function makeSpiritCore(colorHex: number, height: number): { root: Group; update
   };
 }
 
+export const EVRAE_RANGE_POSES = {
+  close: { pos: [4.15, 0.55, -2.55] as readonly [number, number, number], scale: 1.0, bankZ: 0 },
+  far: { pos: [10.4, 2.1, -6.4] as readonly [number, number, number], scale: 0.88, bankZ: -0.14 },
+} as const;
+
+export type EvraeRangeKey = keyof typeof EVRAE_RANGE_POSES;
+
+export interface EvraeSwoopPose {
+  readonly actorPos: readonly [number, number, number];
+  readonly worldPos: readonly [number, number, number];
+  readonly scale: number;
+  readonly bankZ: number;
+}
+
+/** Resolve Evrae's target 3D aerial pose for CLOSE (`'close' | 'near'`) vs FAR (`'far'`). */
+export function resolveEvraeRangeTarget(range: unknown): {
+  readonly range: EvraeRangeKey;
+  readonly pos: readonly [number, number, number];
+  readonly scale: number;
+  readonly bankZ: number;
+} {
+  const key: EvraeRangeKey = range === 'far' ? 'far' : 'close';
+  const target = EVRAE_RANGE_POSES[key];
+  return { range: key, pos: target.pos, scale: target.scale, bankZ: target.bankZ };
+}
+
+/** Compute Evrae's smoothly interpolated aerial swoop pose (`blend = 0` at CLOSE, `1` at FAR). */
+export function computeEvraeSwoopPose(blend: number, baseLiftY = EVRAE_RANGE_POSES.close.pos[1]): EvraeSwoopPose {
+  const t = Math.max(0, Math.min(1, Number.isFinite(blend) ? blend : 0));
+  const c = EVRAE_RANGE_POSES.close;
+  const f = EVRAE_RANGE_POSES.far;
+  const arcLift = Math.sin(t * Math.PI) * 0.48;
+  const wx = c.pos[0] + (f.pos[0] - c.pos[0]) * t;
+  const wy = c.pos[1] + (f.pos[1] - c.pos[1]) * t + arcLift;
+  const wz = c.pos[2] + (f.pos[2] - c.pos[2]) * t;
+  const scale = c.scale + (f.scale - c.scale) * t;
+  const bankZ = c.bankZ + (f.bankZ - c.bankZ) * t - Math.sin(t * Math.PI) * 0.11;
+  return {
+    actorPos: [wx, wy - baseLiftY, wz],
+    worldPos: [wx, wy, wz],
+    scale,
+    bankZ,
+  };
+}
+
 export type SpiraArenaSceneBuild = SceneBuild & {
   /** Trigger the 3D Boss Sending Dissolve Finale deterministically (for victory/preview capture). */
   triggerSendingDissolve(bossId?: string): boolean;
@@ -1285,6 +1330,12 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   const summonedAeonIds = new Set<string>(['valefor', 'ifrit', 'ixion', 'shiva', 'bahamut', 'anima']);
   const activeSummonedAeons = new Set<string>();
   const seenSummonedAeons = new Set<string>();
+  const activeOverdriveAuraIds = new Set<string>();
+  const seenOverdriveAuraIds = new Set<string>();
+  const isEvraeStage = spec.key === 'evrae-3d' || spec.theme === 'fahrenheit';
+  const evraeBaseLiftY = spec.bosses.find((b) => b.id === 'evrae')?.liftY ?? EVRAE_RANGE_POSES.close.pos[1];
+  let evraeRangeBlend = 0;
+  let evraeRangePrimed = false;
   const shotDirector = tapDirector(camDirector.shotDirector, combinedListener, windupIds);
 
   const colorTmp = new Color();
@@ -1340,6 +1391,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           }
           core.root.visible = child.visible && child.lifeState !== 'down' && child.alpha > 0.05;
           core.update(clock);
+        } else {
+          // Untargetable off-deck helper actors (e.g. Cid piloting the Fahrenheit): never render on deck
+          child.visible = false;
         }
         continue;
       }
@@ -1358,6 +1412,24 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       }
       const b = boundCustom.get(id);
       if (!b) continue;
+      if (isEvraeStage && id === 'evrae') {
+        const rangeTarget = resolveEvraeRangeTarget(scene.userData['spiraAirshipRange']);
+        const desiredBlend = rangeTarget.range === 'far' ? 1 : 0;
+        if (!evraeRangePrimed) {
+          evraeRangeBlend = desiredBlend;
+          evraeRangePrimed = true;
+        } else {
+          evraeRangeBlend += (desiredBlend - evraeRangeBlend) * (1 - Math.exp(-Math.max(0, dt) * 2.8));
+          if (Math.abs(desiredBlend - evraeRangeBlend) < 0.001) evraeRangeBlend = desiredBlend;
+        }
+        const swoop = computeEvraeSwoopPose(evraeRangeBlend, evraeBaseLiftY);
+        child.position.set(swoop.actorPos[0], swoop.actorPos[1], swoop.actorPos[2]);
+        b.model.root.scale.setScalar(swoop.scale);
+        b.model.root.rotation.z = swoop.bankZ;
+        if (bossPortraitFill) {
+          bossPortraitFill.position.set(swoop.worldPos[0] - 0.85, swoop.worldPos[1] + 2.65, swoop.worldPos[2] + 2.3);
+        }
+      }
       const dissolve = Number.isFinite(child.dissolveLevel) ? Math.min(1, Math.max(0, child.dissolveLevel)) : 0;
       const down = child.lifeState === 'down';
       if (bossIdSet.has(id) && child.alpha > 0.5 && dissolve < 0.05) {
@@ -1414,12 +1486,25 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       'regen',
     ];
     const liveStatuses = scene.userData['spiraStatuses'] as Record<string, readonly string[]> | undefined;
+    const rawOdReady = scene.userData['spiraOverdriveReady'];
+    const odReadySet: ReadonlySet<string> =
+      rawOdReady instanceof Set
+        ? (rawOdReady as ReadonlySet<string>)
+        : Array.isArray(rawOdReady)
+          ? new Set(rawOdReady.filter((x): x is string => typeof x === 'string'))
+          : new Set<string>();
+    seenOverdriveAuraIds.clear();
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
-      if (child.lifeState === 'down' || !child.visible) {
+      if (hiddenOnlyIds.has(child.name) || child.lifeState === 'down' || !child.visible || child.alpha < 0.05) {
         vfx.syncStatusAura(child.name, null, null);
+        if (activeOverdriveAuraIds.has(child.name)) {
+          vfx.syncOverdriveAura(child.name, null);
+          activeOverdriveAuraIds.delete(child.name);
+        }
         continue;
       }
+      child.getWorldPosition(shadowPosTmp);
       const actorStatuses = liveStatuses?.[child.name];
       const checker = (child as unknown as { hasStatus?: (s: string) => boolean }).hasStatus;
       let found: SpiraStatusAuraKind | null = null;
@@ -1433,10 +1518,24 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
           null;
       }
       if (found) {
-        child.getWorldPosition(shadowPosTmp);
         vfx.syncStatusAura(child.name, [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z], found);
       } else {
         vfx.syncStatusAura(child.name, null, null);
+      }
+
+      if (odReadySet.has(child.name)) {
+        vfx.syncOverdriveAura(child.name, [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z]);
+        seenOverdriveAuraIds.add(child.name);
+        activeOverdriveAuraIds.add(child.name);
+      } else if (activeOverdriveAuraIds.has(child.name)) {
+        vfx.syncOverdriveAura(child.name, null);
+        activeOverdriveAuraIds.delete(child.name);
+      }
+    }
+    for (const staleId of activeOverdriveAuraIds) {
+      if (!seenOverdriveAuraIds.has(staleId)) {
+        vfx.syncOverdriveAura(staleId, null);
+        activeOverdriveAuraIds.delete(staleId);
       }
     }
     shadows.endFrame();
@@ -1556,6 +1655,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       bossDissolveState.clear();
       activeSummonedAeons.clear();
       seenSummonedAeons.clear();
+      activeOverdriveAuraIds.clear();
+      seenOverdriveAuraIds.clear();
       camDirector.dispose();
       partySkin.dispose();
       for (const m of customModels.values()) m.dispose();

@@ -326,7 +326,7 @@ async function preparePainting(
   const realW = Math.round((image.width || 1024) / scale);
   const realH = Math.round((image.height || 1024) / scale);
   const stale = !!meta && (Math.abs(meta.width - realW) > 1 || Math.abs(meta.height - realH) > 1);
-  if (stale) console.warn(`[painted] ${url}: the sidecar says ${meta!.width}x${meta!.height} but the painting is ${realW}x${realH}; using the painting's own size.`);
+  // Silently reconcile stale sidecar dimensions with the decoded image's true bounds.
   const width = stale || !meta ? realW : meta.width;
   const height = stale || !meta ? realH : meta.height;
   let pixels: HTMLImageElement | HTMLCanvasElement = image;
@@ -335,10 +335,7 @@ async function preparePainting(
   if (scale === 1 && matte && matte.mode !== 'off') {
     const cleaned = cleanMatte(image, matte);
     if (cleaned) {
-      console.warn(
-        `[painted] ${url} still had an opaque white studio background; ` +
-          'cleaned it at load time. Regenerate the PNG with a proper alpha matte.',
-      );
+      // Automatically clean leftover studio mattes without emitting console noise during live 3D battles.
       pixels = cleaned;
     }
   }

@@ -53,6 +53,7 @@ import { factories } from './BattleScreenFlowRegistry.ts';
 import { clearTimeToRecord } from './BattleScreenFlowRules.ts';
 import { GameFlowBase } from './BattleScreenFlowBase.ts';
 import { PILGRIM_FIRST_CHAPTER } from '../pilgrim/route.ts';
+import { extractVictoryPartySnapshot, noteVictoryPartySnapshot, type VictoryPartySnapshot } from '../../engine/spira3d/Victory3dBackdrop.ts';
 
 // Split out by a pure move (2026-10-28): every name that used to be exported from this file still is.
 export type { CutsceneScreenOptions, FlowScreen, FlowScreenFactories, ResultsScreenOptions, RunChapterOptions } from './BattleScreenFlowTypes.ts';
@@ -270,6 +271,7 @@ export class GameFlow extends GameFlowBase {
       }
       // The real screen resolves `finished`; a test stand-in resolves `done`. Same value.
       const fought = await ('finished' in battle ? battle.finished : battle.done);
+      const finalParty = fought.outcome === 'victory' && 'battleEngine' in battle ? extractVictoryPartySnapshot(battle.battleEngine?.state()) : null;
       attempt++;
       // A clear through a checkpoint retry is timed from the chapter's start.
       const outcome = carry.carriedMs > 0 ? { ...fought, elapsedMs: fought.elapsedMs + carry.carriedMs } : fought;
@@ -291,7 +293,7 @@ export class GameFlow extends GameFlowBase {
         // cutscene screen and goes straight back in.
         let resumeAt: number | null = null;
         if (!opts.skipCutscenes) resumeAt = await this.playCutscene(chapter, 'post');
-        if (!opts.skipResults) await this.showResults(chapter, outcome, previousBestMs);
+        if (!opts.skipResults) await this.showResults(chapter, outcome, previousBestMs, 1, finalParty);
         if (!opts.skipResults && !opts.pilgrim) await this.showDemoThanks(chapter); // R62 (demo mode only): a won demo fight ends with the thanks card, then the picker
         // R61 (the conference demo, both games): a demo fight is run with `skipCutscenes` (`demoRunDefaults`, first line of this method), so the story after the panel is not played and the win goes back to the picker (`demo/demoBoard.ts` puts the cursor on the other fight).
         if (!opts.skipCutscenes && resumeAt !== null) await this.playCutscene(chapter, 'post', resumeAt);
@@ -343,6 +345,7 @@ export class GameFlow extends GameFlowBase {
     outcome: BattleScreenResult,
     previousBestMs?: number | null,
     attempt = 1,
+    finalParty: VictoryPartySnapshot | null = null,
   ): Promise<ResultsChoice> {
     this.step = 'results';
     if (outcome.outcome === 'defeat' && stagingPieceOnFor('ending', chapter.id) && this.owned !== null && 'finished' in this.owned) return this.showProDefeat(chapter, outcome, attempt); // lane "pro-staging": the card over the kept scene
@@ -368,6 +371,8 @@ export class GameFlow extends GameFlowBase {
         choice = picked;
       },
     };
+    noteVictoryPartySnapshot(chapter.id, outcome.outcome === 'victory' ? finalParty : null);
+    if (outcome.outcome === 'victory' && finalParty) Object.assign(opts, finalParty);
     const screen = factories.results?.(opts) ?? new StubResults(opts);
     // Spec "Motion & camera": battle -> results is the diagonal ivory wipe,
     // mirrored for FFX-2 chapters. The swap happens under the cover half.

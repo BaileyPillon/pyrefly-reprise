@@ -36,6 +36,23 @@ export interface SpiraBestiaryScreenOptions {
   readonly onClose?: () => void;
 }
 
+/** Chronological Atlas Chapter I–VI mapping for the 6 Flagship Boss specimens. */
+export const BESTIARY_FLAGSHIP_CHAPTERS: Readonly<Record<string, string>> = {
+  wendigo: 'I',
+  evrae: 'II',
+  'evrae-airship': 'II',
+  'seymour-flux': 'III',
+  yunalesca: 'IV',
+  'braskas-final-aeon': 'V',
+  bahamut: 'VI',
+  'ffx2-bahamut': 'VI',
+};
+
+export function flagshipChapterBadge(specimenId: string): string | null {
+  const numeral = BESTIARY_FLAGSHIP_CHAPTERS[specimenId];
+  return numeral ? `CHAPTER ${numeral}` : null;
+}
+
 const ANIM_BUTTONS: ReadonlyArray<{ readonly kind: BestiaryAnimKind; readonly label: string; readonly key: string }> = [
   { kind: 'idle', label: 'Idle', key: '1' },
   { kind: 'attack', label: 'Attack', key: '2' },
@@ -486,13 +503,18 @@ export class SpiraBestiaryScreen extends Screen {
           <span class="spira-bestiary__group-count">${items.length}</span>
         </div>
         ${items
-          .map(
-            (s) => `
+          .map((s) => {
+            const chapterBadge = s.category === 'boss' ? flagshipChapterBadge(s.id) : null;
+            const chapterMod = s.era === 'Final Fantasy X-2' ? ' spira-bestiary__chapter-pill--ffx2' : '';
+            return `
           <button type="button" class="spira-bestiary__item" data-specimen="${escapeHtml(s.id)}" data-action="bestiary:select:${escapeHtml(s.id)}">
-            <span class="spira-bestiary__item-name">${escapeHtml(s.name)}</span>
+            <span class="spira-bestiary__item-top">
+              <span class="spira-bestiary__item-name">${escapeHtml(s.name)}</span>
+              ${chapterBadge ? `<span class="spira-bestiary__chapter-pill${chapterMod}">${escapeHtml(chapterBadge)}</span>` : ''}
+            </span>
             <span class="spira-bestiary__item-sub">${escapeHtml(s.subtitle)}</span>
-          </button>`,
-          )
+          </button>`;
+          })
           .join('')}
       </div>
     `;
@@ -699,9 +721,15 @@ export class SpiraBestiaryScreen extends Screen {
       )
       .join('');
 
+    const chapterBadge = spec.category === 'boss' ? flagshipChapterBadge(spec.id) : null;
+    const chapterMod = spec.era === 'Final Fantasy X-2' ? ' spira-bestiary__chapter-pill--ffx2' : '';
+
     dossier.innerHTML = `
       <div class="spira-bestiary__meta-row">
-        <span class="spira-bestiary__cat-tag${catMod}">${escapeHtml(catLabel)}</span>
+        <div class="spira-bestiary__meta-tags">
+          <span class="spira-bestiary__cat-tag${catMod}">${escapeHtml(catLabel)}</span>
+          ${chapterBadge ? `<span class="spira-bestiary__chapter-pill spira-bestiary__chapter-pill--dossier${chapterMod}">${escapeHtml(chapterBadge)}</span>` : ''}
+        </div>
         <span class="spira-bestiary__era">${escapeHtml(spec.era)}</span>
       </div>
       <h2 class="spira-bestiary__name">${escapeHtml(displayName)}</h2>

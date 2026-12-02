@@ -193,11 +193,18 @@ function actionsHtml(actionIndex: number, actions: ReadonlyArray<{ choice: Resul
  * `results-fit.css` can end the caption above the buttons by shortening the location, never
  * the word that says how the fight ended.
  */
-export function resultsCaptionHtml(location: string, victory: boolean, withdrew = false): string {
+export function resultsCaptionHtml(
+  location: string,
+  victory: boolean,
+  withdrew = false,
+  chapterPrefix?: string,
+): string {
   // PR-0215 (Bailey's pick B, D-249): a withdrawal reads WITHDREW, not FELL.
   const end = victory ? 'CLEARED' : withdrew ? 'WITHDREW' : 'FELL';
+  const prefix = chapterPrefix?.trim();
+  const loc = prefix ? `${prefix} · ${location}` : location;
   return (
-    `<span class="rres__cap-loc">${escapeHtml(location.toUpperCase())}</span>` +
+    `<span class="rres__cap-loc">${escapeHtml(loc.toUpperCase())}</span>` +
     `<span class="rres__cap-end"> &middot; ${end}</span>`
   );
 }

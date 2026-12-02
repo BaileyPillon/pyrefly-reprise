@@ -491,7 +491,8 @@ export type SpiraStatusAuraKind =
   | 'haste'
   | 'protect'
   | 'shell'
-  | 'regen';
+  | 'regen'
+  | 'overdrive';
 
 interface ActiveBurst {
   readonly group: Group;
@@ -605,6 +606,7 @@ const STATUS_AURA_COLORS: Readonly<Record<SpiraStatusAuraKind, { primary: number
   protect: { primary: 0xffc862, secondary: 0xff8a32 },
   shell: { primary: 0x72f4dc, secondary: 0x38b4ef },
   regen: { primary: 0x6cff9e, secondary: 0xe4ffa2 },
+  overdrive: { primary: 0xffd666, secondary: 0xff9a2e },
 };
 
 export class Spira3dVfx {
@@ -613,6 +615,7 @@ export class Spira3dVfx {
   private readonly scars: ActiveBattleScar[] = [];
   private readonly ultimates = new SpiraUltimateFx();
   private readonly statusAuras = new Map<string, StatusAuraEntry>();
+  private readonly overdriveAuras = new Map<string, StatusAuraEntry>();
   private readonly impactLightPool: PooledImpactLight[] = [];
   private readonly recentBursts: RecentBurstStamp[] = [];
   private readonly recentProjectiles: RecentBurstStamp[] = [];
@@ -809,6 +812,14 @@ export class Spira3dVfx {
 
   getStatusAuraKind(id: string): SpiraStatusAuraKind | null {
     return this.statusAuras.get(id)?.kind ?? null;
+  }
+
+  get activeOverdriveAuraCount(): number {
+    return this.overdriveAuras.size;
+  }
+
+  hasOverdriveAura(id: string): boolean {
+    return this.overdriveAuras.has(id);
   }
 
   /**
@@ -1710,6 +1721,70 @@ export class Spira3dVfx {
       };
     }
 
+    if (kind === 'overdrive') {
+      // Subtle warm golden-amber Overdrive-ready floor aura ring + gentle boot-level motes
+      const runeMat = this.makeRuneRingMat(pal.primary, pal.secondary, 0.42, 10.0);
+      disposables.push(runeMat);
+      const runeMesh = new Mesh(this.shockPlaneGeo, runeMat);
+      runeMesh.rotation.x = -Math.PI / 2;
+      runeMesh.position.y = 0.048;
+      runeMesh.scale.setScalar(1.52);
+      g.add(runeMesh);
+
+      const floorRipple = this.makeVolumetricRipple(new Vector3(0, 0.042, 0), pal.primary, 0.24);
+      floorRipple.mesh.scale.setScalar(1.38);
+      disposables.push(floorRipple.mat);
+      g.add(floorRipple.mesh);
+
+      const moteMatA = this.makeGlowSpriteMat(pal.primary, 0.44);
+      const moteMatB = this.makeGlowSpriteMat(pal.secondary, 0.36);
+      disposables.push(moteMatA, moteMatB);
+      const motes: Array<{ sprite: Sprite; ang: number; phase: number; radius: number; speed: number; baseScale: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const sp = new Sprite(i % 2 === 0 ? moteMatA : moteMatB);
+        const baseScale = 0.17 + (i % 2) * 0.05;
+        sp.scale.setScalar(baseScale);
+        motes.push({
+          sprite: sp,
+          ang: (i / 6) * Math.PI * 2,
+          phase: i / 6,
+          radius: 0.56 + (i % 2) * 0.09,
+          speed: 0.46 + (i % 3) * 0.07,
+          baseScale,
+        });
+        g.add(sp);
+      }
+
+      return {
+        group: g,
+        kind,
+        update: (clock: number) => {
+          runeMat.uniforms['uTime']!.value = clock;
+          const pulse = 0.84 + 0.16 * Math.sin(clock * 2.8);
+          runeMat.uniforms['uOpacity']!.value = 0.40 * pulse;
+          runeMesh.rotation.z = clock * 0.52;
+          floorRipple.mesh.rotation.z = -clock * 0.38;
+          floorRipple.mat.opacity = 0.20 + 0.08 * Math.sin(clock * 2.8);
+          moteMatA.opacity = 0.42 * pulse;
+          moteMatB.opacity = 0.34 * pulse;
+          for (const m of motes) {
+            const t = (clock * m.speed + m.phase) % 1;
+            const a = m.ang + clock * 0.85;
+            const r = m.radius * (1 - t * 0.14);
+            const y = 0.10 + t * 0.88;
+            const env = Math.sin(t * Math.PI);
+            m.sprite.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+            m.sprite.scale.setScalar(m.baseScale * (0.65 + 0.45 * env));
+          }
+        },
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+          g.removeFromParent();
+          g.clear();
+        },
+      };
+    }
+
     // `regen`: gentle rising warm emerald healing motes + soft floor bloom
     const floorRipple = this.makeVolumetricRipple(new Vector3(0, 0.055, 0), pal.primary, 0.24);
     floorRipple.mesh.scale.setScalar(1.42);
@@ -1785,6 +1860,28 @@ export class Spira3dVfx {
     entry.update(this.clock);
     this.group.add(entry.group);
     this.statusAuras.set(id, entry);
+  }
+
+  /** Synchronize a subtle golden-amber 3D floor aura ring beneath heroes with a full 100% Overdrive gauge. */
+  syncOverdriveAura(id: string, pos: readonly [number, number, number] | null): void {
+    const existing = this.overdriveAuras.get(id);
+    if (!pos) {
+      if (existing) {
+        existing.dispose();
+        this.overdriveAuras.delete(id);
+      }
+      return;
+    }
+    if (existing) {
+      existing.group.position.set(pos[0], pos[1], pos[2]);
+      return;
+    }
+    const entry = this.createStatusAuraEntry('overdrive');
+    entry.group.name = `spira3d-overdrive-aura:${id}`;
+    entry.group.position.set(pos[0], pos[1], pos[2]);
+    entry.update(this.clock);
+    this.group.add(entry.group);
+    this.overdriveAuras.set(id, entry);
   }
 
   /** Spawn a dramatic 3D volumetric burst at world position `at` (feet position — raised automatically to body center). */
@@ -2815,6 +2912,9 @@ export class Spira3dVfx {
     for (const aura of this.statusAuras.values()) {
       aura.update(this.clock);
     }
+    for (const aura of this.overdriveAuras.values()) {
+      aura.update(this.clock);
+    }
 
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i]!;
@@ -2887,6 +2987,10 @@ export class Spira3dVfx {
       aura.dispose();
     }
     this.statusAuras.clear();
+    for (const aura of this.overdriveAuras.values()) {
+      aura.dispose();
+    }
+    this.overdriveAuras.clear();
     this.activeRing.geometry.dispose();
     this.activeRingMat.dispose();
     this.activeOuter.geometry.dispose();

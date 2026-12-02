@@ -103,7 +103,7 @@
   letter-spacing: 0.18em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: rgba(154, 226, 255, 0.82);
+  color: rgba(176, 234, 255, 0.9);
 }
 
 .spira-bestiary__tools {
@@ -136,7 +136,7 @@
   letter-spacing: 0.18em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: rgba(154, 226, 255, 0.78);
+  color: rgba(176, 234, 255, 0.9);
   padding-right: 5px;
   border-right: 1px solid rgba(132, 224, 255, 0.22);
   margin-right: 2px;
@@ -353,17 +353,68 @@
   box-shadow: 0 0 10px rgba(243, 205, 110, 0.85);
 }
 
+.spira-bestiary__item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
 .spira-bestiary__item-name {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.08em;
   line-height: 1.15;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spira-bestiary__chapter-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1.5px 6px;
+  border-radius: 2px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: linear-gradient(125deg, rgba(16, 48, 86, 0.84), rgba(50, 42, 22, 0.82));
+  border: 1px solid rgba(142, 232, 255, 0.56);
+  color: #b8f5ff;
+  box-shadow: inset 0 1px 0 rgba(246, 213, 126, 0.28);
+}
+
+.spira-bestiary__chapter-pill--dossier {
+  padding: 2px 7px;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+}
+
+.spira-bestiary__chapter-pill--ffx2 {
+  background: linear-gradient(125deg, rgba(58, 22, 68, 0.86), rgba(32, 20, 56, 0.86));
+  border-color: rgba(255, 166, 218, 0.64);
+  color: #ffc8ea;
+}
+
+.spira-bestiary__item--active .spira-bestiary__chapter-pill {
+  border-color: rgba(246, 213, 126, 0.88);
+  color: #fff2c4;
+}
+
+.spira-bestiary__item--active .spira-bestiary__chapter-pill--ffx2 {
+  border-color: rgba(255, 182, 226, 0.92);
+  color: #ffe0f3;
 }
 
 .spira-bestiary__item-sub {
   font-size: 10px;
   letter-spacing: 0.07em;
-  color: rgba(178, 222, 248, 0.72);
+  color: rgba(198, 232, 252, 0.84);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -568,7 +619,7 @@
 
 .spira-bestiary__anim-key {
   font-size: 9.5px;
-  opacity: 0.72;
+  opacity: 0.86;
 }
 
 .spira-bestiary__hint {
@@ -576,7 +627,7 @@
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: rgba(204, 230, 252, 0.72);
+  color: rgba(218, 238, 255, 0.86);
   text-shadow: 0 2px 10px rgba(2, 8, 22, 0.92);
   text-align: center;
 }
@@ -606,6 +657,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.spira-bestiary__meta-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .spira-bestiary__cat-tag {
@@ -639,7 +697,7 @@
   font-weight: 600;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: rgba(182, 218, 246, 0.72);
+  color: rgba(204, 232, 254, 0.86);
 }
 
 .spira-bestiary__name {
@@ -665,9 +723,9 @@
 .spira-bestiary__where {
   font-size: 10.5px;
   line-height: 1.26;
-  color: rgba(176, 224, 252, 0.86);
+  color: rgba(198, 234, 255, 0.92);
   padding-bottom: 4px;
-  border-bottom: 1px solid rgba(132, 224, 255, 0.20);
+  border-bottom: 1px solid rgba(132, 224, 255, 0.22);
 }
 
 .spira-bestiary__stats {
@@ -732,7 +790,7 @@
   font-family: var(--ig-font-body, system-ui, sans-serif);
   font-size: clamp(11px, 0.9vw, 11.8px);
   line-height: 1.34;
-  color: rgba(226, 240, 255, 0.9);
+  color: rgba(236, 246, 255, 0.94);
 }
 
 .spira-bestiary__badges {
@@ -783,12 +841,12 @@
   margin: 0;
   padding: 6px 9px;
   border-radius: 3px;
-  background: rgba(6, 18, 40, 0.68);
-  border: 1px solid rgba(132, 224, 255, 0.22);
+  background: rgba(6, 18, 40, 0.72);
+  border: 1px solid rgba(132, 224, 255, 0.24);
   font-family: var(--ig-font-body, system-ui, sans-serif);
   font-size: clamp(11px, 0.88vw, 11.6px);
   line-height: 1.34;
-  color: rgba(226, 242, 255, 0.88);
+  color: rgba(236, 246, 255, 0.94);
 }
 
 /* =================================================== ATLAS HEADER PILL TINT */

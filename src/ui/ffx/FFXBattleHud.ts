@@ -47,6 +47,13 @@ import { publishOdHang } from './odHang.ts';
 import { FfxTargetPlate } from './targetPlateFfx.ts';
 import { TriggerPrompt } from './TriggerPrompt.ts';
 import { AirshipOrders } from './AirshipOrders.ts';
+import { AirshipOrderWidget } from './AirshipOrderWidget.ts';
+import {
+  AIRSHIP_MISSILES,
+  AIRSHIP_ORDER,
+  AIRSHIP_RANGE,
+  MISSILE_COUNT,
+} from '../../battle/ffx/ai/evrae-rules.ts';
 import { ZanmatoGauge } from './ZanmatoGauge.ts';
 import { withOverdriveFocus } from './overdriveFocus.ts';
 import { showOverdrivePlate } from './overdrivePlate.ts';
@@ -184,6 +191,8 @@ export class FFXBattleHud implements HudPort {
   private readonly f1 = new HudF1('ffx');
   private readonly triggerPrompt = new TriggerPrompt();
   private readonly airship = new AirshipOrders(); // Evrae (FFX) only; inert without the range flag
+  private airshipRangeEl: HTMLElement | null = null;
+  private lastAirshipBadgeKey = '';
   private readonly zanmato = new ZanmatoGauge(); // Yojimbo (FFX, Chapter IX) only; hidden without his gauge
   /**
    * The optional strategy guide (`src/ui/common/StrategyGuide.ts`), a left rail
@@ -484,6 +493,9 @@ export class FFXBattleHud implements HudPort {
     // HUD that lit it (`CommandMenu.close`).
     this.commandMenu.close();
     this.airship.dispose();
+    this.airshipRangeEl?.remove();
+    this.airshipRangeEl = null;
+    this.lastAirshipBadgeKey = '';
     this.zanmato.dispose();
     this.clearTransientOverlays();
     this.el.remove();
@@ -508,6 +520,7 @@ export class FFXBattleHud implements HudPort {
     }
     this.sensorPanel.release(state.combatants); // its subject left the field
     this.lastState = state;
+    this.syncAirshipRange(state);
     this.zanmato.sync(state);
     this.damageNumbers.syncState(state); // Doom's counts, reconciled (and cleared once there is a result)
     this.proMarks.sync(state); // lane pro-look: who is down
@@ -777,6 +790,51 @@ export class FFXBattleHud implements HudPort {
     if (this.panelPublishMs > 0) return;
     this.panelPublishMs = PANEL_PUBLISH_MS;
     this.targeting.setPanels(this.panelRects());
+  }
+
+  /** Mount and update the compact Fahrenheit range & volley pip badge strictly on Airship encounters. */
+  private syncAirshipRange(state: BattleState): void {
+    const range = state.flags?.[AIRSHIP_RANGE];
+    if (state.result || !AirshipOrderWidget.applies(range)) {
+      if (this.airshipRangeEl) {
+        this.airshipRangeEl.remove();
+        this.airshipRangeEl = null;
+        this.lastAirshipBadgeKey = '';
+      }
+      return;
+    }
+    const mode = range === 'far' ? 'far' : 'close';
+    const rawMissiles = state.flags?.[AIRSHIP_MISSILES];
+    const volleys =
+      typeof rawMissiles === 'number' && Number.isFinite(rawMissiles)
+        ? Math.max(0, Math.min(MISSILE_COUNT, Math.floor(rawMissiles)))
+        : null;
+    const rawOrder = state.flags?.[AIRSHIP_ORDER];
+    const order = rawOrder === 'far' ? 'far' : rawOrder === 'near' ? 'close' : null;
+    const key = `${mode}|${volleys ?? 'none'}|${order ?? ''}`;
+    if (this.airshipRangeEl && key === this.lastAirshipBadgeKey) return;
+    this.lastAirshipBadgeKey = key;
+
+    if (!this.airshipRangeEl) {
+      this.airshipRangeEl = document.createElement('div');
+      this.airshipRangeEl.dataset['role'] = 'airship-range';
+      this.stage.appendChild(this.airshipRangeEl);
+    }
+    this.airshipRangeEl.className = `ffx-airship-range ffx-airship-range--${mode}`;
+    this.airshipRangeEl.dataset['range'] = mode;
+
+    const pipsHtml =
+      volleys === null
+        ? ''
+        : `<span class="ffx-airship-range__volleys" title="Volleys left ${volleys}">${Array.from(
+            { length: MISSILE_COUNT },
+            (_, i) => `<i class="${i < volleys ? 'ffx-airship-range__pip--live' : 'ffx-airship-range__pip--spent'}"></i>`,
+          ).join('')}</span>`;
+    const orderHtml =
+      order === null
+        ? ''
+        : `<span class="ffx-airship-range__order">${order === 'far' ? 'PULLING BACK' : 'MOVING IN'}</span>`;
+    this.airshipRangeEl.innerHTML = `<span class="ffx-airship-range__label">AIRSHIP &middot; ${mode === 'far' ? 'FAR' : 'CLOSE'}</span>${pipsHtml}${orderHtml}`;
   }
 
   /** The guide rail, for tests and the debug snapshot. */

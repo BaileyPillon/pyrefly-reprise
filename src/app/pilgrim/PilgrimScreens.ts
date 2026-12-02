@@ -67,7 +67,7 @@ abstract class PilgrimScreen<T> extends Screen {
     if (!stopId) return;
     const stop = STOPS.find((s) => s.id === stopId);
     if (!stop) return;
-    if (target?.classList.contains('pgx-node')) {
+    if (target?.classList.contains('pgx-node') && !target.classList.contains('pgx-node--preview')) {
       for (const node of this.root.querySelectorAll('.pgx-node--preview')) node.classList.remove('pgx-node--preview');
       target.classList.add('pgx-node--preview');
     }

@@ -21,6 +21,7 @@
  */
 
 import './title-info.css';
+import '../../../ui/spira/spira-pause-briefing.css';
 import type { App } from '../../App.ts';
 import { BTS_LIVE } from '../../changelog/behindTheScenes.ts';
 import type { BehindTheScenesPage } from '../../behindTheScenes/index.ts';
@@ -133,6 +134,12 @@ export class TitleInfo {
     overlay.className = `fe-info fe-info--${kind}`;
     overlay.dataset['infoKind'] = kind;
     overlay.innerHTML = html;
+    if (kind === 'changelog') {
+      for (const chip of overlay.querySelectorAll<HTMLElement>('.fe-info__chip')) {
+        const key = (chip.textContent ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (key) chip.dataset['tag'] = key;
+      }
+    }
     this.kind = kind;
     this.overlay = overlay;
     const active = document.activeElement;

@@ -20,12 +20,10 @@ import { escapeHtml } from '../../../ui/common/html.ts';
 import { MusicPlayer } from '../../../ui/common/MusicPlayer.ts';
 import { chapterLostOnce } from '../../../ui/common/objectiveReveal.ts';
 import { battleHelpOn, onboardingLive } from '../../../ui/coach/coachState.ts';
-import {
-  encounterProgress,
-  evaluateObjectives,
-  type ObjectiveContext,
-  type ObjectiveStatus,
-} from '../../../ui/common/chapterObjectives.ts';
+import { encounterProgress, evaluateObjectives, type ObjectiveContext, type ObjectiveStatus } from '../../../ui/common/chapterObjectives.ts';
+import { flagshipNumeralFor } from '../frontend/chapterGrid.ts';
+import { classic2dForced } from '../../../scenes/spira-flagship-scenes.ts';
+import '../../../ui/spira/spira-pause-briefing.css';
 import { PortraitStage } from './PortraitStage.ts';
 import { LivingPause } from './livingPause.ts';
 import { memberChromeBoxes } from './chromeBoxes.ts';
@@ -36,15 +34,7 @@ import { fitPhoneBody } from './phoneFit.ts';
 import { chromeSideForCombatant, plateIdFor } from './plates.ts';
 import { buildTabs, memberIdOf, type PauseTab } from './tabs.ts';
 import { memberColumns } from './meters.ts';
-import {
-  accessColumns,
-  chapterColumns,
-  controlsColumns,
-  guideColumns,
-  optionsColumns,
-  type PanelColumn,
-  type PanelRow,
-} from './panels.ts';
+import { accessColumns, chapterColumns, controlsColumns, guideColumns, optionsColumns, type PanelColumn, type PanelRow } from './panels.ts';
 import { backHtml, baselineHtml, columnsHtml, fromMeters, fromPanels, labelPausePanel, objectiveHtml, PAUSE_PANEL_ID, tabsHtml } from './markup.ts';
 
 export interface PauseViewDeps {
@@ -287,8 +277,9 @@ export class PauseView {
     // one-formation "BOSS HP 100%" here would only repeat the CHAPTER tab.
     const chained = (this.deps.chainLength ?? 1) > 1;
     const progress = chained ? this.progress() : null;
+    const numeral = (!classic2dForced() && flagshipNumeralFor(meta.id)) || meta.numeral;
     const eyebrow =
-      `Chapter ${meta.numeral} · ${meta.location} — ${meta.subtitle}` +
+      `Chapter ${numeral} · ${meta.location} — ${meta.subtitle}` +
       (progress ? ` · ${progress.label}` : '');
     el.innerHTML = objectiveHtml(eyebrow, current?.label ?? meta.title);
   }

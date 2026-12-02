@@ -3,9 +3,9 @@
  *
  * Replaces the static Results background on Victory for all 6 Flagship 3D chapters:
  *  - Streams the chapter's victorious FFX HD party trio (`models-exp/spira-hd/<hero>.glb` +
- *    hand-attached signature weapons) OR the FFX-2 Gullwings trio (`Yuna` Gunner, `Rikku` Thief,
- *    `Paine` Warrior from `models-exp/yrp/dress/<dress>/anims.glb`) into authentic `victory` -> hold
- *    celebration poses standing on a luminous Spira Sanctuary Dais right beside the crystal ledger.
+ *    hand-attached signature weapons) OR the FFX-2 Gullwings trio in their active/final shipped
+ *    Dresspheres (`models-exp/yrp/dress/<dress>/anims.glb`) into authentic `victory` -> hold
+ *    celebration poses (or a calm standing stance when `silent === true`) on a luminous Spira Sanctuary Dais.
  *  - Displays a glowing 3D Fayth Crystal Sphere Monument as an instant placeholder while GLBs
  *    stream in (or permanently if a load fails or for unsupported rosters).
  *  - Bathed in golden-sapphire / violet-gold 3-point studio rim lighting, real PCFShadowMap
@@ -49,6 +49,7 @@ import type { App } from '../../app/App.ts';
 import { readSetting } from '../../app/SaveData.ts';
 import { FLAGSHIP_3D_SET } from '../../app/screens/frontend/chapterGrid.ts';
 import type { Chapter } from '../../data/encounters.ts';
+import { YRP_SHIPPED_DRESS_FOLDERS } from '../../data/yrp-ids.ts';
 import { classic2dForced } from '../../scenes/spira-flagship-scenes.ts';
 import { fetchGlb } from '../lake3d/load.ts';
 import { disposeSkeletonsUnder } from '../skeletons.ts';
@@ -87,44 +88,183 @@ export type VictoryGullwingId = 'yuna' | 'rikku' | 'paine';
 
 const GULLWING_IDS: readonly VictoryGullwingId[] = ['yuna', 'rikku', 'paine'];
 const GULLWING_ID_SET: ReadonlySet<string> = new Set(GULLWING_IDS);
+const SHIPPED_DRESS_SET: ReadonlySet<string> = new Set(YRP_SHIPPED_DRESS_FOLDERS);
+
+/** Canonical Chapter VI (Bevelle Underground) starting Dressphere per Gullwing. */
+export const DEFAULT_GULLWING_DRESSPHERES: Readonly<Record<VictoryGullwingId, string>> = {
+  yuna: 'white-mage',
+  rikku: 'dark-knight',
+  paine: 'warrior',
+};
 
 interface GullwingVictorySpec {
-  readonly glbPath: string;
   readonly height: number;
   readonly slot: { readonly x: number; readonly z: number; readonly yaw: number; readonly shadowRadius: number };
+  readonly silentYaw: number;
   readonly victoryLoop: readonly string[];
-  readonly fallbackClip: readonly string[];
+  readonly silentLoop: readonly string[];
 }
 
 /**
  * Verified shipped armed Dressphere GLBs (< 25 MiB, allow-listed in `tools/dist-filter.mjs`).
- * Dedicated V-formation slots + yaw offsets compensate for each heroine's native FFX-2 `WIN_01`
- * torso orientation (Yuna -7°, Rikku +86°, Paine +122°) so all three face the camera cleanly with
- * zero overlap inside the open right Results window (`57%..96%`).
+ * Celebratory `slot.yaw` offsets compensate for each heroine's native FFX-2 `WIN_01` torso
+ * orientation so all three face the camera cleanly inside the open right Results window (`57%..96%`).
+ * When `silent === true`, `silentYaw` aligns the native `+Z` standing idle stance (`APPEAR_00`/`IDLE2`).
  */
 const GULLWING_VICTORY_SPECS: Readonly<Record<VictoryGullwingId, GullwingVictorySpec>> = {
   yuna: {
-    glbPath: 'models-exp/yrp/dress/yuna-gunner/anims.glb',
     height: 1.64,
     slot: { x: 0.56, z: 0.54, yaw: -0.18, shadowRadius: 0.62 },
+    silentYaw: -0.14,
     victoryLoop: ['WIN_01', 'WIN_00'],
-    fallbackClip: ['APPEAR_00', 'IDLE2'],
+    silentLoop: ['APPEAR_00', 'IDLE2'],
   },
   rikku: {
-    glbPath: 'models-exp/yrp/dress/rikku-thief/anims.glb',
     height: 1.58,
     slot: { x: -0.32, z: -0.34, yaw: -1.62, shadowRadius: 0.58 },
+    silentYaw: 0.14,
     victoryLoop: ['WIN_01', 'WIN_00'],
-    fallbackClip: ['SEQ_001A10F8', 'IDLE2'],
+    silentLoop: ['APPEAR_00', 'SEQ_001A10F8', 'IDLE2'],
   },
   paine: {
-    glbPath: 'models-exp/yrp/dress/paine-warrior/anims.glb',
     height: 1.72,
     slot: { x: 1.62, z: -0.34, yaw: -2.62, shadowRadius: 0.60 },
+    silentYaw: -0.12,
     victoryLoop: ['WIN_01', 'WIN_00'],
-    fallbackClip: ['APPEAR_00', 'IDLE2'],
+    silentLoop: ['APPEAR_00', 'IDLE2'],
   },
 };
+
+function dressFolderCandidate(id: VictoryGullwingId, dressphere: string | null | undefined): string | null {
+  if (!dressphere) return null;
+  const clean = dressphere.trim().toLowerCase();
+  if (!clean) return null;
+  const folder = clean.startsWith(`${id}-`) ? clean : `${id}-${clean}`;
+  return SHIPPED_DRESS_SET.has(folder) ? folder : null;
+}
+
+/**
+ * Resolve a Gullwing's shipped Dressphere folder validated against `YRP_SHIPPED_DRESS_FOLDERS`,
+ * falling back to her chapter default (`white-mage` / `dark-knight` / `warrior`) when unshipped.
+ */
+export function resolveVictoryGullwingDressFolder(
+  id: VictoryGullwingId,
+  dressphere?: string | null,
+  fallbackDressphere?: string | null,
+): string {
+  return (
+    dressFolderCandidate(id, dressphere) ??
+    dressFolderCandidate(id, fallbackDressphere) ??
+    `${id}-${DEFAULT_GULLWING_DRESSPHERES[id]}`
+  );
+}
+
+/** Resolve the shipped GLB path for a Gullwing's active/final Dressphere. */
+export function resolveVictoryGullwingGlbPath(
+  id: VictoryGullwingId,
+  dressphere?: string | null,
+  fallbackDressphere?: string | null,
+): string {
+  return `models-exp/yrp/dress/${resolveVictoryGullwingDressFolder(id, dressphere, fallbackDressphere)}/anims.glb`;
+}
+
+/** Resolve shipped Dressphere folders for all three Gullwings from chapter build + live battle overrides. */
+export function resolveChapterGullwingDresspheres(
+  chapter?: Chapter,
+  finalDresspheres?: Readonly<Record<string, string>>,
+): Readonly<Record<VictoryGullwingId, string>> {
+  const build = chapter?.buildRef;
+  const buildMap: Partial<Record<VictoryGullwingId, string>> = {};
+  if (build && build.game === 'ffx2') {
+    for (const m of build.members) {
+      const id = m.id.toLowerCase();
+      if (GULLWING_ID_SET.has(id) && m.currentDressphere) {
+        buildMap[id as VictoryGullwingId] = m.currentDressphere;
+      }
+    }
+  }
+  return {
+    yuna: resolveVictoryGullwingDressFolder('yuna', finalDresspheres?.['yuna'], buildMap.yuna),
+    rikku: resolveVictoryGullwingDressFolder('rikku', finalDresspheres?.['rikku'], buildMap.rikku),
+    paine: resolveVictoryGullwingDressFolder('paine', finalDresspheres?.['paine'], buildMap.paine),
+  };
+}
+
+/** Ordered animation clip candidates for a Gullwing on the Victory Dais (no celebratory `WIN_*` when silent). */
+export function selectVictoryGullwingClipNames(
+  id: VictoryGullwingId,
+  silent: boolean,
+): readonly string[] {
+  const spec = GULLWING_VICTORY_SPECS[id];
+  return silent ? spec.silentLoop : [...spec.victoryLoop, ...spec.silentLoop];
+}
+
+/** Pick the exact clip name from an animation list, strictly avoiding `WIN_*` cheer loops on silent endings. */
+export function selectVictoryGullwingClip(
+  id: VictoryGullwingId,
+  silent: boolean,
+  availableClipNames: readonly string[],
+): string | null {
+  const available = new Set(availableClipNames);
+  for (const name of selectVictoryGullwingClipNames(id, silent)) {
+    if (available.has(name)) return name;
+  }
+  if (silent) {
+    return availableClipNames.find((name) => !/^WIN_/i.test(name)) ?? null;
+  }
+  return availableClipNames[0] ?? null;
+}
+
+/** Snapshot of the live party lineup and active FFX-2 Dresspheres at the end of a victorious battle. */
+export interface VictoryPartySnapshot {
+  readonly finalActiveIds?: readonly string[];
+  readonly finalDresspheres?: Readonly<Record<string, string>>;
+}
+
+const pendingVictorySnapshots = new Map<string, VictoryPartySnapshot>();
+
+/** Record the live finishing party lineup & Dresspheres so ResultsScreen's 3D Victory stage reflects them. */
+export function noteVictoryPartySnapshot(chapterId: string, snapshot: VictoryPartySnapshot | null): void {
+  if (!snapshot) {
+    pendingVictorySnapshots.delete(chapterId);
+    return;
+  }
+  pendingVictorySnapshots.set(chapterId, snapshot);
+}
+
+/** Consume any pending battle-end party snapshot recorded for `chapterId`. */
+export function takeVictoryPartySnapshot(chapterId: string): VictoryPartySnapshot | null {
+  const snap = pendingVictorySnapshots.get(chapterId) ?? null;
+  pendingVictorySnapshots.delete(chapterId);
+  return snap;
+}
+
+/** Safely extract the final active party IDs and active FFX-2 Dressphere map from a battle engine state. */
+export function extractVictoryPartySnapshot(state: unknown): VictoryPartySnapshot | null {
+  if (!state || typeof state !== 'object') return null;
+  const s = state as {
+    activeIds?: unknown;
+    combatants?: Record<string, { id?: string; side?: string; dresspheres?: { current?: unknown } }>;
+  };
+  const finalActiveIds = Array.isArray(s.activeIds)
+    ? s.activeIds.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, 3)
+    : [];
+  const finalDresspheres: Record<string, string> = {};
+  if (s.combatants && typeof s.combatants === 'object') {
+    for (const [key, c] of Object.entries(s.combatants)) {
+      if (!c || c.side === 'enemy') continue;
+      const cur = c.dresspheres?.current;
+      if (typeof cur === 'string' && cur.length > 0) {
+        finalDresspheres[(c.id || key).toLowerCase()] = cur.toLowerCase();
+      }
+    }
+  }
+  if (finalActiveIds.length === 0 && Object.keys(finalDresspheres).length === 0) return null;
+  return {
+    ...(finalActiveIds.length > 0 ? { finalActiveIds } : {}),
+    ...(Object.keys(finalDresspheres).length > 0 ? { finalDresspheres } : {}),
+  };
+}
 
 function isEmbeddedWeaponMesh(mesh: Mesh): boolean {
   if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) return false;
@@ -231,6 +371,8 @@ export interface Victory3dBackdropOptions {
   readonly chapterId: string;
   readonly game: string;
   readonly memberIds: readonly string[];
+  readonly finalActiveIds?: readonly string[];
+  readonly finalDresspheres?: Readonly<Record<string, string>>;
   readonly silent?: boolean;
   readonly lowEffects?: boolean;
 }
@@ -430,6 +572,7 @@ export class Victory3dBackdrop {
   readonly camera = new PerspectiveCamera(34, 16 / 9, 0.15, 360);
   readonly heroIds: readonly SpiraHdHeroId[];
   readonly gullwingIds: readonly VictoryGullwingId[];
+  readonly gullwingDressFolders: Readonly<Record<VictoryGullwingId, string>>;
 
   private readonly sky: SpiraSkyDomeHandle;
   private readonly studioEnv: SpiraStudioEnv;
@@ -456,8 +599,10 @@ export class Victory3dBackdrop {
     const isFfx2 = opts.game === 'ffx2';
     this.silent = opts.silent === true;
     const lowEffects = opts.lowEffects === true;
-    this.heroIds = resolveVictoryHeroIds(opts.game, opts.memberIds);
-    this.gullwingIds = resolveVictoryGullwingIds(opts.game, opts.memberIds);
+    const effectiveMembers = opts.finalActiveIds && opts.finalActiveIds.length > 0 ? opts.finalActiveIds : opts.memberIds;
+    this.heroIds = resolveVictoryHeroIds(opts.game, effectiveMembers);
+    this.gullwingIds = resolveVictoryGullwingIds(opts.game, effectiveMembers);
+    this.gullwingDressFolders = resolveChapterGullwingDresspheres(undefined, opts.finalDresspheres);
 
     const biome = biomeForChapter(opts.chapterId, isFfx2);
     const daisSpec = VICTORY_BIOME_DAIS[biome];
@@ -734,8 +879,8 @@ export class Victory3dBackdrop {
           m.receiveShadow = true;
         }
       });
-      // Enter FFX authentic victory celebration -> victory_loop cycle
-      item.model.notePose('victory', false, false, true, 1);
+      // Enter FFX authentic victory celebration -> victory_loop cycle (or calm idle when silent)
+      item.model.notePose(this.silent ? 'idle' : 'victory', false, false, true, 1);
       item.model.update(item.idx * 0.14, false);
       this.scene.add(item.model.root);
       const model: SpiraHdActorModel = item.model;
@@ -760,14 +905,15 @@ export class Victory3dBackdrop {
     const base = spiraBaseUrl();
     const loaded = await Promise.all(
       this.gullwingIds.map(async (id, idx) => {
-        const spec = GULLWING_VICTORY_SPECS[id];
-        const bytes = await fetchGlb(`${base}${spec.glbPath}`);
+        const dressFolder = this.gullwingDressFolders[id];
+        const glbPath = resolveVictoryGullwingGlbPath(id, dressFolder);
+        const bytes = await fetchGlb(`${base}${glbPath}`);
         if (!bytes || this.disposed) return { id, idx, parsed: null };
         try {
           const gltf = await loader.parseAsync(bytes, '');
           return { id, idx, parsed: { scene: gltf.scene, animations: gltf.animations } };
         } catch (err) {
-          console.warn(`[victory-3d] failed to parse ${spec.glbPath}:`, err);
+          console.warn(`[victory-3d] failed to parse ${glbPath}:`, err);
           return { id, idx, parsed: null };
         }
       }),
@@ -783,7 +929,8 @@ export class Victory3dBackdrop {
     for (const item of loaded) {
       if (!item.parsed) continue;
       const spec = GULLWING_VICTORY_SPECS[item.id];
-      const rig = this.buildGullwingVictoryRig(item.id, spec, item.parsed.scene, item.parsed.animations, biome, spec.slot, item.idx);
+      const slot = this.silent ? { ...spec.slot, yaw: spec.silentYaw } : spec.slot;
+      const rig = this.buildGullwingVictoryRig(item.id, spec, item.parsed.scene, item.parsed.animations, biome, slot, item.idx);
       this.scene.add(rig.root);
       this.partyRigs.push(rig);
       placedCount++;
@@ -847,13 +994,6 @@ export class Victory3dBackdrop {
 
     const clips = new Map<string, AnimationClip>();
     for (const c of animations) clips.set(c.name, c);
-    const pickClip = (candidates: readonly string[]): AnimationClip | null => {
-      for (const name of candidates) {
-        const found = clips.get(name);
-        if (found) return found;
-      }
-      return animations[0] ?? null;
-    };
 
     const mixer = animations.length > 0 ? new AnimationMixer(bodyScene) : null;
     let activeAction: AnimationAction | null = null;
@@ -875,12 +1015,13 @@ export class Victory3dBackdrop {
       activeAction = next;
     };
 
-    // Pose directly in the settled FFX-2 victory celebration hold (`WIN_01`) BEFORE measuring
-    // `computePosedBox` so root-bone XZ drift (e.g. Rikku's +14-unit WIN_00 leap) is cancelled
-    // cleanly, standing height is exact, and both boots ground squarely on y = 0!
-    const winClip = pickClip([...spec.victoryLoop, ...spec.fallbackClip]);
-    if (mixer && winClip) {
-      playClip(winClip, true, 0);
+    // Pose directly in the target stance (respectful idle when silent, or settled `WIN_01` hold
+    // on celebratory chapters) BEFORE measuring `computePosedBox` so root-bone XZ drift is cancelled
+    // cleanly, standing height is exact, and both boots ground squarely on y = 0.
+    const chosenName = selectVictoryGullwingClip(id, this.silent, animations.map((c) => c.name));
+    const stanceClip = chosenName ? (clips.get(chosenName) ?? null) : null;
+    if (mixer && stanceClip) {
+      playClip(stanceClip, true, 0);
       mixer.update(0.12 + idx * 0.14);
     }
 
@@ -1024,7 +1165,9 @@ export function mountVictory3dBackdrop(
   victory: boolean,
   silent: boolean,
   chapter: Chapter | undefined,
+  partySnapshot?: VictoryPartySnapshot,
 ): Victory3dHandle | null {
+  const flowSnapshot = takeVictoryPartySnapshot(chapterId);
   const hasRenderer = Boolean((app as { renderer?: unknown } | undefined)?.renderer);
   const supportedChapter = FLAGSHIP_3D_SET.has(chapterId) || chapterId === 'exp-yrp-3d';
   if (!victory || !hasRenderer || typeof document === 'undefined' || !supportedChapter || classic2dForced()) {
@@ -1037,12 +1180,20 @@ export function mountVictory3dBackdrop(
   const memberIds = activeSlots && activeSlots.length > 0
     ? activeSlots.slice(0, 3)
     : (build?.members.slice(0, 3).map((m) => m.id) ?? []);
+  const finalActiveIds = partySnapshot?.finalActiveIds ?? flowSnapshot?.finalActiveIds;
+  const mergedDresspheres: Record<string, string> = {
+    ...(flowSnapshot?.finalDresspheres ?? {}),
+    ...(partySnapshot?.finalDresspheres ?? {}),
+  };
+  const finalDresspheres = game === 'ffx2' ? resolveChapterGullwingDresspheres(chapter, mergedDresspheres) : undefined;
 
   try {
     const backdrop = new Victory3dBackdrop({
       chapterId,
       game,
       memberIds,
+      ...(finalActiveIds && finalActiveIds.length > 0 ? { finalActiveIds } : {}),
+      ...(finalDresspheres ? { finalDresspheres } : {}),
       silent,
       lowEffects: readSetting('lowEffects') === true,
     });
