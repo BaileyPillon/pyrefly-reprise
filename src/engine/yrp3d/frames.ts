@@ -35,11 +35,11 @@ export function frameChoice(search: string): FrameName {
   return asked === 'a' || asked === 'c' ? asked : DEFAULT_FRAME;
 }
 
-/** Frame b's resting camera: in and down, the girls at 0.37 of the height by the layout maths (Yuna 0.43, Rikku 0.36, Paine 0.31; about 0.36 live), Bahamut's body and feet in frame. */
-export const IDLE_B: RigData = { position: [3.05, 3.0, 8.21], lookAt: [0.75, 1.92, -1.0], fov: 32 };
+/** Frame b's resting camera: in and down, the girls at ~0.34 of the height by the layout maths, Bahamut's body and feet in frame, and White Mage Yuna cleanly clear of the right-side FFX-2 HUD column at both 16:10 and 16:9. */
+export const IDLE_B: RigData = { position: [4.05, 3.0, 7.92], lookAt: [1.32, 1.92, -1.0], fov: 32 };
 
 /** How far the party's three active slots stand from frame A's, along x in metres (negative: toward Bahamut). */
-export const PARTY_DX: Readonly<Record<FrameName, number>> = { a: 0, b: -1.9, c: 0 };
+export const PARTY_DX: Readonly<Record<FrameName, number>> = { a: 0, b: -2.52, c: 0 };
 
 /** Frame c's resting camera: low and close, the girls at 0.47 of the height by the layout maths (Yuna 0.58, Rikku 0.46, Paine 0.38; about 0.43 live), Bahamut's head and a wing tip above the frame. */
 export const IDLE_C: RigData = { position: [4.04, 1.86, 6.34], lookAt: [1.0, 1.2, -2.5], fov: 32 };

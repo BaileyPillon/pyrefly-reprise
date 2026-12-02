@@ -1,15 +1,25 @@
 /**
- * **The Pilgrimage's pictures** (prototype, FFX only): each stop's plate is the chapter-select board's own painted plate (the boss on its scene, `app/screens/frontend/chapterPlates.ts`), so nothing here is new art and the
- * run reads as the same game as the board. A plate is built from the chapter's tile, with its images loaded at once (a run screen is a short list, not the board's long rail, so no lazy lane).
+ * **The Pilgrimage's art** (FFX): each stop resolves to its live 2026 2K vista plate (flagship plate when present, else its biome-matched `models-exp/vistas/*.webp` plate), keeping every Pilgrimage screen aligned with Spira 3D.
  *
  * Game case: FFX only.
  */
 
 import { artUrl } from '../../engine/PaintedArt.ts';
+import { spiraAssetUrl } from '../../engine/spira3d/SpiraAssetUrl.ts';
 import { buildChapterTiles, type ChapterTile } from '../screens/frontend/chapterGrid.ts';
 import { plateArtHtml, spira3dVistaUrl } from '../screens/frontend/chapterPlates.ts';
 import { spira3dPortraitUrl } from '../../ui/ffx/portraits.ts';
 import type { ChapterId } from '../../data/encounters.ts';
+
+/** Biome mapping from each Pilgrimage stop's chapter to its live 2K Flagship 3D Atlas chapter. */
+export const PILGRIM_VISTA_CHAPTER: Readonly<Partial<Record<ChapterId, string>>> = {
+  'seymour-anima-macalania': 'wendigo',
+  'evrae-airship': 'evrae-airship',
+  'yojimbo-cavern': 'yunalesca',
+  'seymour-natus': 'seymour-flux',
+  'mirror-aeons': 'yunalesca',
+  'braskas-final-aeon': 'braskas-final-aeon',
+};
 
 let tiles: Map<string, ChapterTile> | null = null;
 
@@ -18,16 +28,37 @@ function tileOf(id: ChapterId): ChapterTile | undefined {
   return tiles.get(id);
 }
 
-/** The 3D vista plate of a flagship chapter (or painted fallback for archive chapters). */
+/** Resolve the Flagship 3D Atlas chapter id driving the live 3D vista & ambience for a Pilgrimage stop. */
+export function pilgrimVistaChapter(id: ChapterId): string {
+  return PILGRIM_VISTA_CHAPTER[id] ?? id;
+}
+
+/** Resolve the 2026 2K vista image URL for a Pilgrimage stop (dedicated flagship plate or biome-matched `models-exp/vistas/*.webp`). */
+export function pilgrimVistaUrl(id: ChapterId): string | null {
+  const direct = spira3dVistaUrl(id);
+  if (direct) return direct;
+  const mapped = PILGRIM_VISTA_CHAPTER[id];
+  return mapped ? spiraAssetUrl(`models-exp/vistas/${mapped}.webp`) : null;
+}
+
+/** The 2026 2K vista plate of a Pilgrimage stop (dedicated flagship plate or biome-matched `models-exp/vistas/*.webp`). */
 export function plateHtml(id: ChapterId): string {
+  const direct = spira3dVistaUrl(id);
+  if (!direct) {
+    const mapped = PILGRIM_VISTA_CHAPTER[id];
+    if (mapped) {
+      const url = spiraAssetUrl(`models-exp/vistas/${mapped}.webp`);
+      return `<div class="cs-art cs-art--hero cs-art--spira3d"><img class="cs-art__scene cs-art__vista3d" src="${url}" alt="" style="object-position:50% 45%" draggable="false" onerror="this.remove()"></div>`;
+    }
+  }
   const tile = tileOf(id);
   if (!tile) return '';
   return plateArtHtml(tile, 'hero', true).replace(/data-lazy-src=/g, 'src=').replace(/ data-lazy-full="[^"]*"/g, '').replace(/<img class="[^"]*cs-art__ph"[^>]*>/g, '');
 }
 
-/** The chapter's 3D vista (or painted scene) as a full-screen wash. */
+/** The stop's 2026 2K vista as a full-screen wash fallback when WebGL is absent. */
 export function washUrl(id: ChapterId): string | null {
-  const vista = spira3dVistaUrl(id);
+  const vista = pilgrimVistaUrl(id);
   if (vista) return vista;
   const key = tileOf(id)?.sceneKey;
   return key ? artUrl(`art/backdrops/${key}.png`) : null;

@@ -202,7 +202,7 @@ export function atlasEyebrowLabel(mode: AtlasBoardMode): string {
 export function decorateFlagship3dTags(rail: HTMLElement): void {
   for (const card of rail.querySelectorAll<HTMLElement>('.fe-card[data-card]')) {
     const cid = card.dataset['card'] ?? '';
-    if (FLAGSHIP_3D_SET.has(cid)) {
+    if (FLAGSHIP_3D_SET.has(cid) && !card.querySelector('.fe-card__ribbon')) {
       const tag = document.createElement('span');
       tag.className = 'spira-3d-tag';
       tag.textContent = '3D';

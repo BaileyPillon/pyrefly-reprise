@@ -764,10 +764,12 @@ class SpiraAnimatedModel {
 
   noteAction(kind: string): void {
     if (this.down) return;
-    const isCast = kind === 'cast' || kind === 'overdrive';
-    const picked = isCast
-      ? this.pickClip(['cast', 'cast2', 'magic2_02', 'magic1_02', 'sp1', 'sp2', 'attack'])
-      : this.pickClip(['attack', 'attack1_00', 'sp1', 'cast', 'cast2']);
+    const picked =
+      kind === 'overdrive'
+        ? this.pickClip(['overdrive', 'sp2', 'sp1', 'cast', 'cast2', 'magic2_02', 'magic1_02', 'attack'])
+        : kind === 'cast'
+          ? this.pickClip(['cast', 'cast2', 'magic2_02', 'magic1_02', 'sp1', 'sp2', 'attack'])
+          : this.pickClip(['attack', 'attack1_00', 'sp1', 'cast', 'cast2']);
     if (picked) {
       this.busy = this.playClip(picked, false, 0.14);
     }
@@ -1280,6 +1282,9 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
   };
 
   const windupIds = new Set<string>([...spec.bosses.map((b) => b.id), 'valefor', 'ifrit', 'ixion', 'shiva', 'bahamut', 'anima']);
+  const summonedAeonIds = new Set<string>(['valefor', 'ifrit', 'ixion', 'shiva', 'bahamut', 'anima']);
+  const activeSummonedAeons = new Set<string>();
+  const seenSummonedAeons = new Set<string>();
   const shotDirector = tapDirector(camDirector.shotDirector, combinedListener, windupIds);
 
   const colorTmp = new Color();
@@ -1291,6 +1296,7 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
     const scene = group.parent;
     if (!scene) return;
     shadows.beginFrame();
+    seenSummonedAeons.clear();
     for (const child of scene.children) {
       if (!(child instanceof PaintedActor)) continue;
       const id = child.name;
@@ -1304,6 +1310,20 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
         const innerY = Math.max(0, internalsOf(child)?.inner.position.y ?? 0);
         const radius = bossSpec ? Math.min(2.1, Math.max(0.85, bossSpec.height * 0.4)) : customModels.has(id) ? 1.35 : 0.68;
         shadows.sync(id, shadowPosTmp.x, shadowPosTmp.y + innerY + liftOffset, shadowPosTmp.z, radius, childAlpha);
+
+        // Spawn a crisp Fayth Summoning Glyph + luminous spirit burst the first frame a summoned Aeon materializes
+        if (summonedAeonIds.has(id) && !bossIdSet.has(id)) {
+          seenSummonedAeons.add(id);
+          if (!activeSummonedAeons.has(id)) {
+            activeSummonedAeons.add(id);
+            const aeonPos: [number, number, number] = [shadowPosTmp.x, shadowPosTmp.y, shadowPosTmp.z];
+            glyphs.spawnCastGlyph(aeonPos, 'summon', 1.45);
+            vfx.spawn('holy', aeonPos, 1.25);
+            worldActionLight.color.setHex(0xffe494);
+            worldActionLight.position.set(aeonPos[0], aeonPos[1] + 2.2, aeonPos[2]);
+            worldLightEnergy = Math.max(worldLightEnergy, 5.5);
+          }
+        }
       }
 
       if (hiddenOnlyIds.has(id)) {
@@ -1373,6 +1393,13 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       b.model.notePose(pose, down);
       const still = (child as unknown as { still?: () => boolean }).still?.() === true;
       b.model.update(dt, still);
+    }
+
+    // Reset summoned-Aeon tracking when an Aeon is dismissed or KO'd so a subsequent summon triggers fresh FX
+    for (const aeonId of activeSummonedAeons) {
+      if (!seenSummonedAeons.has(aeonId)) {
+        activeSummonedAeons.delete(aeonId);
+      }
     }
 
     // Synchronize subtle persistent 2026 3D volumetric status auras on all live actors
@@ -1527,6 +1554,8 @@ export async function buildSpiraArenaScene(spec: SpiraArenaSpec, opts: SceneBuil
       bossShownIds.clear();
       sentBossIds.clear();
       bossDissolveState.clear();
+      activeSummonedAeons.clear();
+      seenSummonedAeons.clear();
       camDirector.dispose();
       partySkin.dispose();
       for (const m of customModels.values()) m.dispose();

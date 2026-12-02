@@ -593,11 +593,14 @@ export class StrategyGuide {
       this.lines = measureLines(panel, this.bodyEl);
       this.linesSig = sig;
     }
-    const win = this.lines.length ? cleanWindow(this.lines, panel.scrollTop, panel.clientHeight) : null;
+    const padBottom = readPaddingBottom(panel);
+    const hasMoreBelow = panel.scrollTop < max - 1;
+    const visibleHeight = Math.max(0, panel.clientHeight - padBottom - (hasMoreBelow ? 2 : 0));
+    const win = this.lines.length ? cleanWindow(this.lines, panel.scrollTop, visibleHeight) : null;
     const bodyTop = this.bodyEl.offsetTop;
     const clipTop = win ? Math.max(0, win.top - bodyTop) : 0;
     const clipBottom = win ? Math.max(0, bodyTop + this.bodyEl.offsetHeight - win.bottom) : 0;
-    const marks = `${panel.scrollTop > 1 ? 'up ' : ''}${panel.scrollTop < max - 1 ? 'down' : ''}`.trim();
+    const marks = `${panel.scrollTop > 1 ? 'up ' : ''}${hasMoreBelow ? 'down' : ''}`.trim();
     this.writeWindow('on', clipTop, clipBottom, marks);
   }
 
@@ -657,6 +660,16 @@ export class StrategyGuide {
 /** Is the upright phone layout on (`html[data-phone-battle]`, set only by `./phoneBattle.ts`)? */
 function onPhone(): boolean {
   return typeof document !== 'undefined' && document.documentElement.dataset['phoneBattle'] !== undefined;
+}
+
+/** Computed bottom padding in layout px (0 in headless/jsdom environments). */
+function readPaddingBottom(el: HTMLElement): number {
+  try {
+    const v = Number.parseFloat(getComputedStyle(el).paddingBottom);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function make(tag: string, className: string, role?: string): HTMLElement {

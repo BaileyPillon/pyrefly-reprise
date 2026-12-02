@@ -295,15 +295,18 @@ export class ResultsScreen extends Screen {
     const chapter = getChapter(this.opts.chapterId);
     const figure = wedgeFigureId(this.victory, this.quip, leaderId(chapter));
     if (!figure) return '';
+    const isFlagship3d = FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced();
+    const studio = isFlagship3d && (chapter?.game !== 'ffx2' || figure === 'paine') ? spira3dPortraitUrl(figure) : null;
     if (this.victory) {
-      if (FLAGSHIP_3D_SET.has(this.opts.chapterId) && !classic2dForced()) {
-        const studio = spira3dPortraitUrl(figure);
-        if (studio) {
-          return `<div class="rres__hero-frame rres__hero-frame--3d"><img class="rres__hero rres__hero--3d" src="${studio}" alt="" draggable="false" data-studio3d="1" data-face-crop-manual="1" /></div>`;
-        }
+      if (studio) {
+        return `<div class="rres__hero-frame rres__hero-frame--3d"><img class="rres__hero rres__hero--3d" src="${studio}" alt="" draggable="false" data-studio3d="1" data-face-crop-manual="1" /></div>`;
       }
       return victoryHeroHtml(wedgePortraitId(figure, chapter));
     }
+    if (studio) {
+      return `<div class="rres__hero-frame rres__hero-frame--3d"><img class="rres__hero rres__hero--3d rres__hero--fallen" src="${studio}" alt="" draggable="false" data-studio3d="1" data-face-crop-manual="1" /></div>`;
+    }
+    if (isFlagship3d) return victoryHeroHtml(wedgePortraitId(figure, chapter));
     const [hurt, ko] = wedgeFallenArt(chapter, figure).map((p) => (p ? artUrl(p) : ''));
     if (!hurt) return '';
     return `<img class="rres__hero rres__hero--fallen" src="${hurt}" data-fallback="${ko}" alt=""

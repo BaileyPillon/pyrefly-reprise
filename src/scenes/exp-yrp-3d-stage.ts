@@ -342,13 +342,26 @@ export const buildExpYrp3dStageScene: SceneFactory = async (opts: SceneBuildOpti
     yrpHeroWarmKey.layers.enable(LAYER.figure);
     figureLights.push(yrpHeroWarmKey);
 
-    const yrpHeroLavenderRim = new SpotLight(0xcab6ff, 5.4, 15.5, Math.PI * 0.25, 0.84, 1.25);
+    const yrpHeroLavenderRim = new SpotLight(0xcab6ff, 6.8, 15.5, Math.PI * 0.25, 0.84, 1.25);
     yrpHeroLavenderRim.name = 'yrp-gullwings-lavender-rim';
     yrpHeroLavenderRim.position.set(gx - 3.5, 3.7, gz - 3.8);
     yrpHeroLavenderRim.target.position.set(gx, 1.32, gz);
     yrpHeroLavenderRim.castShadow = false;
     yrpHeroLavenderRim.layers.enable(LAYER.figure);
     figureLights.push(yrpHeroLavenderRim);
+
+    // Focused matte-safe cool-silver silhouette rim aimed specifically at Rikku (Dark Knight, slot 1)
+    // so her dark pauldrons separate cleanly from the Bevelle marble/columns without blowing out Yuna's white robe.
+    const rikkuSlot = activeHeroSlots[1];
+    if (rikkuSlot) {
+      const yrpRikkuSilverRim = new SpotLight(0xdce8ff, 4.2, 9.5, Math.PI * 0.14, 0.78, 1.5);
+      yrpRikkuSilverRim.name = 'yrp-rikku-silver-rim';
+      yrpRikkuSilverRim.position.set(rikkuSlot[0] - 1.55, 2.85, rikkuSlot[2] - 2.45);
+      yrpRikkuSilverRim.target.position.set(rikkuSlot[0], 1.45, rikkuSlot[2]);
+      yrpRikkuSilverRim.castShadow = false;
+      yrpRikkuSilverRim.layers.enable(LAYER.figure);
+      figureLights.push(yrpRikkuSilverRim);
+    }
 
     for (const light of figureLights) {
       const target = (light as DirectionalLight | SpotLight).target;

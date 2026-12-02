@@ -10,10 +10,40 @@
  */
 
 import type { AnyPartyBuild, FFX2PartyBuild, FFXPartyBuild } from '../../battle/common/types.ts';
+import type { Chapter } from '../../data/encounters.ts';
 import { Ff7NotHandledError } from '../../battle/common/game.ts';
+import { spira3dRuntimeEnabled } from '../../engine/spira3d/SpiraAssetUrl.ts';
 import { escapeHtml } from '../../ui/common/html.ts';
 import { partyFaceHtml, type PartyFaceMember } from '../../ui/common/partyFace.ts';
 import { partyRole } from '../../ui/common/party-roles.ts';
+import { chapterNumeral } from '../../ui/common/roman.ts';
+
+const FLAGSHIP_3D_NUMERALS: Readonly<Record<string, string>> = {
+  wendigo: 'I',
+  'evrae-airship': 'II',
+  'seymour-flux': 'III',
+  yunalesca: 'IV',
+  'braskas-final-aeon': 'V',
+  'ffx2-bahamut': 'VI',
+};
+
+/**
+ * Header numeral for Party Prep: chronological I–VI on Flagship 3D chapters when
+ * the Spira 3D runtime is active, falling back to the classic archive numeral otherwise.
+ */
+export function prepChapterNumeral(chapter: Chapter): string {
+  if (spira3dRuntimeEnabled()) {
+    const flagship = FLAGSHIP_3D_NUMERALS[chapter.id];
+    if (flagship) return flagship;
+  }
+  return chapterNumeral(chapter);
+}
+
+/** Sync any `.cpanel__numeral` inside a mounted CHAPTER tab to match the Flagship 3D numeral. */
+export function syncPrepChapterNumeral(root: HTMLElement, chapter: Chapter): void {
+  const el = root.querySelector<HTMLElement>('.cpanel__numeral');
+  if (el) el.textContent = prepChapterNumeral(chapter);
+}
 
 type PartyBuild = FFXPartyBuild | FFX2PartyBuild;
 

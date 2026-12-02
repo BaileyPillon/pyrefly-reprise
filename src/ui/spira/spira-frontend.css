@@ -734,29 +734,42 @@ body:has(.coach-brief, .brf, .ti-backdrop) .spira-sending-hint {
 }
 
 .prep.ig .prep__sheet {
+  --ig-accent-on-paper: #f0cc76;
+  --ig-gold-on-paper: #f0cc76;
   background: linear-gradient(150deg, rgba(9, 25, 52, 0.90), rgba(5, 13, 30, 0.95)) !important;
   backdrop-filter: blur(16px) saturate(1.3);
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
   border: 1px solid rgba(132, 224, 255, 0.34);
-  color: #eef6ff !important;
+  color: #f3efe6 !important;
   box-shadow: 0 12px 32px rgba(2, 8, 22, 0.68), inset 0 1px 0 rgba(210, 244, 255, 0.16) !important;
 }
 
 .prep.ig.ig--ffx2 .prep__sheet {
+  --ig-accent-on-paper: #ffadd9;
+  --ig-gold-on-paper: #ffadd9;
   background: linear-gradient(150deg, rgba(34, 14, 52, 0.90), rgba(12, 6, 24, 0.95)) !important;
   border-color: rgba(255, 173, 217, 0.36);
+  color: #f6eff8 !important;
 }
 
 .prep.ig .prep__stat {
   border-bottom-color: rgba(132, 224, 255, 0.22) !important;
 }
 
+.prep.ig.ig--ffx2 .prep__stat {
+  border-bottom-color: rgba(255, 173, 217, 0.26) !important;
+}
+
 .prep.ig .prep__stat-k {
-  color: #8ee8ff !important;
+  color: #f0cc76 !important;
+}
+
+.prep.ig.ig--ffx2 .prep__stat-k {
+  color: #ffadd9 !important;
 }
 
 .prep.ig .prep__stat-v {
-  color: #f6fbff !important;
+  color: #f3efe6 !important;
 }
 
 .prep.ig .prep__slot {
@@ -875,7 +888,198 @@ body:has(.coach-brief, .brf, .ti-backdrop) .spira-sending-hint {
 .prep.ig .prep__sheet .ffx2prep-row,
 .prep.ig .prep__sheet td,
 .prep.ig .prep__sheet th {
-  color: #edf5ff;
+  color: #f3efe6;
+}
+
+/* High-contrast Spira 2026 obsidian-gold (FFX) & obsidian-plum-rose (FFX-2) overrides for Party Prep tab internals */
+.prep.ig .prep__sheet .ffxprep-stat {
+  border-bottom-color: rgba(142, 228, 255, 0.24);
+}
+.prep.ig .prep__sheet .ffxprep-stat__k {
+  color: #f0cc76;
+}
+.prep.ig .prep__sheet .ffxprep-stat__v {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .ffxprep-stat__base {
+  color: rgba(214, 232, 250, 0.72);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .ffxprep-stat__bonus {
+  color: #6df0b5;
+}
+.prep.ig .prep__sheet .ffxprep-stats__note {
+  color: rgba(220, 234, 248, 0.80);
+  opacity: 1;
+}
+
+.prep.ig .prep__sheet .ffxprep-gear__name {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .ffxprep-gear__name b {
+  color: #f0cc76;
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-gear__name b {
+  color: #ffadd9;
+}
+.prep.ig .prep__sheet .ffxprep-chip {
+  color: #f3efe6;
+  border-color: rgba(240, 204, 118, 0.54);
+  background: rgba(14, 34, 68, 0.60);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .ffxprep-chip--empty {
+  color: rgba(212, 228, 246, 0.58);
+  border-color: rgba(142, 228, 255, 0.30);
+  background: rgba(8, 20, 44, 0.38);
+  opacity: 0.78;
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-chip {
+  border-color: rgba(255, 173, 217, 0.54);
+  background: rgba(48, 18, 72, 0.60);
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-chip--empty {
+  color: rgba(234, 216, 244, 0.58);
+  border-color: rgba(255, 173, 217, 0.28);
+  background: rgba(24, 10, 38, 0.38);
+}
+
+.prep.ig .prep__sheet .ffxprep-items__head {
+  color: #f0cc76;
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-items__head {
+  color: #ffadd9;
+}
+.prep.ig .prep__sheet .ffxprep-items__head span {
+  color: rgba(235, 242, 252, 0.86);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .ffxprep-item-row {
+  color: #f3efe6;
+  border-bottom-color: rgba(142, 228, 255, 0.20);
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-item-row {
+  border-bottom-color: rgba(255, 173, 217, 0.22);
+}
+.prep.ig .prep__sheet .ffxprep-item-row__qty {
+  color: #f0cc76;
+}
+.prep.ig.ig--ffx2 .prep__sheet .ffxprep-item-row__qty {
+  color: #ffadd9;
+}
+.prep.ig .prep__sheet .ffxprep-empty {
+  color: rgba(224, 234, 246, 0.78);
+  opacity: 1;
+}
+
+.prep.ig .prep__sheet .ffxprep-od-name {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .ffxprep-od-name b {
+  color: #f0cc76;
+}
+.prep.ig .prep__sheet .ffxprep-mode-row {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .ffxprep-mode-row:hover:not(.ffxprep-mode-row--selected) {
+  background: rgba(142, 228, 255, 0.14);
+}
+.prep.ig .prep__sheet .ffxprep-mode-row--selected {
+  background: linear-gradient(125deg, #f3cd6e, #ffe7a8);
+  color: #091224;
+}
+.prep.ig .prep__sheet .ffxprep-mode-blurb {
+  color: rgba(226, 238, 252, 0.86);
+  opacity: 1;
+}
+
+/* FFX-2 Party Prep tabs (Dresspheres, Garment Grid, Stats deltas, Trust) on obsidian-plum glass */
+.prep.ig .prep__sheet .x2prep-worn {
+  border-bottom-color: rgba(255, 173, 217, 0.36);
+}
+.prep.ig .prep__sheet .x2prep-worn__name,
+.prep.ig .prep__sheet .x2prep-line,
+.prep.ig .prep__sheet .x2prep-grid__name,
+.prep.ig .prep__sheet .x2prep-stat__v,
+.prep.ig .prep__sheet .x2prep-cmp__row,
+.prep.ig .prep__sheet .x2prep-cmp__name {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .x2prep-worn__lv,
+.prep.ig .prep__sheet .x2prep-line b,
+.prep.ig .prep__sheet .x2prep-grid__name b,
+.prep.ig .prep__sheet .x2prep-stat__k {
+  color: #ffadd9;
+  opacity: 1;
+}
+.prep.ig .prep__sheet .x2prep-note {
+  color: rgba(236, 224, 244, 0.82);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .x2prep-chip--more {
+  color: rgba(244, 224, 248, 0.88);
+  border-color: rgba(255, 173, 217, 0.36);
+  opacity: 0.92;
+}
+.prep.ig .prep__sheet .x2prep-grid {
+  border-bottom-color: rgba(255, 173, 217, 0.24);
+}
+.prep.ig .prep__sheet .x2prep-node {
+  border-color: rgba(243, 239, 230, 0.76);
+  opacity: 0.82;
+}
+.prep.ig .prep__sheet .x2prep-node--here {
+  background: #ffadd9;
+  border-color: #ffe6f4;
+  box-shadow: 0 0 6px rgba(255, 173, 217, 0.72);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .x2prep-gate {
+  border-color: rgba(243, 239, 230, 0.76);
+  opacity: 0.86;
+}
+.prep.ig .prep__sheet .x2prep-gate--passed {
+  opacity: 1;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 0.89px #ffadd9, 0 0 6px rgba(255, 173, 217, 0.65);
+}
+.prep.ig .prep__sheet .x2prep-stat {
+  border-bottom-color: rgba(255, 173, 217, 0.22);
+}
+.prep.ig .prep__sheet .x2prep-cmp__row {
+  border-bottom-color: rgba(255, 173, 217, 0.18);
+}
+.prep.ig .prep__sheet .x2prep-cmp__row--head {
+  border-bottom-color: rgba(255, 173, 217, 0.42);
+  color: #ffd3eb;
+  opacity: 1;
+}
+.prep.ig .prep__sheet .x2prep-delta--up {
+  color: #6df0b5;
+}
+.prep.ig .prep__sheet .x2prep-delta--down {
+  color: #ff8c96;
+}
+.prep.ig .prep__sheet .x2prep-delta--same {
+  color: rgba(232, 224, 240, 0.56);
+  opacity: 1;
+}
+.prep.ig .prep__sheet .rtrust__head {
+  border-bottom-color: rgba(255, 173, 217, 0.36);
+}
+.prep.ig .prep__sheet .rtrust__head b,
+.prep.ig .prep__sheet .rtrust__name {
+  color: #ffadd9;
+}
+.prep.ig .prep__sheet .rtrust__tip,
+.prep.ig .prep__sheet .rtrust__fight,
+.prep.ig .prep__sheet .rtrust__detail {
+  color: #f3efe6;
+}
+.prep.ig .prep__sheet .rtrust__opt:hover,
+.prep.ig .prep__sheet .rtrust__opt:focus-visible,
+.prep.ig .prep__sheet .rtrust__opt[aria-checked='true'] {
+  border-color: rgba(255, 173, 217, 0.74);
 }
 
 /* Fix Party Prep responsive tab wrapping so tabs NEVER clip at 1280/1366/mobile (R80-4) */
@@ -1031,6 +1235,16 @@ body:has(.coach-brief, .brf, .ti-backdrop) .spira-sending-hint {
   object-fit: cover !important;
   object-position: 42% 16% !important;
   filter: contrast(1.06) saturate(1.08) drop-shadow(0 0 22px rgba(126, 232, 255, 0.25)) !important;
+}
+
+.rres.ig.rres--defeat .rres__hero--3d {
+  filter: grayscale(0.84) brightness(0.46) contrast(1.06) !important;
+  object-position: 42% 18% !important;
+}
+
+.rres.ig.rres--defeat .rres__hero-frame .rres__hero {
+  bottom: auto;
+  filter: grayscale(0.84) brightness(0.46) contrast(1.06);
 }
 
 .rres.ig .rres__chip {

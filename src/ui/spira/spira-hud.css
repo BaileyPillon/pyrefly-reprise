@@ -645,6 +645,57 @@ html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .f
   box-shadow: 0 0 10px rgba(240, 201, 108, 0.55);
 }
 
+/* Summoned Aeon Fayth crystal border & micro-pill in 2026 Clear-Stage HUD */
+body:not([data-hud='classic']) .screen--spira3d .ig-stat[data-side='aeon'],
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat[data-side='aeon'] {
+  position: relative;
+  background: linear-gradient(154deg, rgba(10, 44, 48, 0.80) 0%, rgba(7, 22, 34, 0.88) 100%);
+  border: 0.75px solid rgba(114, 244, 198, 0.74);
+  border-left: 2.5px solid #6ef2c4;
+  box-shadow: var(--spira-shadow), 0 0 14px rgba(110, 242, 196, 0.28), inset 0 0 10px rgba(240, 201, 108, 0.14);
+}
+
+body:not([data-hud='classic']) .screen--spira3d .ig-stat--acting[data-side='aeon'],
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat--acting[data-side='aeon'] {
+  border-color: rgba(246, 214, 126, 0.92);
+  border-left-color: var(--spira-gold);
+  box-shadow: var(--spira-shadow), 0 0 16px rgba(110, 242, 196, 0.36), 0 0 10px rgba(240, 201, 108, 0.34);
+}
+
+body:not([data-hud='classic']) .screen--spira3d .ig-stat[data-side='aeon'] .ig-stat__face,
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat[data-side='aeon'] .ig-stat__face {
+  border-color: rgba(114, 244, 198, 0.88);
+  box-shadow: 0 0 10px rgba(110, 242, 196, 0.45), 0 0 4px rgba(240, 201, 108, 0.35);
+}
+
+body:not([data-hud='classic']) .screen--spira3d .ig-stat[data-side='aeon'] .ig-stat__od i,
+html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat[data-side='aeon'] .ig-stat__od i {
+  background: linear-gradient(90deg, #6ef2c4 0%, #f7d67c 55%, #8ef4ff 100%);
+  box-shadow: 0 0 9px rgba(110, 242, 196, 0.65);
+}
+
+.ig-stat__aeon-pill {
+  display: none;
+}
+
+body:not([data-hud='classic']) .screen--spira3d .ig-stat[data-side='aeon'] .ig-stat__aeon-pill {
+  display: inline-flex;
+  align-items: center;
+  position: absolute;
+  left: 8px;
+  top: -6.5px;
+  z-index: 4;
+  padding: 1.5px 4.5px 1px;
+  border-radius: 1.5px;
+  background: linear-gradient(120deg, #6ef2c4 0%, #f0c96c 100%);
+  color: #051614;
+  font: 700 6.5px/1 var(--ig-font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 0 1px 4px rgba(2, 10, 18, 0.75), 0 0 8px rgba(110, 242, 196, 0.55);
+  pointer-events: none;
+}
+
 html:not([data-phone-battle]) body:not([data-hud='classic']) .screen--spira3d .ffxhud:not(.hud-f1) .ig-stat__name {
   grid-column: 2;
   grid-row: 1;

@@ -80,10 +80,10 @@
   left: 196px;
   width: 210px;
   /* Two suggestions (a party switch plus its runner-up) is the tallest the
-     card gets, and at 94px the second row's last line fell under the fade.
-     104 clears it and still leaves the sensor panel's band (top 24-114) free. */
-  max-height: 104px;
-  padding: 4px 7px 5px;
+     card gets; 118px + 8px bottom padding clears multi-row tactical advice
+     without fading non-scrolling bottom lines or the accent border. */
+  max-height: 118px;
+  padding: 4px 7px 8px;
   background: var(--ig-ink-panel);
   color: var(--ig-paper);
   font-family: var(--ig-font-text);
@@ -96,8 +96,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent 100%);
 }
 .mad__card::-webkit-scrollbar {
   width: 0;

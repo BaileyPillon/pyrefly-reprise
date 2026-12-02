@@ -42,7 +42,7 @@ export function wearerLine(def: BoonDef): string {
 function nodeHtml(stop: RouteStop, opts: { start?: boolean; sel?: boolean }): string {
   const meta = getChapterMeta(stop.chapter);
   const tags = stop.elite ? tag('Elite · Dark Mirror', 'pgx-tag--elite') : opts.start ? tag('Start', 'pgx-tag--new') : stop.pays === 0 ? tag('Finale', 'pgx-tag--gold') : '';
-  return `<div class="pgx-node${stop.elite ? ' pgx-node--elite' : ''}${opts.start ? ' pgx-node--now' : ''}" data-stop="${stop.id}">
+  return `<div class="pgx-node${stop.elite ? ' pgx-node--elite' : ''}${opts.start ? ' pgx-node--now' : ''}" data-stop="${stop.id}" tabindex="0">
     <div class="pgx-node__art">${plateHtml(stop.chapter)}</div>
     <span class="pgx-node__no">${esc(meta?.numeral ?? stop.numeral)}</span><span class="pgx-node__tag">${tags}</span>
     <div class="pgx-node__cap"><span class="pgx-node__name">${esc(stop.title)}</span><span class="pgx-node__sub">${esc(place(stop))}</span></div></div>`;
@@ -56,8 +56,8 @@ export function routeHtml(record: PilgrimRecord): string {
   const best = record.best ? `Best so far: ${record.best.cleared ? 'the whole road' : `${record.best.won} won, reached ${record.best.reached} of ${ROUTE_LENGTH}`} · ${record.runs} run${record.runs === 1 ? '' : 's'}` : 'No run yet';
   return `
     <div class="pgx-page">
-      <div class="pgx-top"><div class="pgx-eyebrow"><i></i>Pilgrimage · prototype</div><div class="pgx-hud">${chip('Fight', '1', `/ ${ROUTE_LENGTH}`)}${chip('Boons', '0', 'kept')}</div></div>
-      <div class="pgx-h">Four stops · two forks<i></i><small>Prototype · FFX only</small></div>
+      <div class="pgx-top"><div class="pgx-eyebrow"><i></i>Spira 3D Pilgrimage</div><div class="pgx-hud">${chip('Fight', '1', `/ ${ROUTE_LENGTH}`)}${chip('Boons', '0', 'kept')}</div></div>
+      <div class="pgx-h">4 Stops · 2 Forks · High Summoner's Road<i></i><small>Final Fantasy X</small></div>
       <div class="pgx-tree" data-role="tree"><svg class="pgx-links" data-role="links" aria-hidden="true"></svg>${tiers}</div>
       <div class="pgx-foot">
         <div class="pgx-slab"><h3>Every fight is the faithful one</h3>
@@ -79,7 +79,7 @@ export interface BoonView {
 function boonCard(id: BoonId, i: number, sel: boolean): string {
   const def = boonById(id);
   const when = def.isNew ? tag('New', 'pgx-tag--new') : tag('Next fight', 'pgx-tag--gold');
-  return `<div class="pgx-card${sel ? ' pgx-card--sel' : ''}" data-action="pg:pick:${i}" data-boon="${id}" role="button" tabindex="0">
+  return `<div class="pgx-card${sel ? ' pgx-card--sel' : ''}" data-action="pg:pick:${i}" data-boon="${id}" data-kind="${def.kind.toLowerCase()}" role="button" tabindex="0">
     <div class="pgx-card__kind">${def.kind === 'NEW' ? 'One fight' : def.kind}<span class="pgx-card__when">${when}</span></div>
     <div class="pgx-card__name">${esc(def.name)}</div><div class="pgx-card__fx">${esc(def.fx)}</div>
     <div class="pgx-card__who">${esc(wearerLine(def))}</div><div class="pgx-card__src">${esc(def.tag)}</div></div>`;
@@ -107,7 +107,7 @@ export function boonHtml(run: RunState, view: BoonView): string {
   const cards = picking ? run.offers.map((id, i) => boonCard(id, i, view.zone === 'boons' && i === view.boonSel)).join('') : run.pack.map((id, i) => boonCard(id, i, false).replace('data-action="pg:pick:' + i + '"', 'data-held="1"')).join('');
   return `
     <div class="pgx-page pgx-page--boons">
-      <div class="pgx-top"><div class="pgx-eyebrow"><i></i>Pilgrimage · after fight ${reached(run)} of ${ROUTE_LENGTH}</div><div class="pgx-hud">${chip('Fight', String(run.won), `/ ${ROUTE_LENGTH} done`)}${chip('Boons', String(run.pack.length), 'in the pack')}</div></div>
+      <div class="pgx-top"><div class="pgx-eyebrow"><i></i>Spira 3D Pilgrimage · after fight ${reached(run)} of ${ROUTE_LENGTH}</div><div class="pgx-hud">${chip('Fight', String(run.won), `/ ${ROUTE_LENGTH} done`)}${chip('Boons', String(run.pack.length), 'in the pack')}</div></div>
       <aside class="pgx-side">
         <div class="pgx-recap"><div class="k">Chapter ${esc(meta?.numeral ?? stop.numeral)} · cleared</div><div class="t">${esc(down(stop.title))}</div>
           <div class="row">No gil to count</div><div class="src">One pick, then the road. A boon lasts the next fight only.</div></div>

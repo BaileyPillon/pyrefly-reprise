@@ -57,32 +57,55 @@ export interface SpiraPbrMapSet {
   dispose(): void;
 }
 
+interface CachedTextureEntry {
+  texture: Texture;
+  readonly listeners: Array<(img: unknown) => void>;
+  loadedImage: unknown;
+}
+
 const loader = new TextureLoader();
-const basePbrCache = new Map<string, Texture>();
-const basePanoCache = new Map<string, Texture>();
+const basePbrCache = new Map<string, CachedTextureEntry>();
+const basePanoCache = new Map<string, CachedTextureEntry>();
 
 function canLoadBrowserTextures(): boolean {
   return typeof window !== 'undefined' && typeof Image !== 'undefined';
 }
 
-function loadCachedTexture(
+function isTextureImageReady(img: unknown): boolean {
+  if (!img || typeof img !== 'object') return false;
+  const el = img as { complete?: boolean; naturalWidth?: number; width?: number };
+  if (typeof el.complete === 'boolean') return el.complete && (el.naturalWidth ?? 0) > 0;
+  return (el.width ?? 0) > 0;
+}
+
+function loadCachedTextureEntry(
   relPath: string,
   colorSpace: typeof SRGBColorSpace | typeof NoColorSpace,
   repeat: boolean,
-): Texture {
+): CachedTextureEntry {
   const url = `${spiraBaseUrl()}${relPath}`;
   const key = `${url}|${colorSpace}|${repeat ? 'R' : 'C'}`;
-  const cached = (repeat ? basePbrCache : basePanoCache).get(key);
+  const cache = repeat ? basePbrCache : basePanoCache;
+  const cached = cache.get(key);
   if (cached) return cached;
 
   if (!canLoadBrowserTextures()) {
     const stub = new Texture();
     stub.colorSpace = colorSpace;
-    (repeat ? basePbrCache : basePanoCache).set(key, stub);
-    return stub;
+    const entry: CachedTextureEntry = { texture: stub, listeners: [], loadedImage: null };
+    cache.set(key, entry);
+    return entry;
   }
 
-  const tex = loader.load(url);
+  const entry: CachedTextureEntry = { texture: null as unknown as Texture, listeners: [], loadedImage: null };
+  const tex = loader.load(url, (loadedTex) => {
+    const img = loadedTex.image;
+    entry.loadedImage = img;
+    const pending = entry.listeners.splice(0);
+    for (const fn of pending) {
+      fn(img);
+    }
+  });
   tex.colorSpace = colorSpace;
   tex.anisotropy = 8;
   tex.minFilter = LinearMipmapLinearFilter;
@@ -95,72 +118,85 @@ function loadCachedTexture(
     tex.wrapS = ClampToEdgeWrapping;
     tex.wrapT = ClampToEdgeWrapping;
   }
-  (repeat ? basePbrCache : basePanoCache).set(key, tex);
-  return tex;
+  entry.texture = tex;
+  cache.set(key, entry);
+  return entry;
+}
+
+function loadCachedTexture(
+  relPath: string,
+  colorSpace: typeof SRGBColorSpace | typeof NoColorSpace,
+  repeat: boolean,
+): Texture {
+  return loadCachedTextureEntry(relPath, colorSpace, repeat).texture;
 }
 
 /**
- * Load a cloned repeat-configured 1024x1024 seamless PBR texture set
+ * Load a repeat-configured 1024x1024 seamless PBR texture set
  * (`albedo` + `normal` + `roughness`) for a Spira biome.
+ *
+ * Consumer textures are constructed fresh (`new Texture()`, keeping `version === 0`
+ * until the underlying image decodes) instead of calling `src.clone()` (whose `copy()`
+ * unconditionally bumps `needsUpdate = true` while `image === null`, triggering
+ * Three.js Frame 1 warnings).
  */
 export function loadSpiraPbrPack(
   id: SpiraPbrPackId,
   repeatX = 4,
   repeatY = 4,
 ): SpiraPbrMapSet {
-  const albedoBase = loadCachedTexture(`models-exp/vistas/pbr-${id}-albedo.webp`, SRGBColorSpace, true);
-  const normalBase = loadCachedTexture(`models-exp/vistas/pbr-${id}-normal.webp`, NoColorSpace, true);
-  const roughBase = loadCachedTexture(`models-exp/vistas/pbr-${id}-rough.webp`, NoColorSpace, true);
+  const albedoBase = loadCachedTextureEntry(`models-exp/vistas/pbr-${id}-albedo.webp`, SRGBColorSpace, true);
+  const normalBase = loadCachedTextureEntry(`models-exp/vistas/pbr-${id}-normal.webp`, NoColorSpace, true);
+  const roughBase = loadCachedTextureEntry(`models-exp/vistas/pbr-${id}-rough.webp`, NoColorSpace, true);
+  const unsubscribes: Array<() => void> = [];
 
-  const cloneWithRepeat = (src: Texture): Texture => {
-    const t = src.clone();
+  const createConsumerTexture = (entry: CachedTextureEntry): Texture => {
+    const src = entry.texture;
+    const t = new Texture();
     t.wrapS = RepeatWrapping;
     t.wrapT = RepeatWrapping;
     t.repeat.set(repeatX, repeatY);
-    t.anisotropy = 8;
+    t.minFilter = src.minFilter;
+    t.magFilter = src.magFilter;
+    t.generateMipmaps = src.generateMipmaps;
+    t.anisotropy = src.anisotropy || 8;
     t.colorSpace = src.colorSpace;
-    const isReady = (img: unknown): boolean => {
-      if (!img || typeof img !== 'object') return false;
-      const el = img as { complete?: boolean; naturalWidth?: number; width?: number };
-      if (typeof el.complete === 'boolean') return el.complete && (el.naturalWidth ?? 0) > 0;
-      return (el.width ?? 0) > 0;
-    };
-    // Mirror image load updates only once the underlying HTMLImageElement actually has pixels
-    if (isReady(src.image)) {
+    t.flipY = src.flipY;
+
+    const readyImg = isTextureImageReady(entry.loadedImage)
+      ? entry.loadedImage
+      : isTextureImageReady(src.image)
+        ? src.image
+        : null;
+    if (readyImg) {
+      t.image = readyImg;
       t.needsUpdate = true;
     } else if (canLoadBrowserTextures()) {
-      const prevOnLoad = (src as unknown as { __spiraClones?: Texture[] }).__spiraClones;
-      if (prevOnLoad) {
-        prevOnLoad.push(t);
-      } else {
-        const list = [t];
-        (src as unknown as { __spiraClones?: Texture[] }).__spiraClones = list;
-        const poll = (): void => {
-          if (isReady(src.image)) {
-            for (const c of list) {
-              c.image = src.image;
-              c.needsUpdate = true;
-            }
-            list.length = 0;
-          } else {
-            setTimeout(poll, 40);
-          }
-        };
-        setTimeout(poll, 40);
-      }
+      const onLoaded = (img: unknown): void => {
+        if (!isTextureImageReady(img)) return;
+        t.image = img;
+        t.needsUpdate = true;
+      };
+      entry.listeners.push(onLoaded);
+      unsubscribes.push(() => {
+        const idx = entry.listeners.indexOf(onLoaded);
+        if (idx >= 0) entry.listeners.splice(idx, 1);
+      });
     }
     return t;
   };
 
-  const map = cloneWithRepeat(albedoBase);
-  const normalMap = cloneWithRepeat(normalBase);
-  const roughnessMap = cloneWithRepeat(roughBase);
+  const map = createConsumerTexture(albedoBase);
+  const normalMap = createConsumerTexture(normalBase);
+  const roughnessMap = createConsumerTexture(roughBase);
 
   return {
     map,
     normalMap,
     roughnessMap,
     dispose(): void {
+      for (const unsub of unsubscribes) unsub();
+      unsubscribes.length = 0;
       map.dispose();
       normalMap.dispose();
       roughnessMap.dispose();

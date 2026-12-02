@@ -60,7 +60,7 @@ describe('which frame a page asks for', () => {
     const slots = partySlotsFor('b');
     expect(slots).toHaveLength(PARTY_SLOTS.length);
     expect(PARTY_DX.b).toBeLessThan(-1.5);
-    expect(PARTY_DX.b).toBeGreaterThan(-2.3);
+    expect(PARTY_DX.b).toBeGreaterThan(-2.75);
     slots.slice(0, 3).forEach((s, i) => expect([s[0], s[1], s[2]]).toEqual([Math.round((PARTY_SLOTS[i]![0] + PARTY_DX.b) * 100) / 100, PARTY_SLOTS[i]![1], PARTY_SLOTS[i]![2]]));
     expect(slots.slice(3)).toEqual(PARTY_SLOTS.slice(3));
     expect(slots[0]![0]).toBeGreaterThan(slots[1]![0]); // Yuna still in front and right, Paine at the back and left
@@ -98,11 +98,12 @@ describe('frame b (the default): the camera dollies in and down, the girls at ab
 
   it('keeps the row in the middle with its feet in the frame, Paine at the back and left, Yuna at the front and right', () => {
     for (const id of YRP_PARTY_IDS) {
-      expect(b[id].left, `${id} left`).toBeGreaterThan(0.4);
-      expect(b[id].right, `${id} right`).toBeLessThan(0.87); // the command column starts at 0.774 and the party HUD at 0.721: the row is left of them (the game's lens shift takes it further left)
+      expect(b[id].left, `${id} left`).toBeGreaterThan(0.33);
+      expect(b[id].right, `${id} right`).toBeLessThan(0.63); // cleanly left of the right-side FFX-2 F1 HUD column at both 16:9 and 16:10
       expect(b[id].top, `${id} top`).toBeGreaterThan(0.3);
       expect(b[id].bottom, `${id} feet`).toBeLessThan(0.97);
     }
+    expect(figureBoxes(idle, 16 / 10, slots).yuna.right, 'Yuna right at 16:10 (1440x900)').toBeLessThan(0.62);
     expect(b.paine.left).toBeLessThan(b.rikku.left);
     expect(b.rikku.left).toBeLessThan(b.yuna.left);
     expect(b.paine.bottom).toBeLessThan(b.rikku.bottom);

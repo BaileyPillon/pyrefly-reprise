@@ -115,15 +115,25 @@ export function splitBossName(name: string): string[] {
  * The painted head for one party tile, or `''` when the fleet has nothing —
  * in which case the tile's initial is what shows.
  */
-function memberFaceHtml(m: BattleStartBannerMember, spira3d = false): string {
-  if (spira3d) {
+const FLAGSHIP_3D_BANNER_NUMERALS: Readonly<Record<string, string>> = {
+  wendigo: 'I',
+  'evrae-airship': 'II',
+  'seymour-flux': 'III',
+  yunalesca: 'IV',
+  'braskas-final-aeon': 'V',
+  'ffx2-bahamut': 'VI',
+};
+
+function memberFaceHtml(m: BattleStartBannerMember, spira3d = false, game?: GameId): string {
+  if (spira3d && (game !== 'ffx2' || m.id === 'paine')) {
     const studio3d = spira3dPortraitUrl(m.id);
     if (studio3d) {
       return `<img src="${studio3d}" alt="${escapeHtml(m.name)}" draggable="false" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:3" onerror="this.remove()" />`;
     }
   }
   if (!m.artId || m.artId === m.id) return faceImgHtml(m.id, m.name);
-  return faceLayersHtml([m.artId, m.id], m.artId, m.name);
+  const portraits = game === 'ffx2' ? [m.artId, `${m.id}-x2`, m.id] : [m.artId, m.id];
+  return faceLayersHtml(portraits, m.artId, m.name);
 }
 
 export class BattleStartBanner {
@@ -142,12 +152,17 @@ export class BattleStartBanner {
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
 
-    const eyebrow =
-      opts.chapterNumber !== undefined
-        ? `<div class="bstart__eyebrow">${chapterLabel({ number: opts.chapterNumber, ...(opts.experimental ? { experimental: true as const } : {}) })}${
-            opts.location ? ` &middot; ${escapeHtml(opts.location.toUpperCase())}` : ''
-          }</div>`
+    const flagshipNumeral = opts.spira3d && opts.chapterId ? FLAGSHIP_3D_BANNER_NUMERALS[opts.chapterId] : undefined;
+    const eyebrowLabel = flagshipNumeral
+      ? `CHAPTER ${flagshipNumeral}`
+      : opts.chapterNumber !== undefined
+        ? chapterLabel({ number: opts.chapterNumber, ...(opts.experimental ? { experimental: true as const } : {}) })
         : '';
+    const eyebrow = eyebrowLabel
+      ? `<div class="bstart__eyebrow">${eyebrowLabel}${
+          opts.location ? ` &middot; ${escapeHtml(opts.location.toUpperCase())}` : ''
+        }</div>`
+      : '';
     const name = splitBossName(opts.bossName)
       .map((line) => `<span>${escapeHtml(line)}</span>`)
       .join('');
@@ -182,7 +197,7 @@ export class BattleStartBanner {
         (m) =>
           `<span class="bstart__member"><span class="bstart__tile"><span class="bstart__initial">${escapeHtml(
             m.name.charAt(0).toUpperCase(),
-          )}</span>${memberFaceHtml(m, opts.spira3d === true)}</span><span class="bstart__who">${escapeHtml(
+          )}</span>${memberFaceHtml(m, opts.spira3d === true, opts.game)}</span><span class="bstart__who">${escapeHtml(
             m.name,
           )}</span></span>`,
       )

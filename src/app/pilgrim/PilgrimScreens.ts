@@ -11,27 +11,68 @@
 import './pilgrim.css';
 import '../screens/frontend/frontend.css';
 import '../screens/frontend/chapter-select-c.css';
+import type { Camera, Scene } from 'three';
 import { Screen } from '../Screen.ts';
 import { readSetting } from '../SaveData.ts';
 import { chapterSelectCue } from '../saveFrontend.ts';
 import type { InputSnapshot } from '../Input.ts';
-import { audio } from '../../audio/index.ts';
+import { audio, type SpiraBiome } from '../../audio/index.ts';
+import type { ScenePalette } from '../../engine/Renderer.ts';
+import { Atlas3dBackdrop, biomeForAtlasChapter } from '../../engine/spira3d/Atlas3dBackdrop.ts';
 import { ControlsHint, type ControlHintItem } from '../../ui/common/ControlsHint.ts';
-import { installInkGoldStyles } from '../../ui/inkgold/index.ts';
+import { installInkGoldStyles, prefersReducedMotion } from '../../ui/inkgold/index.ts';
 import type { ChapterId } from '../../data/encounters.ts';
-import { washUrl } from './pilgrimArt.ts';
+import { pilgrimVistaChapter, washUrl } from './pilgrimArt.ts';
 import { boonHtml, overHtml, routeHtml, type BoonView } from './pilgrimMarkup.ts';
-import { PILGRIM_FIRST_CHAPTER } from './route.ts';
+import { PILGRIM_FIRST_CHAPTER, STOPS } from './route.ts';
 import { chooseRoad, currentStop, leaveRun, nextOptions, pickBoon, summarize, type RunState } from './runState.ts';
 import type { PilgrimRecord, RunKept } from './runStore.ts';
 
-/** The shared shape: a root with the board's wash, a body that is repainted, a controls strip, and a `done`. */
+const PILGRIM_3D_PALETTE: ScenePalette = {
+  name: 'spira-pilgrim-3d',
+  filmic: true,
+  exposure: 1.04,
+  saturation: 1.06,
+  bloomThreshold: 1.02,
+  bloomStrength: 0.28,
+  bloomRadius: 0.58,
+  vignette: 0.24,
+  vignetteRadius: 0.86,
+  grain: 0.006,
+  tiltMaxBlur: 0,
+  anamorphic: 0.22,
+  anamorphicTint: [0.82, 0.92, 1.0],
+};
+
+/** The shared shape: a root with a live 3D `Atlas3dBackdrop` (and 2K vista fallback), a body that is repainted, a controls strip, and a `done`. */
 abstract class PilgrimScreen<T> extends Screen {
   readonly done: Promise<T>;
   private resolveDone!: (v: T) => void;
   private settled = false;
   protected hint: ControlsHint | null = null;
   protected body: HTMLElement | null = null;
+  protected backdrop3d: Atlas3dBackdrop | null = null;
+  private reduceMotion = false;
+  private previousBiome: SpiraBiome | undefined = undefined;
+  private ownedBiome: SpiraBiome | null = null;
+  private activeVistaChapter: ChapterId | null = null;
+
+  private readonly onBackdropResize = (): void => {
+    this.backdrop3d?.resize(window.innerWidth || 1280, window.innerHeight || 720);
+  };
+
+  private readonly onStopPreview = (e: Event): void => {
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('.pgx-node[data-stop], .pgx-fork[data-stop]') : null;
+    const stopId = target?.dataset['stop'];
+    if (!stopId) return;
+    const stop = STOPS.find((s) => s.id === stopId);
+    if (!stop) return;
+    if (target?.classList.contains('pgx-node')) {
+      for (const node of this.root.querySelectorAll('.pgx-node--preview')) node.classList.remove('pgx-node--preview');
+      target.classList.add('pgx-node--preview');
+    }
+    this.focusVista(stop.chapter);
+  };
 
   constructor() {
     super();
@@ -49,26 +90,94 @@ abstract class PilgrimScreen<T> extends Screen {
   /** What `done` answers if the screen is torn down before the player chose (the pause menu's exits). */
   protected abstract readonly fallback: T;
   protected abstract hints(): ControlHintItem[];
-  /** The chapter whose scene is the wash; null for no wash. */
+  /** The chapter whose live 3D vista & ambience open with this screen. */
+  protected abstract backdropChapter(): ChapterId;
+  /** The chapter whose 2K vista is the fallback wash; null for no wash. */
   protected abstract washChapter(): ChapterId | null;
   protected abstract paint(): void;
 
+  private mountBackdrop(chapter: ChapterId): Atlas3dBackdrop | null {
+    const renderer = (this.app as { renderer?: { applyPalette?: (p: ScenePalette) => void } } | undefined)?.renderer;
+    if (!renderer || typeof document === 'undefined') return null;
+    try {
+      const backdrop = new Atlas3dBackdrop(pilgrimVistaChapter(chapter), readSetting('lowEffects') === true);
+      backdrop.resize(window.innerWidth || 1280, window.innerHeight || 720);
+      renderer.applyPalette?.(PILGRIM_3D_PALETTE);
+      window.addEventListener('resize', this.onBackdropResize, { passive: true });
+      return backdrop;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Crossfade the live 2K 3D vista & procedural Spira ambience to a stop's chapter. */
+  protected focusVista(chapter: ChapterId): void {
+    if (this.activeVistaChapter === chapter) return;
+    this.activeVistaChapter = chapter;
+    const atlasId = pilgrimVistaChapter(chapter);
+    if (this.backdrop3d) {
+      this.backdrop3d.setThemeForChapter(atlasId);
+      this.ownedBiome = this.backdrop3d.biome;
+    } else {
+      const biome = biomeForAtlasChapter(atlasId);
+      this.ownedBiome = biome;
+      audio.setSpiraAmbience?.(biome);
+      const wash = this.root.querySelector<HTMLElement>('.fe-cselect__wash');
+      const url = washUrl(chapter);
+      if (wash && url) wash.style.backgroundImage = `url(${url})`;
+    }
+  }
+
   override enter(): void {
     installInkGoldStyles();
-    this.root.className = 'screen fe ig pgx';
+    this.reduceMotion = prefersReducedMotion() || readSetting('reduceMotion') === true;
+    const initialChapter = this.backdropChapter();
+    this.activeVistaChapter = initialChapter;
+    this.previousBiome = audio.spiraAmbience;
+    this.backdrop3d = this.mountBackdrop(initialChapter);
+    if (this.backdrop3d) {
+      this.ownedBiome = this.backdrop3d.biome;
+    } else {
+      const biome = biomeForAtlasChapter(pilgrimVistaChapter(initialChapter));
+      this.ownedBiome = biome;
+      audio.setSpiraAmbience?.(biome);
+    }
+    this.root.className = `screen fe ig pgx${this.backdrop3d ? ' pgx--3d' : ''}`;
     const wash = this.washChapter();
     const url = wash ? washUrl(wash) : null;
-    this.root.innerHTML = `${url ? `<div class="fe-cselect__wash" style="background-image:url(${url})"></div><div class="fe-cselect__veil"></div>` : ''}<div data-role="body"></div>`;
+    this.root.innerHTML = `${url || this.backdrop3d ? `<div class="fe-cselect__wash"${url ? ` style="background-image:url(${url})"` : ''}></div><div class="fe-cselect__veil"></div>` : ''}<div data-role="body"></div>`;
     this.body = this.root.querySelector('[data-role="body"]');
     this.hint = new ControlsHint({ root: this.root, items: this.hints() });
     this.hint.mount();
+    this.root.addEventListener('pointerover', this.onStopPreview, { passive: true });
+    this.root.addEventListener('focusin', this.onStopPreview);
     this.paint();
     // PR-0466 (release 56): the run's screens follow OPTIONS > PRESENTATION > CHAPTER MUSIC like the board (an unknown value plays B).
     void audio.playMusic(chapterSelectCue(readSetting('chapterSelectMusic')), { fade: 1.2 }).catch(() => undefined);
     void this.app.fade('clear', 500);
   }
 
+  override update(dt: number): void {
+    this.backdrop3d?.update(dt, this.reduceMotion);
+  }
+
+  override render(): { scene: Scene; camera: Camera } | null {
+    return this.backdrop3d ? { scene: this.backdrop3d.scene, camera: this.backdrop3d.camera } : null;
+  }
+
   override exit(): void {
+    window.removeEventListener('resize', this.onBackdropResize);
+    this.root.removeEventListener('pointerover', this.onStopPreview);
+    this.root.removeEventListener('focusin', this.onStopPreview);
+    if (this.backdrop3d) {
+      this.backdrop3d.dispose();
+      this.backdrop3d = null;
+    }
+    if (this.ownedBiome !== null && audio.spiraAmbience === this.ownedBiome && this.previousBiome !== undefined) {
+      audio.setSpiraAmbience?.(this.previousBiome);
+    }
+    this.ownedBiome = null;
+    this.activeVistaChapter = null;
     this.hint?.unmount();
     this.root.innerHTML = '';
     this.settle(this.fallback);
@@ -94,6 +203,10 @@ export class PilgrimRouteScreen extends PilgrimScreen<RouteChoice> {
       { keyboard: 'Enter', gamepad: 'Cross', pointer: 'Click the button', touch: 'Tap the button', label: 'begin', action: 'pg:begin' },
       { keyboard: 'Esc', gamepad: 'Circle', pointer: 'Esc', label: 'back', action: 'cancel' },
     ];
+  }
+
+  protected backdropChapter(): ChapterId {
+    return PILGRIM_FIRST_CHAPTER;
   }
 
   protected washChapter(): ChapterId {
@@ -191,12 +304,20 @@ export class PilgrimBoonScreen extends PilgrimScreen<BoonChoice> {
     ];
   }
 
+  protected backdropChapter(): ChapterId {
+    return currentStop(this.run).chapter;
+  }
+
   protected washChapter(): ChapterId {
     return currentStop(this.run).chapter;
   }
 
   protected paint(): void {
     if (this.body) this.body.innerHTML = boonHtml(this.run, this.view);
+    if (!this.picking()) {
+      const next = nextOptions(this.run)[this.view.roadSel] ?? nextOptions(this.run)[0];
+      if (next) this.focusVista(next.chapter);
+    }
   }
 
   /** Light the cursor's card without repainting the page. */
@@ -207,6 +328,7 @@ export class PilgrimBoonScreen extends PilgrimScreen<BoonChoice> {
     const go = this.root.querySelector('.pgx-main .pgx-btn span:last-child');
     const next = nextOptions(this.run)[v.roadSel] ?? nextOptions(this.run)[0];
     if (go && next) go.textContent = `On to ${next.title}`;
+    if (v.zone === 'road' && next) this.focusVista(next.chapter);
   }
 
   private note(text: string): void {
@@ -315,8 +437,12 @@ export class PilgrimOverScreen extends PilgrimScreen<OverChoice> {
     ];
   }
 
-  protected washChapter(): null {
-    return null;
+  protected backdropChapter(): ChapterId {
+    return currentStop(this.run).chapter;
+  }
+
+  protected washChapter(): ChapterId {
+    return currentStop(this.run).chapter;
   }
 
   protected paint(): void {

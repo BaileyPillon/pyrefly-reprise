@@ -74,7 +74,7 @@ const PHASE_SHIFT_FADE_MS = 380;
 const WENDIGO_META: BossIntroMeta = {
   chapterId: WENDIGO_CHAPTER_ID,
   game: 'ffx',
-  eyebrow: 'LAKE MACALANIA · FROZEN BASIN',
+  eyebrow: 'CHAPTER I · LAKE MACALANIA · FROZEN BASIN',
   title: 'WENDIGO',
   epithet: 'Beast of Macalania',
   chips: [
@@ -87,7 +87,7 @@ const WENDIGO_META: BossIntroMeta = {
 const EVRAE_META: BossIntroMeta = {
   chapterId: 'evrae-airship',
   game: 'ffx',
-  eyebrow: 'AIRSHIP FAHRENHEIT · OPEN SKY',
+  eyebrow: 'CHAPTER II · AIRSHIP FAHRENHEIT · OPEN SKY',
   title: 'EVRAE',
   epithet: 'Guardian Wyrm of Bevelle',
   chips: [
@@ -100,7 +100,7 @@ const EVRAE_META: BossIntroMeta = {
 const SEYMOUR_FLUX_META: BossIntroMeta = {
   chapterId: 'seymour-flux',
   game: 'ffx',
-  eyebrow: 'MT. GAGAZET · MOUNTAIN GATE',
+  eyebrow: 'CHAPTER III · MT. GAGAZET · MOUNTAIN GATE',
   title: 'SEYMOUR FLUX',
   epithet: 'Maester of the Unsent',
   chips: [
@@ -113,7 +113,7 @@ const SEYMOUR_FLUX_META: BossIntroMeta = {
 const YUNALESCA_META: BossIntroMeta = {
   chapterId: 'yunalesca',
   game: 'ffx',
-  eyebrow: 'ZANARKAND DOME · HALL OF THE FAYTH',
+  eyebrow: 'CHAPTER IV · ZANARKAND DOME · HALL OF THE FAYTH',
   title: 'LADY YUNALESCA',
   epithet: 'First High Summoner',
   chips: [
@@ -126,7 +126,7 @@ const YUNALESCA_META: BossIntroMeta = {
 const BFA_META: BossIntroMeta = {
   chapterId: 'braskas-final-aeon',
   game: 'ffx',
-  eyebrow: "INSIDE SIN · THE DREAM'S END",
+  eyebrow: "CHAPTER V · INSIDE SIN · THE DREAM'S END",
   title: "BRASKA'S FINAL AEON",
   epithet: 'Guardian of the Final Summoning',
   chips: [
@@ -140,7 +140,7 @@ const BFA_META: BossIntroMeta = {
 const DARK_BAHAMUT_META: BossIntroMeta = {
   chapterId: 'ffx2-bahamut',
   game: 'ffx2',
-  eyebrow: 'BEVELLE UNDERGROUND · FALLEN TEMPLE',
+  eyebrow: 'CHAPTER VI · BEVELLE UNDERGROUND · FALLEN TEMPLE',
   title: 'DARK BAHAMUT',
   epithet: 'Fallen Fayth of Bevelle',
   chips: [

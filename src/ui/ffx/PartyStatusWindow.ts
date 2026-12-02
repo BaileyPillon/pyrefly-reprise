@@ -139,7 +139,9 @@ export class PartyStatusWindow {
 
     // The aeon's row while it is out (PR-0181) wears the turn list's aeon chip, not a letter (FOC24-02, CHK-012).
     const face = c.side === 'aeon' ? aeonChipHtml(c.spriteKey ?? id, c.name, c.portraitKey) : portraitChipHtml(c.portraitKey, c.name, tintFor('party'));
-    return `<div class="${rowCls}" style="margin-right:calc(var(--ig-stat-step) * ${i})${rowMarkStyle(proMark)}" data-actor="${id}">
+    const aeonPill = c.side === 'aeon' ? '<span class="ig-stat__aeon-pill">AEON</span>' : '';
+    return `<div class="${rowCls}" style="margin-right:calc(var(--ig-stat-step) * ${i})${rowMarkStyle(proMark)}" data-actor="${id}" data-side="${c.side}">
+      ${aeonPill}
       <span class="ig-stat__face">${face}${rowMarkHtml(proMark)}</span>
       <span class="ig-stat__name">${escapeHtml(c.name)}</span>
       <span class="${hpValueCls}">${c.hp}<small>/${maxHp}</small></span>

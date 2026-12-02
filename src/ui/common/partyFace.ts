@@ -66,6 +66,8 @@ export interface PartyFaceMember {
  * climbs for the in-battle rows.
  */
 const STUDIO_PARTY_IDS: ReadonlySet<string> = new Set(['tidus', 'yuna', 'auron', 'wakka', 'lulu', 'rikku', 'kimahri', 'paine']);
+/** Studio 3D portraits that are authentic FFX-2 models (yuna.webp and rikku.webp are FFX-era). */
+const FFX2_STUDIO_IDS: ReadonlySet<string> = new Set(['paine']);
 
 export function partyFaceHtml(m: PartyFaceMember, opts: FaceOptions = {}): string {
   const baseLayers = !m.dressphere
@@ -75,6 +77,8 @@ export function partyFaceHtml(m: PartyFaceMember, opts: FaceOptions = {}): strin
         return faceLayersHtml(m.bodyOnly ? [] : portraits, art, m.name, opts);
       })();
   if (!spira3dRuntimeEnabled() || !STUDIO_PARTY_IDS.has(m.id)) return baseLayers;
+  if (m.artNamespace || m.bodyOnly) return baseLayers;
+  if (m.dressphere && !FFX2_STUDIO_IDS.has(m.id)) return baseLayers;
   const studio = `<img src="${spiraAssetUrl(`models-exp/portraits/${m.id}.webp`)}" alt="" data-studio3d="1" data-face-crop-manual="1" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;z-index:5" onerror="this.remove()" />`;
   return `${baseLayers}${studio}`;
 }

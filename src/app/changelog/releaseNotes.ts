@@ -75,6 +75,17 @@ export const FORBIDDEN_NOTE_WORDS: readonly RegExp[] = [
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: '96',
+    date: '2026-12-02',
+    lines: [
+      { tag: 'Both', text: 'Unified all 6 Flagship chapters under chronological numerals I–VI across the 3D Atlas, Party Prep, Boss Intro, and Battle banners, fixing the 6-of-6 tracker and cleared victory ribbons.' },
+      { tag: 'Both', text: 'Mounted the live 3D Astrolabe and biome-mapped 2K panoramic horizons across every Spira Pilgrimage route, fork, and summary screen with real-time ambience crossfades and obsidian-gold glass cards.' },
+      { tag: 'Both', text: 'Restored FFX-2 Gunner Yuna and Thief Rikku portraits across dossiers, Party Prep, Battle banners, and Results, upgraded Party Prep glass contrast, and fixed Guide and Move Advisor scroll edges.' },
+      { tag: 'Both', text: 'Cleared all Frame-1 3D PBR texture upload warnings and reframed Bevelle Underground so White Mage Yuna stands clear of the FFX-2 HUD while lifting Dark Knight Rikku with a cool-silver rim.' },
+      { tag: 'FFX', text: 'Prioritized Overdrive signature motions, added Fayth Summoning Glyph bursts when Aeons appear, and introduced a luminous emerald-gold AEON crystal HUD card.' },
+    ],
+  },
+  {
     release: '95',
     date: '2026-12-02',
     lines: [

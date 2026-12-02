@@ -82,6 +82,8 @@ export interface ChapterTile {
   readonly playable: boolean;
   /** The record itself, for the dossier. `null` for a coming chapter. */
   readonly chapter: Chapter | null;
+  /** True on tiles built for the curated Spira 3D Atlas showcase (chronological I–VI). */
+  readonly flagship?: true;
 }
 
 /** A game's half of the board. */
@@ -172,12 +174,33 @@ export const FLAGSHIP_3D_IDS: readonly string[] = [
 
 export const FLAGSHIP_3D_SET: ReadonlySet<string> = new Set(FLAGSHIP_3D_IDS);
 
+/** Chronological display numerals (`I`–`VI`) for the 6 curated Flagship 3D Atlas encounters. */
+export const FLAGSHIP_3D_NUMERALS: Readonly<Record<string, string>> = {
+  [WENDIGO_CHAPTER_ID]: 'I',
+  'evrae-airship': 'II',
+  'seymour-flux': 'III',
+  yunalesca: 'IV',
+  'braskas-final-aeon': 'V',
+  'ffx2-bahamut': 'VI',
+};
+
+/** Chronological atlas numeral (`I`–`VI`) for a Flagship 3D chapter, or `undefined`. */
+export function flagshipNumeralFor(id: string): string | undefined {
+  return FLAGSHIP_3D_NUMERALS[id];
+}
+
 /** Build the curated Flagship 3D Showcase tile list (5 FFX 3D battles + FFX-2 3D Bahamut). */
 export function buildFlagship3dTiles(save: ClearedLookup): ChapterTile[] {
   const tiles: ChapterTile[] = [];
   for (const id of FLAGSHIP_3D_IDS) {
     const ch = getChapter(id as Chapter['id']);
-    if (ch) tiles.push(tileForChapter(ch, save));
+    if (!ch) continue;
+    const base = tileForChapter(ch, save);
+    tiles.push({
+      ...base,
+      numeral: flagshipNumeralFor(id) ?? base.numeral,
+      flagship: true,
+    });
   }
   return tiles;
 }
